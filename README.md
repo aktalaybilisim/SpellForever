@@ -82,18 +82,20 @@ Keep track of your cursor in raids, dungeons, and PvP with a clean, distraction-
 
 ## Supported Classes & Spells
 
-| Class | Built-In Procs, Reactives, Executes & Bursts |
+Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic Era 1.15** (42 verified real procs, zero dead expansion bloat):
+
+| Class | Verified WoW Forever / Classic Era Procs, Reactives & Executes |
 |---|---|
-| **Mage** | Hot Streak, Heating Up, Fingers of Frost (`400670`/`400669`, 1/2 stack dim), Brain Freeze, Missile Barrage (`400588`/`400589`), Wake of Fire (`11078`), Clearcasting, Presence of Mind, Frozen Target / Frostbite Shatter (Top), Impact, Firestarter, Arcane Blast (3+ stacks), Arcane Power, Combustion, Low Mana (Evocation) |
-| **Warrior** | Overpower (5s dodge window + Battle Stance hint), Execute (`<20%`), Revenge (5s block/dodge/parry window), Sudden Death, Bloodsurge / Slam!, Sword and Board, Victory Rush, Enrage / Death Wish / Recklessness |
-| **Rogue** | Riposte (5s parry window), 5 Combo Points Finisher, Remorseless Attacks, Adrenaline Rush / Blade Flurry |
-| **Warlock** | Shadow Trance (Nightfall), Backlash, Molten Core, Decimation, Drain Soul / Shadowburn (`<25%`) |
-| **Priest** | Surge of Light / Searing Light, Serendipity, Inner Focus, Focused Casting (Martyrdom), Power Infusion |
-| **Druid** | Clearcasting (Omen of Clarity), Eclipse (Lunar), Eclipse (Solar), Nature's Grace, Predatory Swiftness, 5 Combo Points (Cat), Berserk / Nature's Swiftness |
-| **Shaman** | Maelstrom Weapon (5 stacks), Elemental Focus (Clearcasting), Tidal Waves, Elemental Mastery / Nature's Swiftness |
-| **Paladin** | Hammer of Wrath (`<20%`), The Art of War, Infusion of Light, Divine Favor, Exorcism (Undead/Demon) |
-| **Hunter** | Counterattack (5s parry window), Mongoose Bite (5s dodge window), Lock and Load, Rapid Killing / Quick Shots, Kill Shot (`<20%`) |
-| **All / Custom** | Elune's Light (WoW Forever racial), Holy Strength (Crusader), Bloodlust / Heroism, plus unlimited 1-click Live Buff Catcher & custom rules |
+| **Mage (8)** | Hot Streak (`400625` + secret-safe cast-time ratio), Fingers of Frost (`400670`/`400669`, 1/2 stack dim), Missile Barrage (`400589`/`400588`), Wake of Fire (`11078`), Presence of Mind (`12043`), Frozen Target / Frostbite Shatter (`12494` / `122`, Top), Clearcasting (`12536`), Wit's End (`1300140`) |
+| **Warrior (4)** | Overpower (5s dodge window + Battle Stance hint), Execute (`<20%`), Revenge (5s block/dodge/parry window + Defensive Stance hint), Victory Rush (`402927`) |
+| **Rogue (4)** | Riposte (5s parry window), 5 Combo Points Finisher, Ghostly Strike (`1329326`), Remorseless Attacks (`14143`) |
+| **Warlock (3)** | Shadow Trance / Nightfall (`17941`), Decimation (`440873`), Drain Soul / Shadowburn (`<25%`) |
+| **Priest (4)** | Searing Light / Holy Purpose (`1284536`), Inner Focus (`14751`), Blackout target stun (`15269`), Focused Casting / Martyrdom (`27828`/`14743`) |
+| **Druid (4)** | Eclipse Starfire (`408255`), Clearcasting / Omen of Clarity (`16870`), Nature's Grace (`16886`), 5 Combo Points Cat (`22568`) |
+| **Shaman (4)** | Maelstrom Weapon 5 stacks (`408505`), Elemental Mastery / Nature's Swiftness (`16166`/`16188`), Elemental Focus Clearcasting (`16246`), Eye of the Storm (`29063`) |
+| **Paladin (5)** | Hammer of Wrath (`<20%`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3-stack Echo (`1311703`/`1311701`/`1311704`/`1311705`), Divine Favor (`20216`), Exorcism (Undead/Demon) |
+| **Hunter (3)** | Counterattack (5s parry window), Mongoose Bite (5s dodge window), Rapid Killing / Quick Shots (`415407`/`6150`) |
+| **All / Custom (3+)** | Elune's Light (`460001`), Bloodlust / Heroism (`2825`/`32182`), Holy Strength Crusader (`20007`), plus unlimited 1-click Live Buff Catcher & custom rules |
 
 ---
 

@@ -654,6 +654,15 @@ local function buildMockPreview()
 		end
 		if raw then
 			local rule = P.effectiveRule(raw, overrides[raw.id])
+			local previewPos = rule.position
+			if previewPos == "NONE" then
+				if raw.position and raw.position ~= "NONE" then
+					previewPos = raw.position
+				else
+					local st = ns.ART_BY_ID and ns.ART_BY_ID[rule.art]
+					previewPos = (st and st.kind == "crown") and "TOP" or "BOTH"
+				end
+			end
 			list[1] = {
 				id = rule.id,
 				rule = rule,
@@ -661,12 +670,12 @@ local function buildMockPreview()
 				nameTr = rule.nameTr,
 				icon = Core.getRuleIcon(rule),
 				art = rule.art,
-				position = rule.position == "NONE" and "BOTH" or rule.position,
+				position = previewPos,
 				color = rule.color,
 				stacks = rule.maxStacks > 1 and rule.maxStacks or 0,
 				maxStacks = rule.maxStacks,
 				remaining = math.max(0.2, singlePreviewUntil - t),
-				duration = 5.0,
+				duration = 4.0,
 				urgent = (singlePreviewUntil - t) <= (db.urgencySeconds or 2.5),
 				stanceHint = rule.stanceHint,
 				stanceHintTr = rule.stanceHintTr,
@@ -680,17 +689,31 @@ local function buildMockPreview()
 		end
 	end
 
-	-- Full class showcase preview: pick up to 3 top enabled rules for the previewed class (or current playerClass)!
+	-- Full class showcase preview: pick a balanced mix (up to 2 side arcs + 1 top/bottom crown)
+	-- so Live Preview and Spec Sets always demonstrate both side and top overlays cleanly!
 	local targetClass = (previewClass and previewClass ~= "ALL") and previewClass or playerClass
-	local picked = {}
+	local sides, crowns = {}, {}
 	for _, raw in ipairs(ns.RULES) do
 		if raw.class == targetClass then
 			local rule = P.effectiveRule(raw, overrides[raw.id])
 			if rule.enabled and rule.position ~= "NONE" then
-				picked[#picked + 1] = rule
+				if rule.position == "TOP" or rule.position == "BOTTOM" then
+					crowns[#crowns + 1] = rule
+				else
+					sides[#sides + 1] = rule
+				end
 			end
 		end
 	end
+	table.sort(sides, function(a, b) return a.priority > b.priority end)
+	table.sort(crowns, function(a, b) return a.priority > b.priority end)
+
+	local picked = {}
+	if sides[1] then picked[#picked + 1] = sides[1] end
+	if sides[2] then picked[#picked + 1] = sides[2] end
+	if crowns[1] then picked[#picked + 1] = crowns[1] end
+	if #picked < 3 and crowns[2] then picked[#picked + 1] = crowns[2] end
+	if #picked < 3 and sides[3] then picked[#picked + 1] = sides[3] end
 	table.sort(picked, function(a, b) return a.priority > b.priority end)
 
 	local demos = { 8.5, 4.8, 2.1 }
@@ -940,13 +963,26 @@ function Core.setTestMode(on, cls)
 	previewClass = testMode and cls or nil
 	singlePreviewId = nil
 	Core.evaluate()
+	if not testMode and ns.UI and ns.UI.onPreviewEnded then
+		ns.UI.onPreviewEnded()
+	end
+	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
+end
+
+function Core.stopPreview()
+	testMode = false
+	previewClass = nil
+	singlePreviewId = nil
+	singlePreviewUntil = 0
+	Core.evaluate()
+	if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
 	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
 end
 
 function Core.previewRule(ruleId)
 	if not ruleId then return end
 	singlePreviewId = ruleId
-	singlePreviewUntil = now() + 5.0
+	singlePreviewUntil = now() + 4.0
 	local raw = ns.RULE_BY_ID[ruleId]
 	if not raw and db and db.customRules then
 		for _, cr in ipairs(db.customRules) do
@@ -959,10 +995,11 @@ function Core.previewRule(ruleId)
 	end
 	Core.evaluate()
 	if C_Timer and C_Timer.After then
-		C_Timer.After(5.1, function()
+		C_Timer.After(4.1, function()
 			if singlePreviewId == ruleId and singlePreviewUntil <= now() then
 				singlePreviewId = nil
 				Core.evaluate()
+				if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
 			end
 		end)
 	end

@@ -64,7 +64,7 @@ local mageState = {
 	playerClass = "MAGE",
 	playerBuffs = {
 		{ spellId = 48108, name = "Hot Streak", stacks = 0, duration = 10, expirationTime = 1006.5 },
-		{ spellId = 999999, name = "Brain Freeze", stacks = 0, duration = 15, expirationTime = 1002.0 }, -- custom Forever ID!
+		{ spellId = 999999, name = "Clearcasting", stacks = 0, duration = 15, expirationTime = 1002.0 }, -- custom Forever ID!
 		{ spellId = 44544, name = "Fingers of Frost", stacks = 2, duration = 15, expirationTime = 1010.0 },
 	},
 	playerDebuffs = {},
@@ -80,16 +80,17 @@ case(#acts, 4, "Mage evaluates 4 simultaneous procs (incl. custom ID by name)")
 case(acts[1].id, "mage_hot_streak", "Hot Streak sorts highest priority (100)")
 case(acts[2].id, "mage_fingers_of_frost", "Fingers of Frost second (98)")
 case(acts[2].stacks, 2, "Fingers of Frost preserves 2 stacks")
-case(acts[3].id, "mage_brain_freeze", "Brain Freeze matched by name even with custom ID")
-case(acts[3].urgent, true, "Brain Freeze with 2.0s left flagged urgent")
+case(acts[3].id, "mage_shatter_frozen", "Frozen Target (Frost Nova) fires on target debuff (88)")
+case(acts[4].id, "mage_clearcasting", "Clearcasting matched by name even with custom ID")
+case(acts[4].urgent, true, "Clearcasting with 2.0s left flagged urgent")
 
 local slots = P.assignSlots(acts)
 case(slots.LEFT_1.id, "mage_hot_streak", "Hot Streak claims inner LEFT_1 slot")
 case(slots.RIGHT_1.id, "mage_hot_streak", "Hot Streak claims inner RIGHT_1 slot")
 case(slots.LEFT_2.id, "mage_fingers_of_frost", "Fingers of Frost (2 stacks) sits spaced side-by-side in LEFT_2")
 case(slots.RIGHT_2.id, "mage_fingers_of_frost", "Fingers of Frost (2 stacks) sits spaced side-by-side in RIGHT_2")
-case(slots.TOP_1.id, "mage_brain_freeze", "Brain Freeze keeps TOP_1 crown slot")
-case(slots.TOP_2.id, "mage_shatter_frozen", "Frozen Target (Frostbite/Nova) stacks cleanly in TOP_2 crown slot")
+case(slots.TOP_1.id, "mage_shatter_frozen", "Frozen Target (Frostbite/Nova) claims TOP_1 crown slot")
+case(slots.TOP_2.id, "mage_clearcasting", "Clearcasting stacks cleanly in TOP_2 crown slot")
 case(slots.LEFT.id, "mage_hot_streak", "Back-compat LEFT alias points to LEFT_1")
 
 -- 4a. Fingers of Frost 1 stack = LEFT only, 2 stacks = BOTH; castTimeRatio fires Hot Streak; auraEngine suppresses duplicate Lua overlay
@@ -130,15 +131,18 @@ case(ns.resolveArtTexture("blizz_frost", "LEFT"), 449489, "WoW Forever resolves 
 case(ns.resolveArtTexture("blizz_top_rime", "TOP"), 450930, "WoW Forever resolves blizz_top_rime to native Blizzard FileDataID 450930")
 C_Secrets = nil
 
--- 4c. Verify Warrior skills have distinct visuals (no duplicate side/top visuals!)
-local warArts, warDups = {}, 0
+-- 4c. Verify trimmed Forever/Era catalog count and zero duplicate default art within ANY class
+case(#ns.RULES, 42, "Rule catalog holds 42 verified WoW Forever / Classic Era procs")
+local classArts, classDups = {}, 0
 for _, r in ipairs(ns.RULES) do
-	if r.class == "WARRIOR" then
-		if warArts[r.art] then warDups = warDups + 1 end
-		warArts[r.art] = r.id
+	classArts[r.class] = classArts[r.class] or {}
+	if classArts[r.class][r.art] then
+		classDups = classDups + 1
+		print("  DUP ART in " .. r.class .. ": " .. r.id .. " shares " .. r.art .. " with " .. classArts[r.class][r.art])
 	end
+	classArts[r.class][r.art] = r.id
 end
-case(warDups, 0, "Every Warrior skill has its own distinct default overlay art")
+case(classDups, 0, "Every skill inside every class has its own distinct default overlay art")
 
 -- 5. Warrior Overpower reactive window with stance hint + Execute
 local warState = {

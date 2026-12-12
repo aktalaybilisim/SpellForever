@@ -12,7 +12,8 @@ local P = ns.Parser
 local T = ns.T
 local L = ns.L
 
-local main, minimapBtn, artPicker
+local main, minimapBtn, artPicker, previewBar
+local restoreMainAfterPreview = false
 local selectTab = function() end
 local selectedClass = "MAGE"
 local rulePage = 1
@@ -486,7 +487,9 @@ local function buildArtPicker()
 
 		local lbl = text(card, F_SMALL, "CENTER")
 		lbl:SetPoint("BOTTOM", card, "BOTTOM", 0, 4)
-		lbl:SetWidth(st.kind == "side" and 86 or 134)
+		lbl:SetSize(st.kind == "side" and 86 or 134, 14)
+		if lbl.SetWordWrap then lbl:SetWordWrap(false) end
+		if lbl.SetMaxLines then lbl:SetMaxLines(1) end
 		lbl:SetText(ns.isTr() and st.nameTr or st.name)
 
 		card.artId = st.id
@@ -524,6 +527,50 @@ local function openArtPickerWith(ctx)
 	end
 	refreshArtPicker()
 	f:Show()
+end
+
+local function ensurePreviewBar()
+	if previewBar then return previewBar end
+	local b = CreateFrame("Frame", "SpellForeverPreviewBar", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	b:SetSize(276, 36)
+	b:SetPoint("TOP", UIParent, "TOP", 0, -24)
+	b:SetFrameStrata("DIALOG")
+	b:SetToplevel(true)
+	b:EnableMouse(true)
+	if b.SetBackdrop then
+		b:SetBackdrop(BACKDROP_THIN)
+		b:SetBackdropColor(0.05, 0.06, 0.10, 0.94)
+		b:SetBackdropBorderColor(0.85, 0.70, 0.25, 0.95)
+	end
+	local btn = button(b, L("Önizlemeyi Bitir / Panele Dön", "Stop Preview / Back to Panel"), 256, 24, function()
+		Core.stopPreview()
+	end)
+	btn:SetPoint("CENTER", b, "CENTER", 0, 0)
+	b.btn = btn
+	b:Hide()
+	previewBar = b
+	return b
+end
+
+function UI.hideForPreview(labelText)
+	if main and main:IsShown() then
+		restoreMainAfterPreview = true
+		main:Hide()
+	end
+	if artPicker and artPicker:IsShown() then
+		artPicker:Hide()
+	end
+	local bar = ensurePreviewBar()
+	bar.btn:SetText(labelText or L("Önizlemeyi Bitir / Panele Dön", "Stop Preview / Back to Panel"))
+	bar:Show()
+end
+
+function UI.onPreviewEnded()
+	if previewBar then previewBar:Hide() end
+	if restoreMainAfterPreview and main then
+		restoreMainAfterPreview = false
+		main:Show()
+	end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -616,7 +663,12 @@ local function buildSpellsPage(p)
 	at(masterBtn, p, 0, -2)
 
 	previewBtn = button(p, L("Canlı Önizle", "Live Preview"), 126, 22, function()
-		Core.setTestMode(not Core.isTestMode(), selectedClass)
+		if Core.isTestMode() then
+			Core.stopPreview()
+		else
+			UI.hideForPreview(L("Canlı Önizleme — Durdur & Panele Dön", "Live Preview — Stop & Back to Panel"))
+			Core.setTestMode(true, selectedClass)
+		end
 	end)
 	previewBtn:SetPoint("LEFT", masterBtn, "RIGHT", 8, 0)
 
@@ -642,6 +694,7 @@ local function buildSpellsPage(p)
 		local sb = button(p, "", 132, 22, function(self)
 			if self.specId then
 				Core.applySpecSet(selectedClass, self.specId)
+				UI.hideForPreview(L("Spec Seti Önizleme — Panele Dön", "Spec Preview — Back to Panel"))
 				Core.setTestMode(true, selectedClass)
 			end
 		end)
@@ -681,16 +734,33 @@ local function buildSpellsPage(p)
 		r.icon = icon
 
 		local title = text(r, F_WHITE)
-		title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 6, -1)
-		title:SetWidth(226)
+		title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 6, 1)
+		title:SetSize(222, 14)
+		if title.SetWordWrap then title:SetWordWrap(false) end
+		if title.SetMaxLines then title:SetMaxLines(1) end
 		r.title = title
 
 		local desc = text(r, F_SMALL)
-		desc:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 6, 0)
-		desc:SetWidth(226)
+		desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
+		desc:SetSize(222, 13)
+		if desc.SetWordWrap then desc:SetWordWrap(false) end
+		if desc.SetMaxLines then desc:SetMaxLines(1) end
 		r.desc = desc
 
-		-- Per-skill Visual Overlay Picker button (lets ANY class pick ANY of the 20 overlays!)
+		r:EnableMouse(true)
+		r:SetScript("OnEnter", function(self)
+			if not (GameTooltip and self.ruleId) then return end
+			local raw = findRawRule(self.ruleId)
+			if not raw then return end
+			local eff = P.effectiveRule(raw, db and db.rules and db.rules[self.ruleId])
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(T(ns.isTr() and eff.nameTr or eff.name), 1, 0.82, 0)
+			GameTooltip:AddLine(T(ns.isTr() and eff.descTr or eff.desc), 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		r:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+		-- Per-skill Visual Overlay Picker button (lets ANY class pick ANY of the 53 overlays!)
 		local artBtn = button(r, "", 108, 22, function()
 			if r.ruleId then UI.openRuleArtPicker(r.ruleId) end
 		end)
@@ -740,7 +810,10 @@ local function buildSpellsPage(p)
 		r.sndBtn = sndBtn
 
 		local tBtn = button(r, L("Test", "Test"), 52, 22, function()
-			if r.ruleId then Core.previewRule(r.ruleId) end
+			if r.ruleId then
+				UI.hideForPreview(L("Önizleme — Panele Dön", "Preview — Back to Panel"))
+				Core.previewRule(r.ruleId)
+			end
 		end)
 		tBtn:SetPoint("LEFT", sndBtn, "RIGHT", 4, 0)
 		r.tBtn = tBtn
@@ -1067,7 +1140,10 @@ local function buildCustomPage(p)
 		r.text = fs
 
 		local tBtn = button(r, L("Test", "Test"), 54, 20, function()
-			if r.ruleId then Core.previewRule(r.ruleId) end
+			if r.ruleId then
+				UI.hideForPreview(L("Önizleme — Panele Dön", "Preview — Back to Panel"))
+				Core.previewRule(r.ruleId)
+			end
 		end)
 		tBtn:SetPoint("RIGHT", r, "RIGHT", -66, 0)
 
@@ -1467,7 +1543,13 @@ end
 
 function UI.toggle()
 	if not main then return end
-	if main:IsShown() then main:Hide() else main:Show() end
+	if main:IsShown() then
+		main:Hide()
+	else
+		restoreMainAfterPreview = false
+		if previewBar then previewBar:Hide() end
+		main:Show()
+	end
 end
 
 function UI.openRuleArtPicker(ruleId)

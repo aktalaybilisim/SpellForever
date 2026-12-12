@@ -42,7 +42,7 @@ local F_STRIP_K   = makeFont("SpellForeverStripKey", 11, 0.90, 0.96, 1, "OUTLINE
 local F_STRIP_S   = makeFont("SpellForeverStripStack", 13, 1, 0.86, 0.22, "OUTLINE")
 local F_STRIP_HDR = makeFont("SpellForeverStripHdr", 11, 1, 0.86, 0.35, "OUTLINE")
 
--- Strict aspect-ratio safety across all 20 textures (shared with Data.lua):
+-- Strict aspect-ratio safety across all 53 overlays (shared with Data.lua):
 -- LEFT / RIGHT (1:2 vertical slots) ONLY use vertical Arc_*.tga textures (never squish a 2:1 crown sideways!).
 -- TOP / BOTTOM (2:1 horizontal slots) ONLY use horizontal Crown_*.tga textures.
 local CROWN_FOR_ART = ns.CROWN_FOR_ART or {}

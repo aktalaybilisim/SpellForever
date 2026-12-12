@@ -82,18 +82,20 @@ Kalabalık raid'lerde, zindanlarda ve PvP'de sade ve net bir imleç halkasıyla 
 
 ## Desteklenen Sınıflar ve Büyüler
 
-| Sınıf | Hazır Proc, Reaktif, Execute ve Burst Kuralları |
+Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.15** proc'ları için doğrulanmıştır (42 gerçek proc, boş genişleme paketi kalabalığı yok):
+
+| Sınıf | Doğrulanmış WoW Forever / Classic Era Proc, Reaktif ve Execute Kuralları |
 |---|---|
-| **Mage** | Hot Streak, Heating Up, Fingers of Frost (`400670`/`400669`, 1/2 yük solma), Brain Freeze, Missile Barrage (`400588`/`400589`), Wake of Fire (`11078`), Clearcasting, Presence of Mind, Donmuş Hedef / Frostbite Shatter (Üst), Impact, Firestarter, Arcane Blast (3+ yük), Arcane Power, Combustion, Düşük Mana (Evocation) |
-| **Warrior** | Overpower (5 sn dodge penceresi + Battle Stance uyarısı), Execute (`<%20`), Revenge (5 sn block/dodge/parry penceresi), Sudden Death, Bloodsurge / Slam!, Sword and Board, Victory Rush, Enrage / Death Wish / Recklessness |
-| **Rogue** | Riposte (5 sn parry penceresi), 5 Kombo Puanı (Bitirici), Remorseless Attacks, Adrenaline Rush / Blade Flurry |
-| **Warlock** | Shadow Trance (Nightfall), Backlash, Molten Core, Decimation, Drain Soul / Shadowburn (`<%25`) |
-| **Priest** | Surge of Light / Searing Light, Serendipity, Inner Focus, Focused Casting (Martyrdom), Power Infusion |
-| **Druid** | Clearcasting (Omen of Clarity), Eclipse (Ay), Eclipse (Güneş), Nature's Grace, Predatory Swiftness, 5 Kombo Puanı (Kedi), Berserk / Nature's Swiftness |
-| **Shaman** | Maelstrom Weapon (5 yük), Elemental Focus (Clearcasting), Tidal Waves, Elemental Mastery / Nature's Swiftness |
-| **Paladin** | Hammer of Wrath (`<%20`), The Art of War, Infusion of Light, Divine Favor, Exorcism (Undead/Demon) |
-| **Hunter** | Counterattack (5 sn parry penceresi), Mongoose Bite (5 sn dodge penceresi), Lock and Load, Rapid Killing / Quick Shots, Kill Shot (`<%20`) |
-| **Genel / Özel** | Elune's Light (WoW Forever ırksal), Holy Strength (Crusader), Bloodlust / Heroism + sınırsız tek tıkla Canlı Buff Yakalayıcı & özel kurallar |
+| **Mage (8)** | Hot Streak (`400625` + cast-süresi oranı), Fingers of Frost (`400670`/`400669`, 1/2 yük solma), Missile Barrage (`400589`/`400588`), Wake of Fire (`11078`), Presence of Mind (`12043`), Donmuş Hedef / Frostbite Shatter (`12494` / `122`, Üst), Clearcasting (`12536`), Wit's End (`1300140`) |
+| **Warrior (4)** | Overpower (5 sn dodge penceresi + Battle Stance uyarısı), Execute (`<%20`), Revenge (5 sn block/dodge/parry penceresi + Defensive Stance uyarısı), Victory Rush (`402927`) |
+| **Rogue (4)** | Riposte (5 sn parry penceresi), 5 Kombo Puanı (Bitirici), Ghostly Strike (`1329326`), Remorseless Attacks (`14143`) |
+| **Warlock (3)** | Shadow Trance / Nightfall (`17941`), Decimation (`440873`), Drain Soul / Shadowburn (`<%25`) |
+| **Priest (4)** | Searing Light / Holy Purpose (`1284536`), Inner Focus (`14751`), Blackout hedef sersemletme (`15269`), Focused Casting / Martyrdom (`27828`/`14743`) |
+| **Druid (4)** | Eclipse Starfire (`408255`), Clearcasting / Omen of Clarity (`16870`), Nature's Grace (`16886`), 5 Kombo Puanı Kedi (`22568`) |
+| **Shaman (4)** | Maelstrom Weapon 5 yük (`408505`), Elemental Mastery / Nature's Swiftness (`16166`/`16188`), Elemental Focus Clearcasting (`16246`), Eye of the Storm (`29063`) |
+| **Paladin (5)** | Hammer of Wrath (`<%20`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3 yük Echo (`1311703`/`1311701`/`1311704`/`1311705`), Divine Favor (`20216`), Exorcism (Undead/Demon) |
+| **Hunter (3)** | Counterattack (5 sn parry penceresi), Mongoose Bite (5 sn dodge penceresi), Rapid Killing / Quick Shots (`415407`/`6150`) |
+| **Genel / Özel (3+)** | Elune's Light (`460001`), Bloodlust / Heroism (`2825`/`32182`), Holy Strength Crusader (`20007`) + sınırsız tek tıkla Canlı Buff Yakalayıcı & özel kurallar |
 
 ---
 
