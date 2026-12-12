@@ -428,7 +428,7 @@ local function onOverlayUpdate(_, elapsed)
 			-- Crisp pop-in alpha + vibrant breathing pulse (spent stack dims softly into desaturated ghost!)
 			if isSpentDim then
 				if f.tex.SetDesaturated then f.tex:SetDesaturated(true) end
-				f.tex:SetVertexColor(0.72, 0.86, 1.0, baseAlpha * 0.28)
+				f.tex:SetVertexColor(0.78, 0.88, 1.0, baseAlpha * 0.34)
 				f.pulseTex:SetVertexColor(1, 1, 1, 0)
 			else
 				if f.tex.SetDesaturated then f.tex:SetDesaturated(false) end

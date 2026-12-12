@@ -4,7 +4,7 @@
 			<Frame parentKey="pulsableItem" setAllPoints="true">
 				<Layers>
 					<Layer level="BACKGROUND">
-						<Texture parentKey="spentGhost" setAllPoints="true" alpha="0.26" hidden="true"/>
+						<Texture parentKey="spentGhost" setAllPoints="true" hidden="true"/>
 					</Layer>
 				</Layers>
 				<Frames>
@@ -18,7 +18,7 @@
 						</Frames>
 						<Layers>
 							<Layer level="ARTWORK">
-								<Texture parentKey="ghostTexture" setAllPoints="true" alpha="0.22"/>
+								<Texture parentKey="ghostTexture" setAllPoints="true"/>
 							</Layer>
 							<Layer level="OVERLAY">
 								<Texture parentKey="customTexture" setAllPoints="true">

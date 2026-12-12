@@ -116,7 +116,7 @@ local function configureButtonVisuals(btn, eff, side, outerOffset, settings, sho
 			sghost:SetTexture(texPath)
 			sghost:SetTexCoord(u0, u1, v0, v1)
 			if sghost.SetDesaturated then sghost:SetDesaturated(true) end
-			sghost:SetVertexColor(0.72, 0.86, 1.0, alpha * 0.28)
+			sghost:SetVertexColor(0.78, 0.88, 1.0, alpha * 0.34)
 			sghost:Show()
 		else
 			sghost:Hide()
