@@ -1184,6 +1184,10 @@ function Core.setRuleOverride(ruleId, field, value)
 	if type(db.rules) ~= "table" then db.rules = {} end
 	if type(db.rules[ruleId]) ~= "table" then db.rules[ruleId] = {} end
 	db.rules[ruleId][field] = value
+	if field == "art" and type(db.activeSpecSet) == "table" then
+		local raw = ns.RULE_BY_ID[ruleId]
+		if raw and raw.class then db.activeSpecSet[raw.class] = nil end
+	end
 	Core.changed()
 end
 
@@ -1193,6 +1197,10 @@ function Core.setRuleOverrides(ruleId, patch, skipChanged)
 	if type(db.rules[ruleId]) ~= "table" then db.rules[ruleId] = {} end
 	for k, v in pairs(patch) do
 		db.rules[ruleId][k] = v
+	end
+	if patch.art ~= nil and type(db.activeSpecSet) == "table" then
+		local raw = ns.RULE_BY_ID[ruleId]
+		if raw and raw.class then db.activeSpecSet[raw.class] = nil end
 	end
 	if not skipChanged then Core.changed() end
 end
@@ -1406,7 +1414,8 @@ end
 local function onUnitCombat(unit, action)
 	if hasSecret(unit, action) or not unit or not action then return end
 	if unit == "target" and action == "DODGE" then
-		-- Only open Overpower if the dodger is actually a hostile enemy we can attack!
+		-- Only open Overpower if we are actually in combat against a hostile enemy target!
+		if not combatFlag then return end
 		if UnitCanAttack and not UnitCanAttack("player", "target") then return end
 		openReactiveRules("targetDodge", "target")
 	elseif unit == "player" then

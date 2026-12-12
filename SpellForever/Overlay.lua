@@ -439,15 +439,9 @@ local function onOverlayUpdate(_, elapsed)
 				local fadeIn = math.max(0.45, math.min(1.0, age / 0.12))
 				local stackBoost = (act.stacks and act.stacks > 1) and math.min(0.16, (act.stacks - 1) * 0.06) or 0
 				local alpha = math.min(1.0, (baseAlpha + stackBoost) * pulse * fadeIn)
-				-- Preserve full multi-color hand-painted art (1, 1, 1); apply gentle tint only if user recolored customly!
-				if act.rule and act.rule.customTint then
-					local c = act.color
-					f.tex:SetVertexColor(c[1], c[2], c[3], alpha)
-					f.ghostTex:SetVertexColor(c[1], c[2], c[3], alpha * 0.22)
-				else
-					f.tex:SetVertexColor(1, 1, 1, alpha)
-					f.ghostTex:SetVertexColor(1, 1, 1, alpha * 0.22)
-				end
+				-- Preserve full multi-color native/hand-painted art (1, 1, 1)
+				f.tex:SetVertexColor(1, 1, 1, alpha)
+				f.ghostTex:SetVertexColor(1, 1, 1, alpha * 0.22)
 				f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.78) * 0.65 * fadeIn))
 			end
 
@@ -581,12 +575,7 @@ function Overlay.render(activations, settings, keybindFn, isTestMode)
 				f.ghostTex:SetTexture(texPath)
 				f.tex:SetTexture(texPath)
 				f.pulseTex:SetTexture(texPath)
-				if act.rule and act.rule.customTint then
-					local c = act.color
-					f.tex:SetVertexColor(c[1], c[2], c[3], currentSettings.overlayAlpha or 0.88)
-				else
-					f.tex:SetVertexColor(1, 1, 1, currentSettings.overlayAlpha or 0.88)
-				end
+				f.tex:SetVertexColor(1, 1, 1, currentSettings.overlayAlpha or 0.88)
 
 				local prev = slotBirth[slotKey]
 				if not prev or prev.id ~= act.id then
