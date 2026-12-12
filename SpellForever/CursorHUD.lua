@@ -65,17 +65,17 @@ local function spawnParticle(px, py, vx, vy, st)
 	p.active = true
 	p.x = px + jx * 0.45
 	p.y = py + jy * 0.45
-	-- Gentle backward drift along tail + slight sparkle scatter
-	p.vx = -vx * 0.14 + jx * 2.2
-	p.vy = -vy * 0.14 + jy * 2.2 + (st.trailDriftY or 0)
+	-- Gentle silky drift along tail + soft sparkle float
+	p.vx = -vx * 0.08 + jx * 1.0
+	p.vy = -vy * 0.08 + jy * 1.0 + (st.trailDriftY or 0) * 0.60
 	p.age = 0
-	p.life = (st.trailLife or 0.46) * (0.82 + math.random() * 0.36)
-	p.size0 = math.max(12, math.floor((st.sizePx or 48) * 0.42 * (st.trailScale or 1.0) * (0.78 + math.random() * 0.44)))
+	p.life = (st.trailLife or 0.68) * (0.86 + math.random() * 0.28)
+	p.size0 = math.max(12, math.floor((st.sizePx or 48) * 0.42 * (st.trailScale or 1.0) * (0.82 + math.random() * 0.36)))
 	p.rot = math.random() * math.pi * 2
-	p.spin = (math.random() < 0.5 and 1 or -1) * (st.trailSpin or 2.4)
+	p.spin = (math.random() < 0.5 and 1 or -1) * (st.trailSpin or 2.4) * 0.42
 
 	if st.trailColor == "rainbow" then
-		rainbowHue = (rainbowHue + 0.055) % 1.0
+		rainbowHue = (rainbowHue + 0.032) % 1.0
 		p.r, p.g, p.b = hsvToRgb(rainbowHue)
 	elseif st.procActive and st.color then
 		p.r, p.g, p.b = st.color[1], st.color[2], st.color[3]
@@ -94,7 +94,7 @@ local function spawnParticle(px, py, vx, vy, st)
 	p.tex:SetSize(p.size0, p.size0)
 	p.tex:ClearAllPoints()
 	p.tex:SetPoint("CENTER", trailRoot, "BOTTOMLEFT", p.x, p.y)
-	p.tex:SetVertexColor(p.r, p.g, p.b, math.min(1, (st.alpha or 0.85) * 0.95))
+	p.tex:SetVertexColor(p.r, p.g, p.b, math.min(1, (st.alpha or 0.85) * 0.35))
 	if p.tex.SetRotation then p.tex:SetRotation(p.rot) end
 	p.tex:Show()
 end
@@ -148,13 +148,15 @@ local function updateTrail(dt, cx, cy, st)
 				local rem = 1.0 - u
 				p.x = p.x + p.vx * dt
 				p.y = p.y + p.vy * dt
-				p.vx = p.vx * (1.0 - math.min(0.9, dt * 3.5))
-				p.vy = p.vy * (1.0 - math.min(0.9, dt * 3.5))
+				p.vx = p.vx * (1.0 - math.min(0.85, dt * 2.2))
+				p.vy = p.vy * (1.0 - math.min(0.85, dt * 2.2))
 				p.rot = p.rot + p.spin * dt
 
-				local sz = math.max(4, p.size0 * (0.22 + 0.78 * rem))
-				local twinkle = 0.78 + 0.22 * math.sin(animTime * 16 + i * 1.9)
-				local a = math.min(1, baseAlpha * (rem * rem) * 1.15 * twinkle)
+				local sz = math.max(4, p.size0 * (0.28 + 0.72 * rem))
+				local twinkle = 0.88 + 0.12 * math.sin(animTime * 4.2 + i * 1.9)
+				local fadeIn = math.min(1.0, u * 4.5)
+				local fadeOut = rem * rem * (0.45 + 0.55 * rem)
+				local a = math.min(1, baseAlpha * fadeIn * fadeOut * 1.05 * twinkle)
 				p.tex:SetSize(sz, sz)
 				p.tex:ClearAllPoints()
 				p.tex:SetPoint("CENTER", trailRoot, "BOTTOMLEFT", p.x, p.y)
@@ -279,10 +281,10 @@ local function onCursorUpdate(_, elapsed)
 
 	local pulse = 1.0
 	if st.procReact then
-		local freq = st.urgent and 9.0 or 4.5
-		pulse = 0.78 + 0.22 * math.sin(animTime * freq)
+		local freq = st.urgent and 3.6 or 1.8
+		pulse = 0.88 + 0.12 * math.sin(animTime * freq)
 		if not st.hideRing then
-			glowTex:SetVertexColor(c[1], c[2], c[3], math.min(1, st.alpha * 0.65 * pulse))
+			glowTex:SetVertexColor(c[1], c[2], c[3], math.min(1, st.alpha * 0.46 * pulse))
 			glowTex:Show()
 		else
 			glowTex:Hide()
@@ -294,20 +296,20 @@ local function onCursorUpdate(_, elapsed)
 		ringTex:SetVertexColor(c[1], c[2], c[3], math.min(1, st.alpha * pulse))
 	end
 
-	-- Twinkling shooting-star Sparkle Core directly over cursor tip!
+	-- Soft slow-breathing shooting-star Sparkle Core directly over cursor tip!
 	if sparkleHead and st.sparkleCore then
-		local tw = 0.84 + 0.16 * math.sin(animTime * 8.5)
-		local scSz = math.max(20, math.floor((st.sizePx or 48) * 0.62 * (0.94 + 0.08 * math.sin(animTime * 6.0))))
+		local tw = 0.90 + 0.10 * math.sin(animTime * 2.4)
+		local scSz = math.max(20, math.floor((st.sizePx or 48) * 0.62 * (0.97 + 0.03 * math.sin(animTime * 1.8))))
 		sparkleHead:SetSize(scSz, scSz)
 		if st.trailColor == "rainbow" and not st.procActive then
-			local rr, rg, rb = hsvToRgb(animTime * 0.35)
-			sparkleHead:SetVertexColor(0.35 + 0.65 * rr, 0.35 + 0.65 * rg, 0.35 + 0.65 * rb, math.min(1, st.alpha * 1.15 * tw))
+			local rr, rg, rb = hsvToRgb(animTime * 0.14)
+			sparkleHead:SetVertexColor(0.35 + 0.65 * rr, 0.35 + 0.65 * rg, 0.35 + 0.65 * rb, math.min(1, st.alpha * 1.05 * tw))
 		else
-			-- White-hot center tinted lightly toward cursor/proc color so it pops vividly over the glove!
-			sparkleHead:SetVertexColor(0.50 + 0.50 * c[1], 0.50 + 0.50 * c[2], 0.50 + 0.50 * c[3], math.min(1, st.alpha * 1.15 * tw))
+			-- Soft luminous center tinted toward cursor/proc color so it glows smoothly over the glove
+			sparkleHead:SetVertexColor(0.45 + 0.55 * c[1], 0.45 + 0.55 * c[2], 0.45 + 0.55 * c[3], math.min(1, st.alpha * 1.05 * tw))
 		end
 		if sparkleHead.SetRotation then
-			sparkleHead:SetRotation(math.sin(animTime * 2.2) * 0.35)
+			sparkleHead:SetRotation(math.sin(animTime * 0.8) * 0.20)
 		end
 		sparkleHead:Show()
 	elseif sparkleHead then

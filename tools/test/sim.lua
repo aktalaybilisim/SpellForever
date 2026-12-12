@@ -280,7 +280,7 @@ runTimers()
 expect(ns.Core.db() ~= nil, "SpellForeverDB initialized on PLAYER_LOGIN")
 expect(ns.Glow.getScannedCount() == 2, "Scanned both spell button and macro button")
 expect(ns.CursorHUD.isVisible() == false, "Mouse HUD starts hidden out of combat by default (combat mode)")
-expect(ns.CursorHUD.currentStyle() == "rune_ring", "Mage auto Mouse HUD is rune_ring")
+expect(ns.CursorHUD.currentStyle() == "comet_star", "Default unified Mouse HUD is comet_star across all classes")
 expectNoCombatViolations("clean login with no protected combat calls")
 
 -- Scenario 1: Enter combat -> Mouse HUD activates IMMEDIATELY even if UnitAffectingCombat lags 1 frame on PLAYER_REGEN_DISABLED!
@@ -431,16 +431,21 @@ expect(ns.Core.db().rules.mage_fingers_of_frost.art == "crown_execute", "Mage ca
 expect(ns.Core.db().rules.mage_fingers_of_frost.position == "TOP", "Picking a crown auto-switches slot to TOP to prevent squishing")
 _G.SpellForeverArtPicker.resetBtn._OnClick(_G.SpellForeverArtPicker.resetBtn)
 expect(ns.Core.db().rules.mage_fingers_of_frost.art == nil, "Default button cleanly resets rule art back to built-in default")
+expect(ns.Core.isPreviewActive() == true and ns.Core.isPreviewFrozen() == true, "ArtPicker preview stays 100% frozen while picker is open")
+_G.SpellForeverArtPicker:Hide()
+expect(ns.Core.isPreviewActive() == false, "Closing ArtPicker cleanly ends its pinned preview")
 
-ns.Core.db().cursorStyle = "comet_star"
+ns.Core.db().cursorStyle = "nova_flare"
 ns.Core.db().cursorTrail = "rainbow_comet"
 ns.Core.changed()
-expect(ns.CursorHUD.currentStyle() == "comet_star", "Player can switch Mouse HUD core style live to Comet Starburst")
+expect(ns.CursorHUD.currentStyle() == "nova_flare", "Player can switch Mouse HUD core style live to Supernova Flare")
 expect(ns.CursorHUD.currentTrail() == "rainbow_comet", "Player can switch Comet Sparkle trail live to Rainbow Prism")
+ns.Core.applySpecSet("MAGE", "fire")
+expect(ns.Core.db().cursorStyle == "nova_flare", "Applying a Spec Set NEVER overwrites the player's unified Mouse HUD style")
 ns.Core.setTestMode(true, "WARRIOR")
 expect(ns.Overlay.getVisibleSlotCount() >= 3, "Live preview can preview Warrior skills cleanly from any class")
 ns.Core.setTestMode(false)
--- Test panel auto-hide during preview + timer-race expiry restoration + combat auto-cancel!
+-- Test panel auto-hide during single-rule preview: stays 100% frozen indefinitely (NO 4s expiry!), restores on Stop, cancels in combat!
 inCombat = false
 fire("PLAYER_REGEN_ENABLED")
 ns.UI.toggle()
@@ -450,12 +455,15 @@ ns.UI.hideForPreview("Preview")
 ns.Core.previewRule("mage_clearcasting")
 expect(_G.SpellForeverMain:IsShown() == false, "Main window auto-hides while previewing overlays")
 expect(_G.SpellForeverPreviewBar:IsShown() == true, "Floating top Back-to-Panel bar shows during preview")
+expect(ns.Core.isPreviewFrozen() == true, "Single-rule Test starts 100% FROZEN just like Live Preview")
 expect(ns.Core.activeActivations()[1].position == "TOP", "TOP rule set to Glow Only still previews cleanly in its natural TOP slot (never mimics FoF sides!)")
--- Simulate the 4.0s-4.1s timer race: Core.evaluate() fires at 4.02s before C_Timer.After -> MUST still restore panel!
-advance(4.02)
+advance(20.0)
 ns.Core.evaluate()
-expect(_G.SpellForeverMain:IsShown() == true, "Main window restores cleanly even when Core.evaluate expires preview before timer")
-expect(_G.SpellForeverPreviewBar:IsShown() == false, "Floating top preview bar hides cleanly on timer-race expiry")
+expect(ns.Core.isPreviewActive() == true, "Single-rule Test NEVER auto-closes after 4s — stays frozen until Stop/Esc")
+expect(_G.SpellForeverMain:IsShown() == false, "Main window stays hidden while user is still taking screenshots")
+ns.Core.stopPreview()
+expect(_G.SpellForeverMain:IsShown() == true, "Clicking Stop cleanly restores main window")
+expect(_G.SpellForeverPreviewBar:IsShown() == false, "Floating top preview bar hides cleanly on Stop")
 -- Simulate entering combat during preview -> cancels preview and NEVER pops main window mid-combat!
 ns.UI.hideForPreview("Preview")
 ns.Core.setTestMode(true, "MAGE")
@@ -493,14 +501,15 @@ do
 end
 SlashCmdList["SPELLFOREVER"]("test")
 expect(ns.Core.isTestMode() == false, "/sf test again stops preview")
--- Test single-rule pin (Freeze) + /sf ss clean screenshot showcase mode!
+-- Test single-rule live drain toggle + /sf ss clean screenshot showcase mode!
 ns.UI.hideForPreview("Stop")
 ns.Core.previewRule("mage_fingers_of_frost")
 ns.Core.togglePreviewFreeze()
-expect(ns.Core.isPreviewFrozen() == true, "Single-rule Test can be pinned via Freeze (SS) button")
+expect(ns.Core.isPreviewFrozen() == false, "Single-rule Test can switch to looping live drain cleanly")
+expect(ns.Core.activeActivations()[1].loopDrain == true, "Unfrozen single-rule Test loops drain instead of closing")
 advance(20.0)
 ns.Core.evaluate()
-expect(ns.Core.isPreviewActive() == true, "Pinned single-rule Test stays visible indefinitely until Stop/Esc")
+expect(ns.Core.isPreviewActive() == true, "Unfrozen single-rule Test stays visible until Stop/Esc")
 ns.Core.stopPreview()
 SlashCmdList["SPELLFOREVER"]("ss")
 expect(ns.Core.isTestMode() == true and ns.Core.isPreviewFrozen() == true, "/sf ss starts clean frozen screenshot mode")

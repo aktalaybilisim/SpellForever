@@ -686,16 +686,18 @@ function Parser.resolveCursorHUD(settings, playerClass, topActivation, inCombat,
 
 	local presets = ns.CLASS_CURSOR_PRESETS or CURSOR_DEFAULT_PRESETS
 	local preset = presets[playerClass] or presets.MAGE
-	local style = settings.cursorStyle or "class_auto"
+	local style = settings.cursorStyle or "comet_star"
 	if style == "class_auto" then style = preset.style end
 
 	local color
 	if procActive and settings.cursorProcReact ~= false and topActivation.color then
 		color = topActivation.color
-	elseif settings.cursorColorMode == "custom" and type(settings.cursorCustomColor) == "table" then
+	elseif settings.cursorColorMode == "class" then
+		color = preset.color
+	elseif type(settings.cursorCustomColor) == "table" then
 		color = settings.cursorCustomColor
 	else
-		color = preset.color
+		color = { 0.45, 0.88, 1.00 }
 	end
 
 	local sizePx = CURSOR_SIZE_PX[settings.cursorSize or "medium"] or 48
@@ -703,13 +705,13 @@ function Parser.resolveCursorHUD(settings, playerClass, topActivation, inCombat,
 	local spinSpeed = 0
 	if settings.cursorSpin ~= false and not hideRing then
 		if procActive and settings.cursorProcReact ~= false then
-			spinSpeed = (style == "crescent" or style == "rune_ring" or style == "void_vortex" or style == "phoenix_sun") and 1.85 or 1.05
+			spinSpeed = (style == "crescent" or style == "rune_ring" or style == "void_vortex" or style == "phoenix_sun") and 0.72 or 0.45
 		elseif style == "crescent" or style == "void_vortex" or style == "phoenix_sun" then
-			spinSpeed = 0.72
+			spinSpeed = 0.30
 		elseif style == "rune_ring" or style == "hex_sigil" or style == "frost_flake" or style == "dragon_orb" then
-			spinSpeed = 0.38
+			spinSpeed = 0.16
 		elseif style == "comet_star" or style == "nova_flare" then
-			spinSpeed = 0.55
+			spinSpeed = 0.22
 		end
 	end
 

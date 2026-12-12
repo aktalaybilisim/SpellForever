@@ -170,10 +170,10 @@ case(warActs[1].id, "war_overpower", "Overpower highest priority")
 case(warActs[1].stanceHint, "Battle Stance", "Overpower warns Battle Stance when in Berserker")
 case(warActs[2].id, "war_execute", "Execute fires at 16% target HP")
 
--- 6. Mouse Cursor HUD & Comet Sparkle Studio resolution
+-- 6. Mouse Cursor HUD & Comet Sparkle Studio resolution (unified across ALL classes by default!)
 local curMageIdle = P.resolveCursorHUD(ns.DEFAULTS, "MAGE", nil, false, false)
 case(curMageIdle.visible, false, "Mouse HUD stays hidden out of combat by default (combat mode)")
-case(curMageIdle.style, "rune_ring", "Mage auto Mouse HUD style is rune_ring")
+case(curMageIdle.style, "comet_star", "Default unified Mouse HUD style is comet_star on Mage")
 case(curMageIdle.sizePx, 48, "Default medium Mouse HUD size is 48px")
 case(curMageIdle.sparkleCore, true, "Sparkle Comet Head enabled by default")
 case(curMageIdle.trailId, "comet_star", "Default Mouse HUD comet trail is Starlight Comet")
@@ -184,10 +184,13 @@ local curMageCombat = P.resolveCursorHUD(ns.DEFAULTS, "MAGE", nil, true, false)
 case(curMageCombat.visible, true, "Mouse HUD activates immediately on combat with zero procs")
 
 local curWar = P.resolveCursorHUD(ns.DEFAULTS, "WARRIOR", warActs[1], true, false)
-case(curWar.style, "reticle", "Warrior auto Mouse HUD style is reticle")
+case(curWar.style, "comet_star", "Default Mouse HUD style stays identical (comet_star) on Warrior too")
 case(curWar.procActive, true, "Mouse HUD detects active Overpower proc")
 case(curWar.procReact, true, "Mouse HUD enables proc flare when cursorProcReact is true")
 case(curWar.showProcBadge, nil, "Mouse HUD has no floating spell badge beside cursor")
+
+local curWarClassAuto = P.resolveCursorHUD({ cursorEnabled = true, cursorMode = "combat", cursorStyle = "class_auto" }, "WARRIOR", nil, true, false)
+case(curWarClassAuto.style, "reticle", "Explicit class_auto opt-in still resolves Warrior reticle cleanly")
 
 local curNoReact = P.resolveCursorHUD({ cursorEnabled = true, cursorMode = "combat", cursorProcReact = false }, "WARRIOR", warActs[1], true, false)
 case(curNoReact.procReact, false, "Mouse HUD disables flare/pulse cleanly when cursorProcReact is false")

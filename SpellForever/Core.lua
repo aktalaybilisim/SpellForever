@@ -37,9 +37,6 @@ local previewClass = nil
 local previewFrozen = true
 local previewDragGuide = false
 local singlePreviewId = nil
-local singlePreviewUntil = 0
-local singlePreviewPinned = false
-local previewSeq = 0
 local currentActivations = {}
 local combatFlag = false
 
@@ -78,10 +75,7 @@ function Core.playerClass() return playerClass end
 function Core.sessionStats() return sessionStats end
 function Core.recentAuras() return recentAuras end
 function Core.isTestMode() return testMode end
-function Core.isPreviewFrozen()
-	if singlePreviewId then return singlePreviewPinned end
-	return previewFrozen
-end
+function Core.isPreviewFrozen() return previewFrozen end
 function Core.isPreviewDragGuide() return previewDragGuide end
 function Core.activeActivations() return currentActivations end
 
@@ -777,8 +771,8 @@ local function buildMockPreview()
 	local t = now()
 	local overrides = db and db.rules or {}
 
-	-- Single rule preview takes precedence
-	if singlePreviewId and (singlePreviewPinned or singlePreviewUntil > t) then
+	-- Single rule preview takes precedence (uses the EXACT same frozen / looping rules as Live Preview!)
+	if singlePreviewId then
 		local raw = ns.RULE_BY_ID[singlePreviewId]
 		if not raw and db and db.customRules then
 			for _, cr in ipairs(db.customRules) do
@@ -796,7 +790,9 @@ local function buildMockPreview()
 					previewPos = (st and st.kind == "crown") and "TOP" or "BOTH"
 				end
 			end
-			local rem = singlePreviewPinned and 10.0 or math.max(0.2, singlePreviewUntil - t)
+			local isFrozen = (previewFrozen == true)
+			local rem = isFrozen and 12.0 or 9.5
+			local demoDur = isFrozen and 12.0 or 10.0
 			list[1] = {
 				id = rule.id,
 				rule = rule,
@@ -809,10 +805,11 @@ local function buildMockPreview()
 				stacks = rule.maxStacks > 1 and rule.maxStacks or 0,
 				maxStacks = rule.maxStacks,
 				remaining = rem,
-				duration = 10.0,
+				duration = demoDur,
 				urgent = false,
-				frozen = singlePreviewPinned,
-				noDrain = true,
+				frozen = isFrozen,
+				noDrain = isFrozen,
+				loopDrain = not isFrozen,
 				stanceHint = rule.stanceHint,
 				stanceHintTr = rule.stanceHintTr,
 				sound = rule.sound,
@@ -888,7 +885,7 @@ local function buildMockPreview()
 end
 
 local function updateProcAnalytics(activations)
-	if testMode or (singlePreviewId and singlePreviewUntil > now()) then return end
+	if testMode or singlePreviewId then return end
 	local t = now()
 	local nextMap = {}
 
@@ -970,16 +967,7 @@ end
 function Core.evaluate(forceCombat)
 	if not db then return end
 	local t = now()
-	local singleExpired = false
-	if singlePreviewId and (not singlePreviewPinned) and singlePreviewUntil <= t then
-		singlePreviewId = nil
-		singlePreviewUntil = 0
-		singleExpired = true
-	end
-	local isPreview = testMode or (singlePreviewId ~= nil and (singlePreviewPinned or singlePreviewUntil > t))
-	if singleExpired and not testMode and ns.UI and ns.UI.onPreviewEnded then
-		ns.UI.onPreviewEnded()
-	end
+	local isPreview = testMode or (singlePreviewId ~= nil)
 
 	local inCombat
 	if forceCombat ~= nil then
@@ -1110,9 +1098,6 @@ function Core.changed()
 		previewClass = nil
 		previewDragGuide = false
 		singlePreviewId = nil
-		singlePreviewUntil = 0
-		singlePreviewPinned = false
-		previewSeq = previewSeq + 1
 		if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
 	end
 	if ns.Overlay and ns.Overlay.applySettings then
@@ -1127,40 +1112,17 @@ function Core.changed()
 end
 
 function Core.isPreviewActive()
-	return testMode or (singlePreviewId ~= nil and (singlePreviewPinned or singlePreviewUntil > now()))
+	return testMode or (singlePreviewId ~= nil)
 end
 
 function Core.setPreviewFrozen(on)
-	local val = on and true or false
-	if singlePreviewId then
-		singlePreviewPinned = val
-		previewSeq = previewSeq + 1
-		local mySeq = previewSeq
-		local rid = singlePreviewId
-		if val then
-			singlePreviewUntil = math.huge
-		else
-			singlePreviewUntil = now() + 4.0
-			if C_Timer and C_Timer.After then
-				C_Timer.After(4.05, function()
-					if previewSeq == mySeq and singlePreviewId == rid and not singlePreviewPinned then
-						singlePreviewId = nil
-						singlePreviewUntil = 0
-						pcall(Core.evaluate)
-						if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
-					end
-				end)
-			end
-		end
-	else
-		previewFrozen = val
-	end
+	previewFrozen = on and true or false
 	Core.evaluate()
 	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
 end
 
 function Core.togglePreviewFreeze()
-	Core.setPreviewFrozen(not Core.isPreviewFrozen())
+	Core.setPreviewFrozen(not previewFrozen)
 end
 
 function Core.togglePreviewDragGuide()
@@ -1182,9 +1144,6 @@ function Core.setTestMode(on, cls)
 		previewDragGuide = false
 	end
 	singlePreviewId = nil
-	singlePreviewUntil = 0
-	singlePreviewPinned = false
-	previewSeq = previewSeq + 1
 	Core.evaluate()
 	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
 	if not testMode and ns.UI and ns.UI.onPreviewEnded then
@@ -1199,9 +1158,6 @@ function Core.stopPreview()
 	previewClass = nil
 	previewDragGuide = false
 	singlePreviewId = nil
-	singlePreviewUntil = 0
-	singlePreviewPinned = false
-	previewSeq = previewSeq + 1
 	if wasActive then Core.evaluate() end
 	if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
 	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
@@ -1212,7 +1168,7 @@ function Core.togglePreview(cls)
 		Core.stopPreview()
 	else
 		if ns.UI and ns.UI.hideForPreview then
-			ns.UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Panel"))
+			ns.UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
 		end
 		Core.setTestMode(true, cls)
 	end
@@ -1236,12 +1192,9 @@ function Core.previewRule(ruleId)
 	if not ruleId then return end
 	testMode = false
 	previewClass = nil
+	previewFrozen = true
 	previewDragGuide = false
-	previewSeq = previewSeq + 1
-	local mySeq = previewSeq
 	singlePreviewId = ruleId
-	singlePreviewPinned = false
-	singlePreviewUntil = now() + 4.0
 	local raw = ns.RULE_BY_ID[ruleId]
 	if not raw and db and db.customRules then
 		for _, cr in ipairs(db.customRules) do
@@ -1254,16 +1207,6 @@ function Core.previewRule(ruleId)
 	end
 	Core.evaluate()
 	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
-	if C_Timer and C_Timer.After then
-		C_Timer.After(4.05, function()
-			if previewSeq == mySeq and singlePreviewId == ruleId and not singlePreviewPinned then
-				singlePreviewId = nil
-				singlePreviewUntil = 0
-				pcall(Core.evaluate)
-				if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
-			end
-		end)
-	end
 end
 
 function Core.setRuleOverride(ruleId, field, value)
@@ -1337,12 +1280,6 @@ function Core.applySpecSet(classId, specId)
 			end
 			db.rules[r.id].color = { chosen.color[1], chosen.color[2], chosen.color[3] }
 		end
-	end
-
-	if classId == playerClass then
-		db.cursorStyle = chosen.cursor or db.cursorStyle
-		db.cursorColorMode = "custom"
-		db.cursorCustomColor = { chosen.color[1], chosen.color[2], chosen.color[3] }
 	end
 
 	log("Applied spec set: " .. classId .. "/" .. specId)
@@ -1686,6 +1623,19 @@ on("PLAYER_LOGIN", function()
 		end
 		db.nativeBlizzDefaultV3 = true
 	end
+	if not db.cursorUnifiedV4 then
+		-- One-time upgrade so Mouse HUD uses one unified style/color across ALL classes unless user opts into class_auto
+		if db.cursorStyle == "class_auto" or not db.cursorStyle then
+			db.cursorStyle = "comet_star"
+		end
+		if db.cursorColorMode == "class" or not db.cursorColorMode then
+			db.cursorColorMode = "custom"
+			if type(db.cursorCustomColor) ~= "table" then
+				db.cursorCustomColor = { 0.45, 0.88, 1.00 }
+			end
+		end
+		db.cursorUnifiedV4 = true
+	end
 	ns.lang = db.lang
 	ns.realLetters = db.realLetters
 	ns.setBindingNames()
@@ -1789,9 +1739,6 @@ on("PLAYER_LOGIN", function()
 			previewClass = nil
 			previewDragGuide = false
 			singlePreviewId = nil
-			singlePreviewUntil = 0
-			singlePreviewPinned = false
-			previewSeq = previewSeq + 1
 			if ns.UI and ns.UI.cancelPreviewForCombat then ns.UI.cancelPreviewForCombat() end
 		end
 		setCombatTicker(true)

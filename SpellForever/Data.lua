@@ -348,7 +348,6 @@ ns.STRIP_SIZES = {
 
 -- Mouse Cursor HUD center/ring styles (14 choices!), comet/sparkle trails (12 choices!), sizes, and presets.
 ns.CURSOR_STYLES = {
-	{ id = "class_auto",  name = "Auto (By Class)",   nameTr = "Otomatik (Sınıf)" },
 	{ id = "comet_star",  name = "Comet Starburst",   nameTr = "Kuyruklu Yıldız" },
 	{ id = "nova_flare",  name = "Supernova Flare",   nameTr = "Süpernova Işıltı" },
 	{ id = "rune_ring",   name = "Arcane Rune Ring",  nameTr = "Rün Çemberi" },
@@ -362,6 +361,7 @@ ns.CURSOR_STYLES = {
 	{ id = "hex_sigil",   name = "Dalaran Hex Sigil", nameTr = "Dalaran Mührü" },
 	{ id = "dragon_orb",  name = "Spectral Orb",      nameTr = "Spektral Küre" },
 	{ id = "trail_only",  name = "Trail Only (No Ring)", nameTr = "Sadece Kuyruk" },
+	{ id = "class_auto",  name = "Auto (By Class)",   nameTr = "Otomatik (Sınıf)" },
 }
 
 ns.CURSOR_TRAILS = {
@@ -383,10 +383,10 @@ ns.CURSOR_TRAIL_BY_ID = {}
 for _, tr in ipairs(ns.CURSOR_TRAILS) do ns.CURSOR_TRAIL_BY_ID[tr.id] = tr end
 
 ns.CURSOR_TRAIL_LENGTHS = {
-	{ id = "short",  name = "Short",      nameTr = "Kısa",        life = 0.28, step = 9.0, scale = 0.85 },
-	{ id = "medium", name = "Medium",     nameTr = "Orta",        life = 0.46, step = 6.5, scale = 1.00 },
-	{ id = "long",   name = "Long",       nameTr = "Uzun",        life = 0.68, step = 5.0, scale = 1.15 },
-	{ id = "hyper",  name = "Comet Tail", nameTr = "Uzun Kuyruk", life = 0.94, step = 4.2, scale = 1.28 },
+	{ id = "short",  name = "Short",      nameTr = "Kısa",        life = 0.42, step = 8.0, scale = 0.85 },
+	{ id = "medium", name = "Medium",     nameTr = "Orta",        life = 0.68, step = 6.0, scale = 1.00 },
+	{ id = "long",   name = "Long",       nameTr = "Uzun",        life = 0.98, step = 4.8, scale = 1.15 },
+	{ id = "hyper",  name = "Comet Tail", nameTr = "Uzun Kuyruk", life = 1.32, step = 4.0, scale = 1.28 },
 }
 
 ns.CURSOR_SIZES = {
@@ -1186,16 +1186,16 @@ ns.DEFAULTS = {
 	-- Sound settings
 	soundEnabled = true,
 	soundThrottle = 1.2,
-	-- Mouse Cursor HUD settings
+	-- Mouse Cursor HUD settings (unified across all classes/characters unless user explicitly picks class_auto)
 	cursorEnabled = true,
-	cursorStyle = "class_auto", -- 14 options: "class_auto", "comet_star", "nova_flare", "rune_ring", ..., "trail_only"
+	cursorStyle = "comet_star", -- 14 options: "comet_star", "nova_flare", "rune_ring", ..., "trail_only", "class_auto"
 	cursorSparkleCore = true,   -- glowing shooting-star sparkle head right on the cursor tip!
 	cursorTrail = "comet_star", -- 12 options: "off", "comet_star", "sparkle_dust", "rainbow_comet", "fire_ember", ...
 	cursorTrailLength = "medium", -- "short" | "medium" | "long" | "hyper"
 	cursorSize = "medium",      -- "small" | "medium" | "large" | "xlarge"
 	cursorMode = "combat",      -- "combat" | "always" | "proc"
-	cursorColorMode = "class",  -- "class" | "custom"
-	cursorCustomColor = { 0.45, 0.80, 1.00 },
+	cursorColorMode = "custom", -- "custom" (same across all classes) | "class"
+	cursorCustomColor = { 0.45, 0.88, 1.00 },
 	cursorAlpha = 0.85,
 	cursorSpin = true,
 	cursorProcReact = true,     -- flare into active proc color & boost pulse on proc!

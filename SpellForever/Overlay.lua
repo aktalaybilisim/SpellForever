@@ -498,15 +498,15 @@ local function onOverlayUpdate(_, elapsed)
 				f.pulseTex:SetVertexColor(1, 1, 1, 0)
 			else
 				if f.tex.SetDesaturated then f.tex:SetDesaturated(false) end
-				local speed = act.urgent and 9.5 or 3.6
-				local pulse = 0.84 + 0.16 * math.sin(animTime * speed)
-				local fadeIn = math.max(0.45, math.min(1.0, age / 0.12))
-				local stackBoost = (act.stacks and act.stacks > 1) and math.min(0.16, (act.stacks - 1) * 0.06) or 0
+				local speed = act.urgent and 3.8 or 1.55
+				local pulse = 0.90 + 0.10 * math.sin(animTime * speed)
+				local fadeIn = math.max(0.20, math.min(1.0, age / 0.30))
+				local stackBoost = (act.stacks and act.stacks > 1) and math.min(0.14, (act.stacks - 1) * 0.05) or 0
 				local alpha = math.min(1.0, (baseAlpha + stackBoost) * pulse * fadeIn)
-				-- Preserve full multi-color native/hand-painted art (1, 1, 1)
+				-- Preserve full multi-color native/hand-painted art (1, 1, 1) with silky breathing shimmer
 				f.tex:SetVertexColor(1, 1, 1, alpha)
 				f.ghostTex:SetVertexColor(1, 1, 1, alpha * 0.22)
-				f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.78) * 0.65 * fadeIn))
+				f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.86) * 0.36 * fadeIn))
 			end
 
 			-- Live countdown tick between events

@@ -321,39 +321,39 @@ local function onAnimUpdate(_, elapsed)
 		if shown then
 			local c = entry.color
 			local r, g, b = c[1] or 1, c[2] or 0.8, c[3] or 0.2
-			local speed = entry.urgent and 8.5 or 4.2
-			local pulse = 0.65 + 0.35 * math.sin(animTime * speed)
+			local speed = entry.urgent and 4.2 or 2.0
+			local pulse = 0.76 + 0.24 * math.sin(animTime * speed)
 			local style = entry.style
 
 			if style == "ants" then
-				gf.ants:SetVertexColor(r, g, b, 0.72 + 0.28 * pulse)
-				gf.bloom:SetVertexColor(r, g, b, 0.30 + 0.22 * pulse)
+				gf.ants:SetVertexColor(r, g, b, 0.76 + 0.22 * pulse)
+				gf.bloom:SetVertexColor(r, g, b, 0.24 + 0.18 * pulse)
 				for i = 1, 4 do
-					local px, py = perimeterPoint(animTime * (entry.urgent and 0.65 or 0.36) + (i - 1) * 0.25, w + 2, h + 2)
+					local px, py = perimeterPoint(animTime * (entry.urgent and 0.34 or 0.20) + (i - 1) * 0.25, w + 2, h + 2)
 					gf.sparks[i]:ClearAllPoints()
 					gf.sparks[i]:SetPoint("CENTER", gf, "CENTER", px, py)
-					gf.sparks[i]:SetSize(13, 13)
-					gf.sparks[i]:SetVertexColor(1, 0.96, 0.85, 0.55 + 0.40 * pulse)
+					gf.sparks[i]:SetSize(12, 12)
+					gf.sparks[i]:SetVertexColor(1, 0.96, 0.85, 0.50 + 0.36 * pulse)
 				end
 			elseif style == "pulse" then
-				gf.ants:SetVertexColor(r, g, b, 0.45 + 0.52 * pulse)
-				gf.bloom:SetVertexColor(r, g, b, 0.25 + 0.35 * pulse)
+				gf.ants:SetVertexColor(r, g, b, 0.56 + 0.40 * pulse)
+				gf.bloom:SetVertexColor(r, g, b, 0.22 + 0.28 * pulse)
 			elseif style == "pixel" then
 				for i = 1, 4 do
-					local phase = 0.55 + 0.45 * math.sin(animTime * speed + i * 1.57)
+					local phase = 0.62 + 0.36 * math.sin(animTime * speed + i * 1.57)
 					gf.edges[i]:SetVertexColor(r, g, b, phase)
 				end
 			elseif style == "sparkle" then
 				for i = 1, 4 do
-					gf.edges[i]:SetVertexColor(r, g, b, 0.38 + 0.20 * pulse)
+					gf.edges[i]:SetVertexColor(r, g, b, 0.36 + 0.18 * pulse)
 				end
 				for i = 1, 4 do
-					local px, py = perimeterPoint(animTime * (entry.urgent and 0.80 or 0.48) + (i - 1) * 0.25, w + 4, h + 4)
+					local px, py = perimeterPoint(animTime * (entry.urgent and 0.42 or 0.26) + (i - 1) * 0.25, w + 4, h + 4)
 					gf.sparks[i]:ClearAllPoints()
 					gf.sparks[i]:SetPoint("CENTER", gf, "CENTER", px, py)
-					local sz = 14 + 4 * math.sin(animTime * 6 + i)
+					local sz = 13 + 2.5 * math.sin(animTime * 2.8 + i)
 					gf.sparks[i]:SetSize(sz, sz)
-					gf.sparks[i]:SetVertexColor(r * 0.5 + 0.5, g * 0.5 + 0.5, b * 0.5 + 0.5, 0.95)
+					gf.sparks[i]:SetVertexColor(r * 0.5 + 0.5, g * 0.5 + 0.5, b * 0.5 + 0.5, 0.88)
 				end
 			end
 		end

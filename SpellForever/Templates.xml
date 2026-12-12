@@ -24,7 +24,7 @@
 								<Texture parentKey="customTexture" setAllPoints="true">
 									<Animations>
 										<AnimationGroup parentKey="pulse" looping="BOUNCE">
-											<Scale fromScaleX="1.0" fromScaleY="1.0" toScaleX="1.06" toScaleY="1.06" duration="0.55" smoothing="IN_OUT" order="1"/>
+											<Scale fromScaleX="1.0" fromScaleY="1.0" toScaleX="1.035" toScaleY="1.035" duration="1.30" smoothing="IN_OUT" order="1"/>
 										</AnimationGroup>
 									</Animations>
 								</Texture>

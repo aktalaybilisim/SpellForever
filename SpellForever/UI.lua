@@ -16,6 +16,7 @@ local main, minimapBtn, artPicker, previewBar, cursorStylePicker, cursorTrailPic
 local restoreMainAfterPreview = false
 local restoreMainAfterPicker = false
 local closingPreviewBarInternal = false
+local closingArtPickerInternal = false
 local selectTab = function() end
 local selectedClass = "MAGE"
 local rulePage = 1
@@ -457,6 +458,10 @@ local function buildArtPicker()
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 	f:SetScript("OnHide", function()
+		if not closingArtPickerInternal and Core and Core.isPreviewActive and Core.isPreviewActive()
+			and not (previewBar and previewBar:IsShown()) then
+			Core.stopPreview()
+		end
 		if restoreMainAfterPicker and main and not (InCombatLockdown and InCombatLockdown()) then
 			restoreMainAfterPicker = false
 			main:Show()
@@ -657,7 +662,9 @@ function UI.hideForPreview(labelText)
 	end
 	if artPicker and artPicker:IsShown() then
 		restoreMainAfterPicker = false
+		closingArtPickerInternal = true
 		artPicker:Hide()
+		closingArtPickerInternal = false
 	end
 	if cursorStylePicker and cursorStylePicker:IsShown() then cursorStylePicker:Hide() end
 	if cursorTrailPicker and cursorTrailPicker:IsShown() then cursorTrailPicker:Hide() end
@@ -674,7 +681,9 @@ function UI.hideAllForScreenshot()
 	end
 	if artPicker and artPicker:IsShown() then
 		restoreMainAfterPicker = false
+		closingArtPickerInternal = true
 		artPicker:Hide()
+		closingArtPickerInternal = false
 	end
 	if cursorStylePicker and cursorStylePicker:IsShown() then cursorStylePicker:Hide() end
 	if cursorTrailPicker and cursorTrailPicker:IsShown() then cursorTrailPicker:Hide() end
@@ -693,7 +702,11 @@ function UI.cancelPreviewForCombat()
 		previewBar:Hide()
 		closingPreviewBarInternal = false
 	end
-	if artPicker and artPicker:IsShown() then artPicker:Hide() end
+	if artPicker and artPicker:IsShown() then
+		closingArtPickerInternal = true
+		artPicker:Hide()
+		closingArtPickerInternal = false
+	end
 	if cursorStylePicker and cursorStylePicker:IsShown() then cursorStylePicker:Hide() end
 	if cursorTrailPicker and cursorTrailPicker:IsShown() then cursorTrailPicker:Hide() end
 end
@@ -953,7 +966,7 @@ local function buildSpellsPage(p)
 
 		local tBtn = button(r, L("Test", "Test"), 48, 22, function()
 			if r.ruleId then
-				UI.hideForPreview(L("Önizleme — Panele Dön", "Preview — Back to Panel"))
+				UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
 				Core.previewRule(r.ruleId)
 			end
 		end, true)
@@ -984,10 +997,13 @@ end
 local function activeCursorColor()
 	local pClass = Core and Core.playerClass() or "MAGE"
 	local preset = ns.CLASS_CURSOR_PRESETS[pClass] or ns.CLASS_CURSOR_PRESETS.MAGE
-	if db and db.cursorColorMode == "custom" and type(db.cursorCustomColor) == "table" then
+	if db and db.cursorColorMode == "class" then
+		return preset.color
+	end
+	if db and type(db.cursorCustomColor) == "table" then
 		return db.cursorCustomColor
 	end
-	return preset.color
+	return { 0.45, 0.88, 1.00 }
 end
 
 local function refreshCursorStylePicker()
@@ -1196,12 +1212,12 @@ local function refreshMousePage()
 
 	if cursorStyleCardPrev then
 		local effStyle = (db.cursorStyle == "class_auto") and preset.style
-			or (db.cursorStyle == "trail_only" and "comet_star") or (db.cursorStyle or "rune_ring")
-		cursorStyleCardPrev:SetTexture(ns.TEX["cursor_" .. effStyle] or ns.TEX.cursor_rune_ring)
+			or (db.cursorStyle == "trail_only" and "comet_star") or (db.cursorStyle or "comet_star")
+		cursorStyleCardPrev:SetTexture(ns.TEX["cursor_" .. effStyle] or ns.TEX.cursor_comet_star)
 		cursorStyleCardPrev:SetVertexColor(c[1], c[2], c[3], db.cursorStyle == "trail_only" and 0.45 or 1)
 	end
 	if cursorStyleCardName then
-		cursorStyleCardName:SetText(catalogName(ns.CURSOR_STYLES, db.cursorStyle or "class_auto"))
+		cursorStyleCardName:SetText(catalogName(ns.CURSOR_STYLES, db.cursorStyle or "comet_star"))
 	end
 
 	local trDef = ns.CURSOR_TRAIL_BY_ID and ns.CURSOR_TRAIL_BY_ID[db.cursorTrail or "comet_star"]
@@ -1231,8 +1247,8 @@ local function refreshMousePage()
 	for _, b in ipairs(cursorColorBtns) do
 		local isSel = false
 		if b.mode == "class" then
-			isSel = (db.cursorColorMode ~= "custom")
-		elseif db.cursorColorMode == "custom" and type(db.cursorCustomColor) == "table" then
+			isSel = (db.cursorColorMode == "class")
+		elseif db.cursorColorMode ~= "class" and type(db.cursorCustomColor) == "table" then
 			local col = b.color
 			isSel = math.abs(db.cursorCustomColor[1] - col[1]) < 0.02
 				and math.abs(db.cursorCustomColor[2] - col[2]) < 0.02
@@ -1616,7 +1632,7 @@ local function buildCustomPage(p)
 
 		local tBtn = button(r, L("Test", "Test"), 54, 20, function()
 			if r.ruleId then
-				UI.hideForPreview(L("Önizleme — Panele Dön", "Preview — Back to Panel"))
+				UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
 				Core.previewRule(r.ruleId)
 			end
 		end, true)
@@ -1861,7 +1877,11 @@ local function buildMainWindow()
 		UI.refresh()
 	end)
 	main:SetScript("OnHide", function()
-		if not restoreMainAfterPicker and artPicker then artPicker:Hide() end
+		if not restoreMainAfterPicker and artPicker then
+			closingArtPickerInternal = true
+			artPicker:Hide()
+			closingArtPickerInternal = false
+		end
 		if cursorStylePicker then cursorStylePicker:Hide() end
 		if cursorTrailPicker then cursorTrailPicker:Hide() end
 		if Core and Core.evaluate then Core.evaluate() end
