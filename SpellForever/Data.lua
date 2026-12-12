@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.1.0"
+ns.VERSION = "0.1.1"
 ns.ADDON = ADDON
 ns.LOGO = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Logo"
 
@@ -433,7 +433,7 @@ ns.SOUNDS = {
 ns.COLOR_PRESETS = {
 	{ name = "Arcane", color = { 0.88, 0.46, 1.00 } },
 	{ name = "Fire",   color = { 1.00, 0.42, 0.10 } },
-	{ name = "Frost",  color = { 0.25, 0.88, 1.00 } },
+	{ name = "Frost",  color = { 0.45, 0.88, 1.00 } },
 	{ name = "Gold",   color = { 1.00, 0.78, 0.18 } },
 	{ name = "Blood",  color = { 0.98, 0.16, 0.16 } },
 	{ name = "Shadow", color = { 0.52, 0.20, 0.88 } },
@@ -1200,6 +1200,8 @@ ns.DEFAULTS = {
 	cursorSpin = true,
 	cursorProcReact = true,     -- flare into active proc color & boost pulse on proc!
 	cursorGcd = true,           -- circular GCD / Cast progress sweep inside ring
+	cursorHideOnMouselook = true, -- auto-hide while turning camera (RMB), dragging items/spells, AoE targeting, or World Map
+	cursorIdleFade = true,      -- soft 32% out-of-combat alpha & smooth fade-out when mouse stays still out of combat
 	-- UI / Minimap
 	minimapShown = true,
 	minimapAngle = 215,

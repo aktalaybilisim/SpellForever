@@ -356,7 +356,7 @@ function Overlay.layoutStrip(settings)
 	strip:EnableMouse(false) -- click-through outside live preview drag-guide mode (prevents combat click-swallowing!)
 	if stripHeader then
 		stripHeader:SetText(T(L("Spell Forever Çubuk (sürükle)", "Spell Forever Strip (drag)")))
-		if not locked and (not s.stripEnabled or #activeList == 0) then
+		if locked or (not s.stripEnabled) or #activeList == 0 then
 			stripHeader:Hide()
 		end
 	end

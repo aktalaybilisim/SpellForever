@@ -176,9 +176,15 @@ case(curMageIdle.visible, false, "Mouse HUD stays hidden out of combat by defaul
 case(curMageIdle.style, "comet_star", "Default unified Mouse HUD style is comet_star on Mage")
 case(curMageIdle.sizePx, 48, "Default medium Mouse HUD size is 48px")
 case(curMageIdle.sparkleCore, true, "Sparkle Comet Head enabled by default")
+case(curMageIdle.drawExtraSparkle, false, "Comet Starburst avoids double-stacking a second sparkle star over itself")
+case(curMageIdle.hideOnMouselook, true, "Smart Blizzard mouselook/drag/AoE/map hiding enabled by default")
+case(curMageIdle.idleFade, true, "Smart OOC soft alpha & idle fade enabled by default")
 case(curMageIdle.trailId, "comet_star", "Default Mouse HUD comet trail is Starlight Comet")
 case(#ns.CURSOR_STYLES, 14, "Mouse HUD offers 14 selectable center styles")
 case(#ns.CURSOR_TRAILS, 12, "Mouse HUD offers 12 selectable comet/sparkle trails")
+
+local curRing = P.resolveCursorHUD({ cursorEnabled = true, cursorStyle = "rune_ring", cursorSparkleCore = true, cursorMode = "combat" }, "MAGE", nil, true, false)
+case(curRing.drawExtraSparkle, true, "Hollow ring styles still draw the subtle center sparkle core")
 
 local curMageCombat = P.resolveCursorHUD(ns.DEFAULTS, "MAGE", nil, true, false)
 case(curMageCombat.visible, true, "Mouse HUD activates immediately on combat with zero procs")

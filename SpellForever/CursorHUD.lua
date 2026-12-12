@@ -23,11 +23,32 @@ local lastTrailTexKey = nil
 local prevX, prevY = nil, nil
 local emitCarry = 0
 local rainbowHue = 0
+local isCastingNow = false
+local castEndTime = nil
+local cdActive = false
+local cdEndTime = nil
+local idleTime = 0
+local curFade = 1.0
+local wasSuppressed = false
+local lastMoveX, lastMoveY = nil, nil
+local lmbHoldTime = 0
+local lmbOrbiting = false
+
+local BLIZZ_SUPPRESS_FRAMES = {
+	"WorldMapFrame",
+	"EditModeManagerFrame",
+	"TaxiFrame",
+	"FlightMapFrame",
+	"CinematicFrame",
+	"MovieFrame",
+}
 
 local function isSecret(v)
-	return (issecretvalue and issecretvalue(v))
-		or (canaccessvalue and not canaccessvalue(v))
-		or false
+	if ns.isSecret then return ns.isSecret(v) end
+	if issecretvalue and issecretvalue(v) then return true end
+	if issecrettable and issecrettable(v) then return true end
+	if canaccessvalue and not canaccessvalue(v) then return true end
+	return false
 end
 
 local function hsvToRgb(h)
@@ -99,14 +120,14 @@ local function spawnParticle(px, py, vx, vy, st)
 	p.tex:Show()
 end
 
-local function updateTrail(dt, cx, cy, st)
-	-- 1. Emit comet particles smoothly along cursor movement vector
-	if st.trailTex then
+local function updateTrail(dt, cx, cy, st, emitAllowed, alphaMult)
+	-- 1. Emit comet particles smoothly along cursor movement vector (paused during mouselook/drag/idle-zero!)
+	if st.trailTex and emitAllowed and (alphaMult or 1) > 0.05 then
 		if prevX and prevY then
 			local dx, dy = cx - prevX, cy - prevY
 			local dist = math.sqrt(dx * dx + dy * dy)
 			if dist > 0.5 and dist < 600 then
-				local step = st.trailStep or 6.5
+				local step = st.trailStep or 6.0
 				emitCarry = emitCarry + dist
 				local spawns = 0
 				local vx = dx / math.max(dt, 0.012)
@@ -130,12 +151,15 @@ local function updateTrail(dt, cx, cy, st)
 			end
 		end
 		prevX, prevY = cx, cy
-	elseif prevX then
+	elseif not st.trailTex and prevX then
 		clearTrail()
+	else
+		prevX, prevY = nil, nil
+		emitCarry = 0
 	end
 
-	-- 2. Advance, twinkle, shrink, and fade active comet particles
-	local baseAlpha = st.alpha or 0.85
+	-- 2. Advance, twinkle, shrink, and fade active comet particles smoothly (even while emission is paused!)
+	local baseAlpha = (st.alpha or 0.85) * (alphaMult or 1.0)
 	for i = 1, #trailPool do
 		local p = trailPool[i]
 		if p.active then
@@ -168,38 +192,132 @@ local function updateTrail(dt, cx, cy, st)
 end
 
 local function hideCooldown()
+	cdActive = false
+	cdEndTime = nil
 	if not cdFrame then return end
 	if cdFrame.Clear then pcall(cdFrame.Clear, cdFrame) end
 	cdFrame:Hide()
 end
 
+local function showCooldownIfAllowed()
+	if not cdFrame then return end
+	if (not wasSuppressed) and curFade > 0.05 then
+		cdFrame:SetAlpha(curFade)
+		cdFrame:Show()
+	else
+		cdFrame:Hide()
+	end
+end
+
+local function isPointerOverWorldFrame()
+	if GetMouseFoci then
+		local ok, foci = pcall(GetMouseFoci)
+		if ok and not isSecret(foci) and type(foci) == "table" then
+			local top = foci[1]
+			if not isSecret(top) then
+				return top == nil or top == WorldFrame
+			end
+		end
+	elseif GetMouseFocus then
+		local ok, focus = pcall(GetMouseFocus)
+		if ok and not isSecret(focus) then
+			return focus == nil or focus == WorldFrame
+		end
+	end
+	return false
+end
+
+local function shouldSuppressBlizzardConflict(st, dt)
+	if not st.hideOnMouselook then
+		lmbHoldTime = 0
+		lmbOrbiting = false
+		return false
+	end
+	if IsMouselooking then
+		local ok, ml = pcall(IsMouselooking)
+		if ok and not isSecret(ml) and ml then return true end
+	end
+	if IsMouseButtonDown then
+		local ok, down = pcall(IsMouseButtonDown, "LeftButton")
+		if ok and not isSecret(down) and down then
+			if lmbOrbiting or isPointerOverWorldFrame() then
+				lmbHoldTime = lmbHoldTime + (dt or 0)
+				if lmbHoldTime >= 0.12 then
+					lmbOrbiting = true
+					return true
+				end
+			else
+				lmbHoldTime = 0
+				lmbOrbiting = false
+			end
+		else
+			lmbHoldTime = 0
+			lmbOrbiting = false
+		end
+	end
+	if GetCursorInfo then
+		local ok, ctype = pcall(GetCursorInfo)
+		if ok and not isSecret(ctype) and ctype ~= nil then return true end
+	end
+	if SpellIsTargeting then
+		local ok, tgt = pcall(SpellIsTargeting)
+		if ok and not isSecret(tgt) and tgt then return true end
+	end
+	for i = 1, #BLIZZ_SUPPRESS_FRAMES do
+		local f = _G[BLIZZ_SUPPRESS_FRAMES[i]]
+		if f and f.IsShown then
+			local ok, shown = pcall(f.IsShown, f)
+			if ok and not isSecret(shown) and shown then return true end
+		end
+	end
+	return false
+end
+
 local function updateCastOrGcd()
-	if not (cdFrame and currentState.visible and currentState.showGcd) then
+	isCastingNow = false
+	castEndTime = nil
+	if not (cdFrame and currentState.visible) then
 		hideCooldown()
 		return
 	end
 
-	-- 1. Check active spell cast or channel first
+	-- 1. ALWAYS inspect active cast/channel first so OOC cast wake-up works even when cursorGcd == false!
 	local startMs, endMs, isCast
 	if UnitCastingInfo then
-		local ok, _, _, _, sMs, eMs = pcall(UnitCastingInfo, "player")
-		if ok and type(sMs) == "number" and type(eMs) == "number" and not isSecret(sMs) and not isSecret(eMs) and eMs > sMs then
-			startMs, endMs, isCast = sMs, eMs, true
+		local ok, cName, _, _, sMs, eMs = pcall(UnitCastingInfo, "player")
+		if ok and (isSecret(cName) or cName ~= nil) then
+			isCastingNow = true
+			if (not isSecret(sMs)) and (not isSecret(eMs)) and type(sMs) == "number" and type(eMs) == "number" and eMs > sMs then
+				startMs, endMs, isCast = sMs, eMs, true
+				castEndTime = eMs / 1000
+			end
 		end
 	end
-	if not startMs and UnitChannelInfo then
-		local ok, _, _, _, sMs, eMs = pcall(UnitChannelInfo, "player")
-		if ok and type(sMs) == "number" and type(eMs) == "number" and not isSecret(sMs) and not isSecret(eMs) and eMs > sMs then
-			startMs, endMs, isCast = sMs, eMs, false
+	if not isCastingNow and UnitChannelInfo then
+		local ok, cName, _, _, sMs, eMs = pcall(UnitChannelInfo, "player")
+		if ok and (isSecret(cName) or cName ~= nil) then
+			isCastingNow = true
+			if (not isSecret(sMs)) and (not isSecret(eMs)) and type(sMs) == "number" and type(eMs) == "number" and eMs > sMs then
+				startMs, endMs, isCast = sMs, eMs, false
+				castEndTime = eMs / 1000
+			end
 		end
 	end
+
+	if not currentState.showGcd then
+		hideCooldown()
+		return
+	end
+
 	if startMs and endMs then
 		local startSec = startMs / 1000
 		local durSec = (endMs - startMs) / 1000
 		if durSec > 0.05 and cdFrame.SetCooldown then
+			cdActive = true
+			cdEndTime = startSec + durSec
 			if cdFrame.SetReverse then pcall(cdFrame.SetReverse, cdFrame, isCast == true) end
-			cdFrame:Show()
 			pcall(cdFrame.SetCooldown, cdFrame, startSec, durSec)
+			showCooldownIfAllowed()
 			return
 		end
 	end
@@ -209,8 +327,10 @@ local function updateCastOrGcd()
 	local startSec, durSec, hasSecretGcd = nil, nil, false
 	if C_Spell and C_Spell.GetSpellCooldown then
 		local ok, info = pcall(C_Spell.GetSpellCooldown, GCD_SPELL_ID)
-		if ok and type(info) == "table" and not isSecret(info) then
-			if not isSecret(info.startTime) and not isSecret(info.duration) then
+		if ok and isSecret(info) then
+			hasSecretGcd = true
+		elseif ok and type(info) == "table" then
+			if (not isSecret(info.startTime)) and (not isSecret(info.duration)) then
 				startSec, durSec = info.startTime, info.duration
 			else
 				hasSecretGcd = true
@@ -218,22 +338,27 @@ local function updateCastOrGcd()
 		end
 	elseif GetSpellCooldown then
 		local ok, s, d = pcall(GetSpellCooldown, GCD_SPELL_ID)
-		if ok and not isSecret(s) and not isSecret(d) then
+		if ok and (not isSecret(s)) and (not isSecret(d)) then
 			startSec, durSec = s, d
 		end
 	end
-	if type(startSec) == "number" and type(durSec) == "number" and startSec > 0 and durSec > 0 and durSec <= 2.0 then
+	local nowSec = GetTime and GetTime() or 0
+	if type(startSec) == "number" and type(durSec) == "number" and startSec > 0 and durSec > 0 and durSec <= 2.0 and (startSec + durSec) > nowSec then
 		if cdFrame.SetCooldown then
-			cdFrame:Show()
+			cdActive = true
+			cdEndTime = startSec + durSec
 			pcall(cdFrame.SetCooldown, cdFrame, startSec, durSec)
+			showCooldownIfAllowed()
 			return
 		end
 	elseif hasSecretGcd and C_Spell and C_Spell.GetSpellCooldownDuration and cdFrame.SetCooldownFromDurationObject then
 		-- Midnight / WoW Forever 1.60 secret-safe duration object fallback for GCD sweep!
 		local okD, durObj = pcall(C_Spell.GetSpellCooldownDuration, GCD_SPELL_ID)
 		if okD and durObj then
-			cdFrame:Show()
+			cdActive = true
+			cdEndTime = nowSec + 1.55
 			pcall(cdFrame.SetCooldownFromDurationObject, cdFrame, durObj)
+			showCooldownIfAllowed()
 			return
 		end
 	end
@@ -241,7 +366,7 @@ local function updateCastOrGcd()
 	hideCooldown()
 end
 
-local function onCursorUpdate(_, elapsed)
+local function onCursorUpdate(_, elapsed, snapFade)
 	if not currentState.visible then
 		holder:SetScript("OnUpdate", nil)
 		clearTrail()
@@ -253,20 +378,88 @@ local function onCursorUpdate(_, elapsed)
 	if dt > 0.1 then dt = 0.1 end
 	animTime = animTime + dt
 
-	-- Follow hardware cursor cleanly in UIParent coordinate space
-	local ux, uy
-	if GetCursorPosition then
-		local ok, cx, cy = pcall(GetCursorPosition)
-		if ok and type(cx) == "number" and type(cy) == "number" then
-			local scale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
-			if scale <= 0 then scale = 1 end
-			ux, uy = cx / scale, cy / scale
-			holder:ClearAllPoints()
-			holder:SetPoint("CENTER", UIParent, "BOTTOMLEFT", ux, uy)
-		end
+	-- Auto-expire completed GCD / cast timestamps even when WoW fires no expiry event!
+	local nowSec = GetTime and GetTime() or 0
+	if castEndTime and nowSec >= castEndTime then
+		isCastingNow = false
+		castEndTime = nil
+	end
+	if cdActive and cdEndTime and nowSec >= cdEndTime then
+		hideCooldown()
 	end
 
 	local st = currentState
+	local suppressed = shouldSuppressBlizzardConflict(st, dt)
+
+	-- Follow hardware cursor cleanly in UIParent coordinate space (skip moving while suppressed!)
+	local ux, uy
+	if GetCursorPosition then
+		local ok, cx, cy = pcall(GetCursorPosition)
+		if ok and (not isSecret(cx)) and (not isSecret(cy)) and type(cx) == "number" and type(cy) == "number" then
+			local scale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+			if scale <= 0 then scale = 1 end
+			ux, uy = cx / scale, cy / scale
+			if not suppressed then
+				holder:ClearAllPoints()
+				holder:SetPoint("CENTER", UIParent, "BOTTOMLEFT", ux, uy)
+			end
+		end
+	end
+
+	-- Suppress cleanly during mouselook / LMB camera orbit / drag / AoE targeting / World Map / Edit Mode
+	if suppressed then
+		if not wasSuppressed then clearTrail() end
+		wasSuppressed = true
+		curFade = 0
+		ringTex:Hide()
+		glowTex:Hide()
+		if sparkleHead then sparkleHead:Hide() end
+		if cdFrame then cdFrame:Hide() end
+		if trailRoot then trailRoot:Hide() end
+		return
+	elseif wasSuppressed then
+		wasSuppressed = false
+		idleTime = 0
+		lastMoveX, lastMoveY = ux, uy
+		prevX, prevY = ux, uy
+		emitCarry = 0
+		if trailRoot then trailRoot:SetShown(st.trailTex ~= nil) end
+	end
+
+	local activeFull = st.inCombat or st.isPreview or st.procActive or isCastingNow
+	if activeFull then
+		idleTime = 0
+		if ux and uy then lastMoveX, lastMoveY = ux, uy end
+	elseif ux and uy then
+		if lastMoveX and lastMoveY then
+			local mdx, mdy = ux - lastMoveX, uy - lastMoveY
+			if (mdx * mdx + mdy * mdy) >= 2.25 then
+				idleTime = 0
+				lastMoveX, lastMoveY = ux, uy
+			else
+				idleTime = idleTime + dt
+			end
+		else
+			lastMoveX, lastMoveY = ux, uy
+			idleTime = 0
+		end
+	end
+
+	local targetFade = 1.0
+	if not activeFull and st.idleFade then
+		if idleTime > 1.2 then
+			targetFade = math.max(0.0, 0.32 * (1.0 - (idleTime - 1.2) / 0.6))
+		else
+			targetFade = 0.32
+		end
+	end
+	if snapFade then
+		curFade = targetFade
+	elseif dt > 0 then
+		curFade = curFade + (targetFade - curFade) * math.min(1.0, dt * 8.0)
+	end
+
+	local effAlpha = (st.alpha or 0.85) * curFade
 	local c = st.color or { 0.45, 0.80, 1.0 }
 	local speed = st.spinSpeed or 0
 	if speed > 0 and not st.hideRing and ringTex.SetRotation then
@@ -283,8 +476,8 @@ local function onCursorUpdate(_, elapsed)
 	if st.procReact then
 		local freq = st.urgent and 3.6 or 1.8
 		pulse = 0.88 + 0.12 * math.sin(animTime * freq)
-		if not st.hideRing then
-			glowTex:SetVertexColor(c[1], c[2], c[3], math.min(1, st.alpha * 0.46 * pulse))
+		if not st.hideRing and effAlpha > 0.02 then
+			glowTex:SetVertexColor(c[1], c[2], c[3], math.min(1, effAlpha * 0.46 * pulse))
 			glowTex:Show()
 		else
 			glowTex:Hide()
@@ -292,21 +485,32 @@ local function onCursorUpdate(_, elapsed)
 	else
 		glowTex:Hide()
 	end
-	if not st.hideRing then
-		ringTex:SetVertexColor(c[1], c[2], c[3], math.min(1, st.alpha * pulse))
+	if not st.hideRing and effAlpha > 0.02 then
+		ringTex:SetVertexColor(c[1], c[2], c[3], math.min(1, effAlpha * pulse))
+		ringTex:Show()
+	else
+		ringTex:Hide()
 	end
 
-	-- Soft slow-breathing shooting-star Sparkle Core directly over cursor tip!
-	if sparkleHead and st.sparkleCore then
+	if cdFrame then
+		if cdActive and st.showGcd and curFade > 0.05 then
+			cdFrame:SetAlpha(curFade)
+			cdFrame:Show()
+		else
+			cdFrame:Hide()
+		end
+	end
+
+	-- Soft center sparkle accent (only on hollow rings / trail-only — NEVER double-stacks over Comet Starburst / Supernova!)
+	if sparkleHead and st.drawExtraSparkle and effAlpha > 0.02 then
 		local tw = 0.90 + 0.10 * math.sin(animTime * 2.4)
-		local scSz = math.max(20, math.floor((st.sizePx or 48) * 0.62 * (0.97 + 0.03 * math.sin(animTime * 1.8))))
+		local scSz = math.max(16, math.floor((st.sizePx or 48) * 0.44 * (0.97 + 0.03 * math.sin(animTime * 1.8))))
 		sparkleHead:SetSize(scSz, scSz)
 		if st.trailColor == "rainbow" and not st.procActive then
 			local rr, rg, rb = hsvToRgb(animTime * 0.14)
-			sparkleHead:SetVertexColor(0.35 + 0.65 * rr, 0.35 + 0.65 * rg, 0.35 + 0.65 * rb, math.min(1, st.alpha * 1.05 * tw))
+			sparkleHead:SetVertexColor(0.35 + 0.65 * rr, 0.35 + 0.65 * rg, 0.35 + 0.65 * rb, math.min(1, effAlpha * 0.85 * tw))
 		else
-			-- Soft luminous center tinted toward cursor/proc color so it glows smoothly over the glove
-			sparkleHead:SetVertexColor(0.45 + 0.55 * c[1], 0.45 + 0.55 * c[2], 0.45 + 0.55 * c[3], math.min(1, st.alpha * 1.05 * tw))
+			sparkleHead:SetVertexColor(0.45 + 0.55 * c[1], 0.45 + 0.55 * c[2], 0.45 + 0.55 * c[3], math.min(1, effAlpha * 0.85 * tw))
 		end
 		if sparkleHead.SetRotation then
 			sparkleHead:SetRotation(math.sin(animTime * 0.8) * 0.20)
@@ -318,17 +522,20 @@ local function onCursorUpdate(_, elapsed)
 
 	-- Comet / Sparkle particle trail
 	if ux and uy and dt > 0 then
-		updateTrail(dt, ux, uy, st)
+		local trailMult = activeFull and 1.0 or math.max(0.45, curFade * 2.2)
+		updateTrail(dt, ux, uy, st, curFade > 0.04, trailMult)
 	end
 end
 
 function CursorHUD.init()
 	if holder then return end
 
-	-- Dedicated click-through full-screen layer for shooting-star comet particles (0 GC!)
+	-- Dedicated click-through full-screen layer for shooting-star comet particles (0 GC):
+	-- FULLSCREEN strata sits cleanly ABOVE all MEDIUM/HIGH/DIALOG addon & picker windows while remaining strictly BELOW DropDowns & GameTooltip!
 	trailRoot = CreateFrame("Frame", "SpellForeverCursorTrail", UIParent)
 	trailRoot:SetAllPoints(UIParent)
-	trailRoot:SetFrameStrata("TOOLTIP")
+	trailRoot:SetFrameStrata("FULLSCREEN")
+	trailRoot:SetFrameLevel(10)
 	trailRoot:EnableMouse(false)
 	trailRoot:Hide()
 	for i = 1, MAX_PARTICLES do
@@ -348,7 +555,8 @@ function CursorHUD.init()
 	end
 
 	holder = CreateFrame("Frame", "SpellForeverCursorHUD", UIParent)
-	holder:SetFrameStrata("TOOLTIP")
+	holder:SetFrameStrata("FULLSCREEN")
+	holder:SetFrameLevel(20)
 	holder:SetSize(48, 48)
 	holder:EnableMouse(false)
 
@@ -403,10 +611,18 @@ function CursorHUD.render(activations, settings, playerClass, inCombat, isPrevie
 		holder:SetScript("OnUpdate", nil)
 		clearTrail()
 		hideCooldown()
+		isCastingNow = false
+		castEndTime = nil
+		idleTime = 0
+		wasSuppressed = false
+		lmbHoldTime = 0
+		lmbOrbiting = false
 		holder:Hide()
 		if trailRoot then trailRoot:Hide() end
 		return
 	end
+
+	local wasVisible = holder:IsShown()
 
 	-- Explicit pixel size (never blurred SetScale!)
 	holder:SetSize(st.sizePx, st.sizePx)
@@ -437,10 +653,10 @@ function CursorHUD.render(activations, settings, playerClass, inCombat, isPrevie
 	if cdFrame.SetSwipeColor then pcall(cdFrame.SetSwipeColor, cdFrame, c[1], c[2], c[3], 0.58) end
 
 	updateCastOrGcd()
-	if trailRoot then trailRoot:SetShown(st.trailTex ~= nil) end
+	if trailRoot then trailRoot:SetShown((not wasSuppressed) and st.trailTex ~= nil) end
 	holder:Show()
 	holder:SetScript("OnUpdate", onCursorUpdate)
-	onCursorUpdate(holder, 0)
+	onCursorUpdate(holder, 0, not wasVisible)
 end
 
 function CursorHUD.refreshCooldown()
@@ -451,6 +667,14 @@ end
 
 function CursorHUD.isVisible()
 	return holder and holder:IsShown() or false
+end
+
+function CursorHUD.isSuppressed()
+	return wasSuppressed == true
+end
+
+function CursorHUD.currentFade()
+	return curFade
 end
 
 function CursorHUD.currentStyle()

@@ -934,7 +934,7 @@ local function readTargetState()
 	local ctype = nil
 	if exists and UnitCreatureType then
 		local ok, ct = pcall(UnitCreatureType, "target")
-		if ok and type(ct) == "string" and not isSecret(ct) then ctype = ct end
+		if ok and (not isSecret(ct)) and type(ct) == "string" then ctype = ct end
 	end
 	return exists, hostile, dead, hpPct, ctype
 end
@@ -951,15 +951,15 @@ local function readPlayerResources()
 	local cp = 0
 	if GetComboPoints then
 		local ok, v = pcall(GetComboPoints, "player", "target")
-		if ok and type(v) == "number" and not isSecret(v) then cp = v end
+		if ok and (not isSecret(v)) and type(v) == "number" then cp = v end
 	elseif UnitPower then
 		local ok, v = pcall(UnitPower, "player", 4)
-		if ok and type(v) == "number" and not isSecret(v) then cp = v end
+		if ok and (not isSecret(v)) and type(v) == "number" then cp = v end
 	end
 	local stance = 0
 	if GetShapeshiftForm then
 		local ok, v = pcall(GetShapeshiftForm)
-		if ok and type(v) == "number" then stance = v end
+		if ok and (not isSecret(v)) and type(v) == "number" then stance = v end
 	end
 	return manaPct, cp, stance
 end
@@ -1080,7 +1080,7 @@ function Core.evaluate(forceCombat)
 		ns.Overlay.render(activations, db, keybindOf, isPreview, isPreview and previewDragGuide)
 	end
 	if ns.CursorHUD and ns.CursorHUD.render then
-		local mousePreview = isPreview or (ns.UI and ns.UI.isMouseTabOpen and ns.UI.isMouseTabOpen()) or false
+		local mousePreview = isPreview or ((not inCombat) and ns.UI and ns.UI.isMouseTabOpen and ns.UI.isMouseTabOpen()) or false
 		ns.CursorHUD.render(activations, db, playerClass, inCombat, mousePreview)
 	end
 	if ns.Glow and ns.Glow.apply then
@@ -1100,6 +1100,9 @@ function Core.changed()
 		singlePreviewId = nil
 		if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
 	end
+	if db.stripLocked or db.stripEnabled == false then
+		previewDragGuide = false
+	end
 	if ns.Overlay and ns.Overlay.applySettings then
 		ns.Overlay.applySettings(db)
 	end
@@ -1108,6 +1111,7 @@ function Core.changed()
 	end
 	Core.syncBlizzardCdmVisibility()
 	Core.evaluate()
+	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
 	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
 end
 
@@ -1127,8 +1131,9 @@ end
 
 function Core.togglePreviewDragGuide()
 	previewDragGuide = not previewDragGuide
-	if previewDragGuide and db and db.stripLocked then
-		db.stripLocked = false
+	if previewDragGuide and db then
+		if db.stripLocked then db.stripLocked = false end
+		if db.stripEnabled == false then db.stripEnabled = true end
 	end
 	Core.evaluate()
 	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
@@ -1534,7 +1539,7 @@ local function onSlash(raw)
 		Core.changed()
 		Print(db.stripLocked
 			and L("Aktif proc çubuğu kilitlendi.", "Active proc strip locked.")
-			or L("Aktif proc çubuğu kilidi açıldı (sürükleyebilirsiniz).", "Active proc strip unlocked (drag to move)."))
+			or L("Aktif proc çubuğu kilidi açıldı (/sf test -> Çubuğu Taşı ile sürükleyebilirsiniz).", "Active proc strip unlocked (drag via /sf test -> Move Strip)."))
 	elseif cmd == "on" or cmd == "ac" then
 		db.enabled = true
 		Core.changed()
@@ -1722,7 +1727,13 @@ on("PLAYER_LOGIN", function()
 	onUnit("UNIT_AURA", "player", "target", function(unit)
 		if not isSecret(unit) and (unit == "player" or unit == "target") then Core.evaluate() end
 	end)
-	on("PLAYER_TARGET_CHANGED", function() Core.evaluate() end)
+	on("PLAYER_TARGET_CHANGED", function()
+		if ns.AuraEngine and ns.AuraEngine.onTargetChanged then
+			local tExists, tHostile, tDead = readTargetState()
+			ns.AuraEngine.onTargetChanged(tExists and tHostile and not tDead, true)
+		end
+		Core.evaluate()
+	end)
 	onUnit("UNIT_HEALTH", "target", nil, function(unit)
 		if not isSecret(unit) and unit == "target" then Core.evaluate() end
 	end)
@@ -1747,6 +1758,12 @@ on("PLAYER_LOGIN", function()
 	on("PLAYER_REGEN_ENABLED", function()
 		combatFlag = false
 		setCombatTicker(false)
+		if ns.AuraEngine and ns.AuraEngine.init and ns.AuraEngine.isActive and not ns.AuraEngine.isActive() then
+			if ns.AuraEngine.init() then
+				ns.AuraEngine.registerClassRules(playerClass, db.customRules, db)
+				ns.AuraEngine.applySettings(db)
+			end
+		end
 		if pendingCdmSync then Core.syncBlizzardCdmVisibility() end
 		Core.evaluate(false)
 	end)

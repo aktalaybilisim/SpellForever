@@ -1401,9 +1401,12 @@ local function buildMousePage(p)
 		return format("%d%%", math.floor(v * 100 + 0.5))
 	end, 92)
 
+	check(p, L("Sağ tık / sürükleme / haritada gizle", "Hide on Mouselook, Drag & Map"), 0, -304, "cursorHideOnMouselook")
+	check(p, L("Savaş dışı hareketsizken kıs & sol", "Soft OOC & Idle Fade"), 334, -304, "cursorIdleFade")
+
 	local hwNote = label(p, L(
-		"Not: WoW eklentilerin eldiven imlecini tamamen silmesine izin vermez; Parıltı Çekirdeği + Kuyruklu Yıldız İzi eldiven üzerine canlı efekt ekler.",
-		"Note: WoW prevents addons from hiding the OS gauntlet cursor; Sparkle Head + Comet Trail layers a bright shooting star over it."), 2, -314, F_SMALL)
+		"Not: WoW eldiven imlecini tamamen silmeye izin vermez; efektler tüm pencerelerin üstünde ama Tooltip altında (FULLSCREEN) çalışır.",
+		"Note: WoW prevents hiding the OS gauntlet cursor; effects layer cleanly above panels & pickers while staying under Tooltips (FULLSCREEN)."), 2, -334, F_SMALL)
 	hwNote:SetWidth(PAGE_W - 4)
 	hwNote:SetJustifyH("LEFT")
 
@@ -1975,8 +1978,8 @@ local function buildOptionsPanel()
 	about:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10)
 	about:SetWidth(460)
 	about:SetJustifyH("LEFT")
-	about:SetText(L("Mage ve tüm sınıflar için gelişmiş Spell Activation Overlay, sınıf temalı Mouse HUD ve sıfır-taint aksiyon barı parlatma. ",
-		"Advanced Spell Activation Overlay, class-themed Mouse HUD and zero-taint action bar glows for Mage and all classes. ")
+	about:SetText(L("Mage ve tüm sınıflar için gelişmiş Spell Activation Overlay, Kuyruklu Yıldız Mouse HUD ve sıfır-taint aksiyon barı parlatma. ",
+		"Advanced Spell Activation Overlay, Comet Sparkle Mouse HUD and zero-taint action bar glows for Mage and all classes. ")
 		.. L("Bütün ayarlar addonun kendi penceresinde.", "All settings are in the addon's own window."))
 
 	local function open(tabIdx)
@@ -2061,6 +2064,13 @@ function UI.toggle()
 	else
 		restoreMainAfterPreview = false
 		restoreMainAfterPicker = false
+		if artPicker and artPicker:IsShown() then
+			closingArtPickerInternal = true
+			artPicker:Hide()
+			closingArtPickerInternal = false
+		end
+		if cursorStylePicker and cursorStylePicker:IsShown() then cursorStylePicker:Hide() end
+		if cursorTrailPicker and cursorTrailPicker:IsShown() then cursorTrailPicker:Hide() end
 		if Core and Core.isPreviewActive and Core.isPreviewActive() then
 			Core.stopPreview()
 		elseif previewBar and previewBar:IsShown() then
@@ -2118,6 +2128,13 @@ function UI.openTab(idx)
 	if not main then return end
 	restoreMainAfterPreview = false
 	restoreMainAfterPicker = false
+	if artPicker and artPicker:IsShown() then
+		closingArtPickerInternal = true
+		artPicker:Hide()
+		closingArtPickerInternal = false
+	end
+	if cursorStylePicker and cursorStylePicker:IsShown() then cursorStylePicker:Hide() end
+	if cursorTrailPicker and cursorTrailPicker:IsShown() then cursorTrailPicker:Hide() end
 	if Core and Core.isPreviewActive and Core.isPreviewActive() then
 		Core.stopPreview()
 	end

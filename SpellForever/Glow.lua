@@ -277,11 +277,14 @@ local function syncGlowPosition(gf, btn)
 		return false, 36, 36
 	end
 	local uiScale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
-	local okS, bScale = pcall(function() return btn.GetEffectiveScale and btn:GetEffectiveScale() end)
+	local okS, bScale = false, nil
+	if btn.GetEffectiveScale then okS, bScale = pcall(btn.GetEffectiveScale, btn) end
 	if not okS or isSecret(bScale) or type(bScale) ~= "number" then bScale = uiScale end
 	local ratio = (uiScale > 0) and (bScale / uiScale) or 1
-	local okW, rawW = pcall(function() return btn.GetWidth and btn:GetWidth() end)
-	local okH, rawH = pcall(function() return btn.GetHeight and btn:GetHeight() end)
+	local okW, rawW = false, nil
+	if btn.GetWidth then okW, rawW = pcall(btn.GetWidth, btn) end
+	local okH, rawH = false, nil
+	if btn.GetHeight then okH, rawH = pcall(btn.GetHeight, btn) end
 	local bw = ((okW and not isSecret(rawW) and type(rawW) == "number" and rawW) or 36) * ratio
 	local bh = ((okH and not isSecret(rawH) and type(rawH) == "number" and rawH) or 36) * ratio
 	local px, py = cx * ratio, cy * ratio
@@ -291,6 +294,18 @@ local function syncGlowPosition(gf, btn)
 		gf:ClearAllPoints()
 		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", px, py)
 		gf:SetSize(bw + 12, bh + 12)
+		if btn.GetFrameStrata and gf.SetFrameStrata then
+			local okSt, bStrata = pcall(btn.GetFrameStrata, btn)
+			if okSt and (not isSecret(bStrata)) and type(bStrata) == "string" and bStrata ~= "" then
+				pcall(gf.SetFrameStrata, gf, bStrata)
+			end
+		end
+		if btn.GetFrameLevel and gf.SetFrameLevel then
+			local okLv, bLvl = pcall(btn.GetFrameLevel, btn)
+			if okLv and (not isSecret(bLvl)) and type(bLvl) == "number" then
+				pcall(gf.SetFrameLevel, gf, bLvl + 8)
+			end
+		end
 	end
 	if not gf:IsShown() then gf:Show() end
 	return true, bw, bh

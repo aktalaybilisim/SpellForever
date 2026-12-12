@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1
+
+- **Smart Blizzard-Compatible Mouse HUD (`CursorHUD.lua`, `UI.lua`):**
+  - Automatically hides the Mouse HUD ring, cast/GCD sweep, and comet trail during **Right-Click mouselook** (`IsMouselooking()`), **Left-Click camera orbiting** on `WorldFrame`, **item/spell dragging** (`GetCursorInfo()`), **ground AoE spell targeting** (`SpellIsTargeting()`), and full-screen Blizzard panels (**World Map**, **Edit Mode**, **Flight Map / Taxi**, **Cinematics**) — with zero teleport streak when returning (`Hide on Mouselook, Drag & Map` toggle on the Mouse HUD tab).
+  - **Soft Out-of-Combat Alpha & Smooth Idle Fade:** In *Always Visible* mode, dims smoothly to a subtle 32% alpha out of combat and fades out cleanly after 1.2s of stillness, blooming back to 100% the instant you enter combat, start casting, get a proc, or move your mouse (`Soft OOC & Idle Fade` toggle).
+  - **Clean `FULLSCREEN` Layering:** Renders cleanly above all `MEDIUM`/`HIGH`/`DIALOG` windows (including the 14-Style & 12-Trail live pickers) while staying strictly below Blizzard `GameTooltip` (`TOOLTIP`) and dropdown menus (`FULLSCREEN_DIALOG`) so tooltip text is never covered.
+  - **No Double-Star Stacking:** Hollow ring styles still show a refined subtle center sparkle accent while *Comet Starburst* and *Supernova Flare* render cleanly without stacking a second star on top.
+- **2-Agent Adversarial Audit Fixes:**
+  - Hardened Midnight secret-value ordering (`issecretvalue`/`issecrettable`/`canaccessvalue` checked before `type()` across `CursorHUD.lua` and `Core.lua`), OOC cast wake-up even when `cursorGcd = false`, automatic GCD/cast timestamp expiry (preventing 1-frame sweep flashes during mouselook), and smooth fade interpolation across `Core.evaluate()` refreshes.
+  - Hardened `AuraEngine` lazy combat slot binding & mid-combat `/reload` recovery, throttled redundant OOC `targetContainer:UpdateAllAuras()` calls, synced zero-GC `Glow.lua` strata/level with third-party action bars (ElvUI/Bartender4/Dominos), closed `ArtPicker` cleanly on `UI.toggle()`/`UI.openTab()`, matched default `Frost` cursor swatch highlight, and synced `Move Strip` preview state with `/sf lock`.
+
 ## 0.1.0
 
 - Initial release for WoW Forever (1.60.x, interface 16001) and Classic Era (1.15.x, interface 11509).

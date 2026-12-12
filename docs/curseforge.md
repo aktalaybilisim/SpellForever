@@ -11,6 +11,7 @@ Built from the ground up for **Mage** and **all 9 Classic/Forever classes**, Spe
 - **Mouse Cursor HUD & Comet Sparkle Studio:** Never lose your cursor in raids, dungeons, or PvP.
   - **14 selectable center rings & cores:** *Comet Starburst*, *Supernova Flare*, *Arcane Rune Ring*, *Combat Reticle*, *Twin Crescent*, *Luminous Halo*, *Minimal Ring*, *Glacial Snowflake*, *Solar Phoenix*, *Cosmic Void Spiral*, *Dalaran Hex Sigil*, *Spectral Orb*, *Trail Only (No Ring)*, and optional *Auto (By Class)*.
   - **Sparkle Comet Head + 12 shooting-star particle trails:** Soft-glowing starburst core right over the cursor tip paired with a zero-GC, smooth-gliding comet trail (*Starlight Comet*, *Fairy Stardust*, *Rainbow Prism*, *Phoenix Flame*, *Frost Crystals*, *Arcane Orbs*, *Storm Lightning*, *Void Rift Wisps*, *Seraphim Gleam*, *Emerald Spirit*, *Crimson Fury*, or *Off*) and 4 tail lengths (*Short*, *Medium*, *Long*, *Comet Tail*).
+  - **Smart Blizzard-Compatible Behavior:** Automatically hides during Right-Click mouselook, Left-Click camera orbiting, item/spell dragging, ground AoE targeting, and World Map / Edit Mode / Flight Maps (zero trail snapping). In *Always Visible* mode, smoothly dims to 32% out of combat and fades out cleanly when stationary, blooming back to 100% on combat, cast, or proc — layered above panels & pickers (`FULLSCREEN`) while staying strictly below Blizzard tooltips (`TOOLTIP`).
   - **Unified across all classes & crisp sizing:** Your chosen cursor style, trail, and color stay consistent across every character and class (and Spec Sets never overwrite them), while *Auto (By Class)* remains available if you prefer per-class themes. Gently shifts to the active proc's color on procs (`36px` / `48px` / `62px` / `78px` pixel sizes, 9 color presets, opacity control).
 - **53 Overlays in a 4-Tab Visual Picker (Any Class -> Any Skill):**
   - **30 Authentic Organic In-Game Blizzard Overlays** (16 Side Arcs + 14 Top/Bottom Arches loaded directly via WoW Forever's native `FileDataID`s, with automatic `.tga` fallback on Classic Era).
@@ -48,7 +49,7 @@ Built from the ground up for **Mage** and **all 9 Classic/Forever classes**, Spe
 
 - Never registers restricted `COMBAT_LOG_EVENT_UNFILTERED`, never calls `ActionButton_ShowOverlayGlow`, and never parents frames to or writes fields onto Blizzard's secure action buttons.
 - All overlays, glows, and Mouse HUD frames are click-through (`EnableMouse(false)`), drop to `0 CPU` when idle, guard every API value with `issecretvalue` / `canaccessvalue`, and log any blocked call to `/sf log`.
-- WoW does not allow addons to remove the operating system's hardware cursor glove; the Sparkle Comet Head and Comet Trail layer smoothly over it.
+- WoW does not allow addons to remove the operating system's hardware cursor glove; Spell Forever layers cleanly under Blizzard tooltips (`FULLSCREEN`) and automatically hides during mouselook, dragging, AoE targeting, and map views.
 
 ## Getting started
 
@@ -78,6 +79,7 @@ Bugs and ideas: https://github.com/aktalaybilisim/SpellForever/issues. If the ga
 - **Mouse İmleç HUD & Kuyruklu Yıldız Stüdyosu:** Raid, zindan ve PvP karmaşasında farenizi asla kaybetmeyin.
   - **14 seçilebilir merkez halka ve çekirdek:** *Kuyruklu Yıldız*, *Süpernova Işıltı*, *Rün Çemberi*, *Savaş Nişangahı*, *Çift Hilal*, *Parlayan Hale*, *Minimal Halka*, *Buz Kristali*, *Anka Güneşi*, *Kozmik Girdap*, *Dalaran Mührü*, *Spektral Küre*, *Sadece Kuyruk (Halkasız)* ve isteğe bağlı *Otomatik (Sınıf)*.
   - **Parıltı Çekirdeği + 12 kuyruklu yıldız / parıltı izi:** İmleç ucunda yumuşak nefes alan yıldız çekirdeği ve sıfır-GC, ipeksi süzülen 12 parçacık izi (*Kuyruklu Yıldız*, *Sihirli Parıltı*, *Gökkuşağı Kuyruk*, *Anka Ateşi*, *Buz Kristali*, *Arcane Küreler*, *Şimşek Kıvılcımı*, *Kozmik Void İzi*, *Kutsal Işıltı*, *Zümrüt Yapraklar*, *Kızıl Kıvılcım* veya *Kapalı*) + 4 kuyruk uzunluğu (*Kısa*, *Orta*, *Uzun*, *Uzun Kuyruk*).
+  - **Akıllı Blizzard Uyumlu Davranış:** Sağ tıkla veya sol tıkla kamera çevirirken, eşya/büyü sürüklerken, alan büyüsü hedeflerken ve Dünya Haritası / Edit Mode / Uçuş Haritası açıkken otomatik gizlenir (dönüşte kuyruk zıplaması olmaz). *Her Zaman Görünür* modunda savaş dışında %32 yumuşak saydamlığa iner ve fare durunca pürüzsüzce solar; savaşa girince, büyü cast edince veya proc gelince anında %100 parlar — tüm panellerin üstünde ama Blizzard Tooltip’lerinin altında (`FULLSCREEN`) çalışır.
   - **Tüm sınıflarda tek tutarlı stil & net boyutlar:** Seçtiğiniz Mouse HUD stili, izi ve rengi tüm karakter ve sınıflarınızda aynı kalır (Spec Seti tıklamak seçiminizi bozmaz); isterseniz *Otomatik (Sınıf)* seçeneği hâlâ açıktır. Aktif proc rengine yumuşakça geçiş yapar (`36px` / `48px` / `62px` / `78px`, 9 renk paleti, saydamlık ayarı).
 - **4 Sekmeli Görsel Seçicide 53 Overlay (Her Sınıf -> Her Büyü):**
   - **30 Organik Oyun İçi Blizzard Overlay'i** (16 Yan Yay + 14 Üst/Alt Kemer — WoW Forever 1.60'ta istemcinin kendi `FileDataID` dokuları, Classic Era'da otomatik yerel `.tga` yedeği).
@@ -115,7 +117,7 @@ Bugs and ideas: https://github.com/aktalaybilisim/SpellForever/issues. If the ga
 
 - Kısıtlı `COMBAT_LOG_EVENT_UNFILTERED` olayını asla kaydetmez, `ActionButton_ShowOverlayGlow` çağırmaz ve Blizzard'ın güvenli aksiyon butonlarına ebeveyn bağlamaz ya da alan yazmaz.
 - Tüm çerçeveler tıklama geçirgendir (`EnableMouse(false)`), boştayken `0 CPU` harcar, gizli değerlere (`issecretvalue` / `canaccessvalue`) karşı korumalıdır ve engellenen olası bir çağrıyı `/sf log` defterine kaydeder.
-- WoW motoru eklentilerin işletim sistemi eldiven imlecini tamamen silmesine izin vermez; Parıltı Çekirdeği ve Kuyruklu Yıldız İzi doğrudan imlecin üzerine yumuşakça biner.
+- WoW motoru eklentilerin işletim sistemi eldiven imlecini tamamen silmesine izin vermez; Spell Forever efektleri Blizzard Tooltip’lerinin altında (`FULLSCREEN`) temizce çalışır ve kamera çevirme, sürükleme, AoE hedefleme ile harita ekranlarında otomatik gizlenir.
 
 ### Başlarken
 

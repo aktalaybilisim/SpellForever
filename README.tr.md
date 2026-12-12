@@ -4,7 +4,7 @@
 
 [English](README.md) | **Türkçe**
 
-World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştirilmiş **Spell Activation Overlay**, overpower/reaktif büyü takipçisi, sıfır-taint aksiyon barı parlatma motoru ve sınıf temalı **Mouse HUD** eklentisi.
+World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştirilmiş **Spell Activation Overlay**, overpower/reaktif büyü takipçisi, sıfır-taint aksiyon barı parlatma motoru ve **Kuyruklu Yıldız Mouse HUD** eklentisi.
 
 **Tek paketle her iki istemcide de çalışır:**
 
@@ -13,7 +13,7 @@ World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştiri
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Sürüm 0.1.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
+Sürüm 0.1.1. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
 
 ---
 
@@ -21,7 +21,7 @@ Sürüm 0.1.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 1. [Oyun İçi Ekran Görüntüleri ve Görsel Önizlemeler](#oyun-i̇çi-ekran-görüntüleri-ve-görsel-önizlemeler)
 2. [Özellikler](#özellikler)
-3. [Mouse İmleç HUD Sistemi](#mouse-i̇mleç-hud-sistemi)
+3. [Mouse İmleç HUD & Kuyruklu Yıldız Stüdyosu](#mouse-i̇mleç-hud--kuyruklu-yıldız-stüdyosu)
 4. [Desteklenen Sınıflar ve Büyüler](#desteklenen-sınıflar-ve-büyüler)
 5. [Kurulum](#kurulum)
 6. [Komutlar ve Tuş Atamaları](#komutlar-ve-tuş-atamaları)
@@ -72,7 +72,7 @@ Sürüm 0.1.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 <p align="center"><img src="media/spec_sets_gallery.png" alt="Spell Forever Sınıf ve Spec Setleri"></p>
 
-### Mouse HUD Stilleri ve 9 Sınıf Teması
+### Mouse HUD & Kuyruklu Yıldız Stüdyosu Önizlemeleri
 
 <p align="center"><img src="media/cursor_hud_preview.png" alt="Spell Forever Mouse HUD"></p>
 
@@ -107,6 +107,7 @@ Kalabalık raid'lerde, zindanlarda ve PvP'de **14 seçilebilir imleç halkası/�
 - **İmleç İçinde Canlı Büyü Cast, Channel ve GCD Halkası:** Aşağıdaki cast bar'a bakmadan, doğrudan farenizin içindeki dairesel dolum halkasıyla cast ettiğiniz büyünün (*Fireball*, *Frostbolt*, *Pyroblast*, heal vb.) **tam ne zaman elinizden çıkacağını** canlı görün. Kanalize büyülerde (*Arcane Missiles*, *Evocation*, *Mind Flay*) geriye doğru süzülür; anlık büyüler arasında ise **Global Cooldown (GCD)** süresini tam imlecinizin ucunda takip edersiniz (WoW Forever 1.60 / Midnight gizli süre desteği dahil).
 - **14 İmleç Halkası ve Çekirdek Stili (Tüm Sınıflarda Tek Tutarlı Stil):** Seçtiğiniz stil, renk ve iz tüm karakter ve sınıflarda aynı kalır (Spec Setleri seçiminizi ezmez): **Kuyruklu Yıldız** (varsayılan), **Süpernova Işıltı**, **Rün Çemberi**, **Savaş Nişangahı**, **Çift Hilal**, **Parlayan Hale**, **Minimal Halka**, **Buz Kristali**, **Anka Güneşi**, **Kozmik Girdap**, **Dalaran Mührü**, **Spektral Küre**, **Sadece Kuyruk (Halkasız)** veya isteğe bağlı **Otomatik (Sınıf)**.
 - **Parıltı Çekirdeği + 12 Kuyruklu Yıldız İzi:** *(WoW motoru eklentilerin işletim sistemi eldiven imlecini tamamen silmesine izin vermez; Parıltı Çekirdeği + Kuyruklu Yıldız İzi doğrudan imlecin üzerine yumuşakça biner.)* Sıfır-GC parçacık havuzuyla 12 farklı iz: **Kuyruklu Yıldız**, **Sihirli Parıltı**, **Gökkuşağı Kuyruk**, **Anka Ateşi**, **Buz Kristali**, **Arcane Küreler**, **Şimşek Kıvılcımı**, **Kozmik Void İzi**, **Kutsal Işıltı**, **Zümrüt Yapraklar**, **Kızıl Kıvılcım** veya **Kapalı** + **4 kuyruk uzunluğu** (`Kısa`, `Orta`, `Uzun`, `Uzun Kuyruk`) ve tek tıkla hızlı ön ayarlar.
+- **Akıllı Blizzard Uyumlu Görünürlük (`Sağ tık / sürükleme / haritada gizle` + `Savaş dışı kıs & sol`):** Sağ tıkla veya sol tıkla kamera çevirirken, eşya/büyü sürüklerken, alan büyüsü (AoE) hedeflerken veya Dünya Haritası / Edit Mode / Uçuş Haritası açıkken otomatik gizlenir ve dönüşte kuyruk zıplaması yapmaz. *Her Zaman Görünür* modunda savaş dışında %32 yumuşak saydamlığa iner ve fare sabit kalınca pürüzsüzce solar; savaşa girince, büyü cast edince veya proc gelince anında %100 parlar. Tüm panellerin üstünde ama Blizzard Tooltip’lerinin altında (`FULLSCREEN`) çalışır.
 - **Dinamik Proc Parlaması & Net Piksel Boyutları:** Proc geldiğinde halka o büyünün rengine yumuşakça geçiş yapar (açılıp kapatılabilir); `36px`, `48px`, `62px`, `78px` boyutları, 9 renk paleti ve saydamlık kontrolü.
 
 ---

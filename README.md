@@ -4,7 +4,7 @@
 
 **English** | [Türkçe](README.tr.md)
 
-An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero-taint action bar glow engine, and class-themed **Mouse Cursor HUD** for World of Warcraft — crafted for **Mage** and **all other Classic/Forever classes**.
+An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero-taint action bar glow engine, and **Comet Sparkle Mouse Cursor HUD** for World of Warcraft — crafted for **Mage** and **all other Classic/Forever classes**.
 
 **Works across clients from one package:**
 
@@ -13,7 +13,7 @@ An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Version 0.1.0. Everything runs inside the game. No external desktop app and no internet connection required.
+Version 0.1.1. Everything runs inside the game. No external desktop app and no internet connection required.
 
 ---
 
@@ -21,7 +21,7 @@ Version 0.1.0. Everything runs inside the game. No external desktop app and no i
 
 1. [In-Game Screenshots & Visual Previews](#in-game-screenshots--visual-previews)
 2. [Features](#features)
-3. [Mouse Cursor HUD](#mouse-cursor-hud)
+3. [Mouse Cursor HUD & Comet Sparkle Studio](#mouse-cursor-hud--comet-sparkle-studio)
 4. [Supported Classes & Spells](#supported-classes--spells)
 5. [Installation](#installation)
 6. [Commands & Key Bindings](#commands--key-bindings)
@@ -72,7 +72,7 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 
 <p align="center"><img src="media/spec_sets_gallery.png" alt="Spell Forever Class and Spec Sets"></p>
 
-### Mouse Cursor HUD Styles & 9-Class Presets
+### Mouse Cursor HUD & Comet Sparkle Studio Previews
 
 <p align="center"><img src="media/cursor_hud_preview.png" alt="Spell Forever Mouse Cursor HUD"></p>
 
@@ -107,6 +107,7 @@ Keep track of your cursor in raids, dungeons, and PvP with **14 selectable curso
 - **Live Spell Cast, Channel & GCD Ring Inside Your Cursor:** Watch the circular ring inside your Mouse HUD fill smoothly while casting (*Fireball*, *Frostbolt*, *Pyroblast*, heals, etc.) so you see the **exact moment your spell is about to leave your hand** without looking down at your cast bar. Channels (*Arcane Missiles*, *Evocation*, *Mind Flay*) sweep cleanly in reverse, and instant casts display your live **Global Cooldown (GCD)** right around your cursor (with Midnight / Forever 1.60 secret-safe duration fallback).
 - **14 Center Ring & Sparkle Core Styles (Unified Across All Classes):** Your chosen style, color, and trail stay identical across every character and class (Spec Sets never overwrite them), choosing from **Comet Starburst** (default), **Supernova Flare**, **Arcane Rune Ring**, **Combat Reticle**, **Twin Crescent**, **Luminous Halo**, **Minimal Ring**, **Glacial Snowflake**, **Solar Phoenix**, **Cosmic Void Spiral**, **Dalaran Hex Sigil**, **Spectral Orb**, **Trail Only (No Ring)**, or optional **Auto (By Class)**.
 - **Twinkling Sparkle Comet Head + 12 Shooting-Star Trails:** Layers a soft luminous starburst core directly on the cursor tip *(WoW does not allow addons to remove the OS gauntlet cursor itself)* with a zero-GC, smooth-gliding particle trail: **Starlight Comet**, **Fairy Stardust**, **Rainbow Prism**, **Phoenix Flame**, **Frost Crystals**, **Arcane Orbs**, **Storm Lightning**, **Void Rift Wisps**, **Seraphim Gleam**, **Emerald Spirit**, **Crimson Fury**, or **Off** — plus **4 trail lengths** (`Short`, `Medium`, `Long`, `Comet Tail`) and 1-click quick presets.
+- **Smart Blizzard-Compatible Visibility (`Hide on Mouselook, Drag & Map` + `Soft OOC & Idle Fade`):** Automatically hides while turning your camera (Right-Click mouselook or Left-Click camera orbit), dragging items/spells, aiming ground AoE reticles, or viewing World Map / Edit Mode / Flight Maps — with zero trail jumping on return. In *Always Visible* mode, gently dims to 32% alpha out of combat and fades out cleanly when stationary, blooming back to 100% on combat, spell cast, or proc. Layers cleanly above addon panels and pickers (`FULLSCREEN`) while staying strictly below Blizzard tooltips (`TOOLTIP`).
 - **Dynamic Proc Flare & Crisp Pixel Sizing:** Gently shifts into the active proc's color on procs (toggleable), with crisp `36px`, `48px`, `62px`, or `78px` sizes, 9 color swatches, and opacity control.
 
 ---

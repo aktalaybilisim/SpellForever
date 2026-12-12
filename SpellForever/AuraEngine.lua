@@ -121,6 +121,8 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		else
 			btn:SetPoint("TOP", parent, "BOTTOM", 0, -outerPx)
 		end
+	else
+		pendingApply = true
 	end
 
 	local texPath = texForArt(eff.art, side)
@@ -194,12 +196,32 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 			pcall(appBar.SetFillStyle, appBar, Enum.StatusBarFillStyle.Standard)
 		end
 	end
-	if not inLockdown() and btn.SetApplicationBar then
-		if apps > 0 then
-			pcall(btn.SetApplicationBar, btn, appBar, { minApplications = apps, maxApplications = apps })
-		else
-			pcall(btn.SetApplicationBar, btn, appBar, { minApplications = 0, maxApplications = 1 })
+	if not inLockdown() then
+		if not btn._sfDurationBound then
+			if durBar and btn.SetDurationBar then
+				local dir = (Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime) or 1
+				pcall(btn.SetDurationBar, btn, durBar, { direction = dir })
+			end
+			local dTextBind = appBar.durationText
+			if dTextBind and (not isSecondary) and btn.SetDurationText then
+				local fmt = ensureFormatter()
+				if fmt then
+					pcall(btn.SetDurationText, btn, dTextBind, { textFormatter = fmt })
+				else
+					pcall(btn.SetDurationText, btn, dTextBind)
+				end
+			end
+			btn._sfDurationBound = true
 		end
+		if btn.SetApplicationBar then
+			if apps > 0 then
+				pcall(btn.SetApplicationBar, btn, appBar, { minApplications = apps, maxApplications = apps })
+			else
+				pcall(btn.SetApplicationBar, btn, appBar, { minApplications = 0, maxApplications = 1 })
+			end
+		end
+	else
+		pendingApply = true
 	end
 
 	-- Clean single countdown text on primary slot ONLY (alpha=0 guarantees Blizzard internal :Show() never leaks it!)
@@ -242,9 +264,12 @@ local function initSlotFrame(btn, entry, isSecondary)
 			pcall(ctex.AddMaskTexture, ctex, mask)
 			entry[isSecondary and "maskB" or "maskA"] = true
 		end
-		if btn.SetDurationBar then
+		if not inLockdown() and btn.SetDurationBar then
 			local dir = (Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime) or 1
 			pcall(btn.SetDurationBar, btn, durBar, { direction = dir })
+			btn._sfDurationBound = true
+		else
+			pendingApply = true
 		end
 	end
 
@@ -252,11 +277,16 @@ local function initSlotFrame(btn, entry, isSecondary)
 	local dText = appBar.durationText
 	if dText then
 		if (not isSecondary) and btn.SetDurationText then
-			local fmt = ensureFormatter()
-			if fmt then
-				pcall(btn.SetDurationText, btn, dText, { textFormatter = fmt })
+			if not inLockdown() then
+				local fmt = ensureFormatter()
+				if fmt then
+					pcall(btn.SetDurationText, btn, dText, { textFormatter = fmt })
+				else
+					pcall(btn.SetDurationText, btn, dText)
+				end
 			else
-				pcall(btn.SetDurationText, btn, dText)
+				btn._sfDurationBound = false
+				pendingApply = true
 			end
 		else
 			dText:SetAlpha(0)
@@ -382,6 +412,7 @@ end
 
 function AuraEngine.init()
 	if initialized then return active end
+	if inLockdown() then return false end
 	initialized = true
 
 	-- Only activate on WoW Forever 1.60 / Retail Midnight 12.x where Blizzard_AuraContainer exists.
@@ -563,10 +594,13 @@ function AuraEngine.applySettings(settings)
 	end
 end
 
-function AuraEngine.onTargetChanged(isValidHostileAlive)
-	targetValidHostile = isValidHostileAlive and true or false
+function AuraEngine.onTargetChanged(isValidHostileAlive, force)
+	local nextValid = isValidHostileAlive and true or false
+	local changed = (nextValid ~= targetValidHostile)
+	targetValidHostile = nextValid
 	if not active then return end
 	updateContainerAlpha()
+	if not (changed or force) then return end
 	if not inLockdown() then
 		if targetContainer and targetContainer.UpdateAllAuras then
 			pcall(targetContainer.UpdateAllAuras, targetContainer)

@@ -61,7 +61,7 @@ local function frameMethod(k)
 		self._events = self._events or {}; self._events[ev] = true
 	end end
 	if k == "UnregisterEvent" then return function(self, ev) if self._events then self._events[ev] = nil end end end
-	if k == "CreateTexture" or k == "CreateFontString" or k == "CreateAnimationGroup" then return function() return frameStub() end end
+	if k == "CreateTexture" or k == "CreateFontString" or k == "CreateAnimationGroup" or k == "CreateMaskTexture" then return function() return frameStub() end end
 	if k == "SetText" then return function(self, s) self._text = s end end
 	if k == "GetText" then return function(self) return self._text end end
 	if k == "SetAttribute" then return function(self, a, v) self["@" .. a] = v end end
@@ -82,7 +82,10 @@ local function frameMethod(k)
 	end end
 	if k == "GetParent" then return function(self) return rawget(self, "_parent") end end
 	if k == "SetParent" then return function(self, p) self._parent = p end end
-	if k == "GetFrameLevel" then return function() return 1 end end
+	if k == "SetFrameStrata" then return function(self, s) self._strata = s end end
+	if k == "GetFrameStrata" then return function(self) return self._strata or "MEDIUM" end end
+	if k == "SetFrameLevel" then return function(self, l) self._level = l end end
+	if k == "GetFrameLevel" then return function(self) return self._level or 1 end end
 	if k == "SetSize" then return function(self, w, h) self._w, self._h = w, h end end
 	if k == "SetWidth" then return function(self, w) self._w = w end end
 	if k == "SetHeight" then return function(self, h) self._h = h end end
@@ -526,6 +529,58 @@ inCombat = true -- intentionally true on the event frame to simulate real WoW en
 fire("PLAYER_REGEN_ENABLED")
 expect(ns.CursorHUD.isVisible() == false, "Mouse HUD hides immediately on PLAYER_REGEN_ENABLED even with 1-frame API lag")
 inCombat = false
+-- Scenario 5b: Smart Blizzard-Compatible Mouse HUD (FULLSCREEN strata, mouselook/drag/AoE/map suppression, OOC soft fade & idle decay, ArtPicker UI.toggle safety!)
+do
+	expect(_G.SpellForeverCursorHUD:GetFrameStrata() == "FULLSCREEN", "CursorHUD sits in FULLSCREEN strata (above DIALOG pickers, below GameTooltip!)")
+	expect(_G.SpellForeverCursorTrail:GetFrameStrata() == "FULLSCREEN", "CursorTrail sits in FULLSCREEN strata below CursorHUD and below GameTooltip")
+	ns.Core.db().cursorMode = "always"
+	ns.Core.db().cursorHideOnMouselook = true
+	ns.Core.db().cursorIdleFade = true
+	ns.Core.changed()
+	expect(ns.CursorHUD.isVisible() == true, "Always Visible Mouse HUD shows out of combat")
+	expect(ns.CursorHUD.currentFade() <= 0.35, "Out-of-combat Always Visible starts at soft 32% alpha (never loud over UI!)")
+	-- Simulate mouse sitting still for 2.0s out of combat -> fades smoothly to 0
+	for _ = 1, 25 do
+		if _G.SpellForeverCursorHUD._OnUpdate then _G.SpellForeverCursorHUD._OnUpdate(_G.SpellForeverCursorHUD, 0.1) end
+	end
+	expect(ns.CursorHUD.currentFade() < 0.05, "Stationary out-of-combat Mouse HUD fades cleanly down to 0 after idle")
+	-- Simulate RMB mouselook -> suppresses ring + trail cleanly
+	IsMouselooking = function() return true end
+	if _G.SpellForeverCursorHUD._OnUpdate then _G.SpellForeverCursorHUD._OnUpdate(_G.SpellForeverCursorHUD, 0.05) end
+	expect(ns.CursorHUD.isSuppressed() == true, "Mouse HUD suppresses cleanly during RMB IsMouselooking()")
+	expect(_G.SpellForeverCursorTrail:IsShown() == false, "Comet trail hides cleanly during mouselook (no brightness spike or lingering particles)")
+	IsMouselooking = function() return false end
+	-- Simulate dragging an item on cursor -> suppresses cleanly
+	GetCursorInfo = function() return "item", 12345 end
+	if _G.SpellForeverCursorHUD._OnUpdate then _G.SpellForeverCursorHUD._OnUpdate(_G.SpellForeverCursorHUD, 0.05) end
+	expect(ns.CursorHUD.isSuppressed() == true, "Mouse HUD suppresses cleanly while dragging an item/spell (GetCursorInfo)")
+	GetCursorInfo = function() return nil end
+	-- Simulate ground AoE spell targeting -> suppresses cleanly
+	SpellIsTargeting = function() return true end
+	if _G.SpellForeverCursorHUD._OnUpdate then _G.SpellForeverCursorHUD._OnUpdate(_G.SpellForeverCursorHUD, 0.05) end
+	expect(ns.CursorHUD.isSuppressed() == true, "Mouse HUD suppresses cleanly during ground AoE targeting (SpellIsTargeting)")
+	SpellIsTargeting = function() return false end
+	-- Simulate World Map open -> suppresses cleanly
+	WorldMapFrame = frameStub("WorldMapFrame")
+	WorldMapFrame:Show()
+	if _G.SpellForeverCursorHUD._OnUpdate then _G.SpellForeverCursorHUD._OnUpdate(_G.SpellForeverCursorHUD, 0.05) end
+	expect(ns.CursorHUD.isSuppressed() == true, "Mouse HUD suppresses cleanly while WorldMapFrame is open")
+	WorldMapFrame:Hide()
+	if _G.SpellForeverCursorHUD._OnUpdate then _G.SpellForeverCursorHUD._OnUpdate(_G.SpellForeverCursorHUD, 0.05) end
+	expect(ns.CursorHUD.isSuppressed() == false, "Mouse HUD resumes cleanly once Blizzard conflict ends")
+	ns.Core.db().cursorMode = "combat"
+	ns.Core.changed()
+
+	-- Verify UI.toggle() closes ArtPicker cleanly so frozen previews can never be stranded!
+	if _G.SpellForeverMain:IsShown() then ns.UI.toggle() end
+	ns.UI.toggle()
+	ns.UI.openRuleArtPicker("mage_hot_streak")
+	expect(_G.SpellForeverArtPicker:IsShown() == true, "ArtPicker opens cleanly")
+	ns.UI.toggle()
+	expect(_G.SpellForeverArtPicker:IsShown() == false, "UI.toggle() closes ArtPicker cleanly before re-opening main window")
+	expect(ns.Core.isPreviewActive() == false, "UI.toggle() leaves zero stranded previews")
+	ns.UI.toggle()
+end
 -- Scenario 6: Native WoW Forever 1.60 / Midnight AuraContainer Engine (player buffs + target Frostbite + 1/2 stack split!)
 do
 	local origCreateFrame = CreateFrame

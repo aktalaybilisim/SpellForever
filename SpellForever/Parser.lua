@@ -719,7 +719,7 @@ function Parser.resolveCursorHUD(settings, playerClass, topActivation, inCombat,
 	if trailId == nil then trailId = "comet_star" end
 	local trailDef = (ns.CURSOR_TRAIL_BY_ID and ns.CURSOR_TRAIL_BY_ID[trailId]) or nil
 	local trailLenId = settings.cursorTrailLength or "medium"
-	local trailLen = { life = 0.46, step = 6.5, scale = 1.0 }
+	local trailLen = { life = 0.68, step = 6.0, scale = 1.0 }
 	if type(ns.CURSOR_TRAIL_LENGTHS) == "table" then
 		for i = 1, #ns.CURSOR_TRAIL_LENGTHS do
 			if ns.CURSOR_TRAIL_LENGTHS[i].id == trailLenId then
@@ -729,8 +729,11 @@ function Parser.resolveCursorHUD(settings, playerClass, topActivation, inCombat,
 		end
 	end
 
+	local isStarStyle = (style == "comet_star" or style == "nova_flare")
 	return {
 		visible = visible,
+		inCombat = inCombat == true,
+		isPreview = isPreview == true,
 		style = style,
 		hideRing = hideRing,
 		textureKey = "cursor_" .. (hideRing and "comet_star" or style),
@@ -743,14 +746,17 @@ function Parser.resolveCursorHUD(settings, playerClass, topActivation, inCombat,
 		urgent = procActive and topActivation.urgent == true or false,
 		showGcd = settings.cursorGcd ~= false,
 		sparkleCore = settings.cursorSparkleCore ~= false,
+		drawExtraSparkle = (settings.cursorSparkleCore ~= false) and (not isStarStyle),
+		hideOnMouselook = settings.cursorHideOnMouselook ~= false,
+		idleFade = settings.cursorIdleFade ~= false,
 		trailId = trailId,
 		trailTex = trailDef and trailDef.tex or nil,
 		trailColor = trailDef and trailDef.color or nil,
 		trailDriftY = trailDef and trailDef.driftY or 0,
 		trailSpread = trailDef and trailDef.spread or 6,
 		trailSpin = trailDef and trailDef.spin or 2.4,
-		trailLife = trailLen.life or 0.46,
-		trailStep = trailLen.step or 6.5,
+		trailLife = trailLen.life or 0.68,
+		trailStep = trailLen.step or 6.0,
 		trailScale = trailLen.scale or 1.0,
 	}
 end
