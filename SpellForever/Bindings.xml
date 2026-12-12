@@ -1,0 +1,11 @@
+<Bindings>
+	<Binding name="SPELLFOREVER_TOGGLE" category="BINDING_HEADER_SPELLFOREVER">
+		SpellForever_Toggle()
+	</Binding>
+	<Binding name="SPELLFOREVER_TEST" category="BINDING_HEADER_SPELLFOREVER">
+		SpellForever_ToggleTest()
+	</Binding>
+	<Binding name="SPELLFOREVER_LOCK" category="BINDING_HEADER_SPELLFOREVER">
+		SpellForever_ToggleLock()
+	</Binding>
+</Bindings>

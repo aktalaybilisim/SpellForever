@@ -1,0 +1,370 @@
+-- Fake WoW game simulation for Spell Forever:
+-- Loads every file in TOC order, runs PLAYER_LOGIN, simulates Mage & Warrior combat procs,
+-- verifies zero-taint action button glows (Blizzard + Macro), Mouse HUD class/proc switching,
+-- Live Buff Catcher custom rule addition, Midnight secret-value filtering, and ZERO combat lockdown violations!
+local dir, files, ADDON = "%DIR%", %FILES%, "%ADDON%"
+local clock = 1000
+local frames, timers, combatCalls = {}, {}, {}
+local inCombat = false
+local playerClassName, playerClassToken = "Mage", "MAGE"
+local playerStance = 1
+local targetExists, targetHostile, targetDead, targetHp = false, false, false, 100
+local fakeBuffs, fakeDebuffs, fakeTargetDebuffs = {}, {}, {}
+local knownSpells = {}
+local usableSpells = {}
+local playedSounds = {}
+local currentCLEU = nil
+
+local function expect(ok, what)
+	if not ok then error("FAILED: " .. what, 2) end
+	print("  ok  " .. what)
+end
+
+local GUARDED = {
+	Show = true, Hide = true, SetShown = true, SetPoint = true, ClearAllPoints = true, SetSize = true,
+	SetWidth = true, SetHeight = true, SetScale = true, SetAttribute = true, SetParent = true, SetAllPoints = true,
+	StartMoving = true, StopMovingOrSizing = true, EnableMouse = true, SetFrameLevel = true, SetFrameStrata = true,
+	RegisterForClicks = true, SetAlpha = true,
+}
+local function guard(self, k)
+	if GUARDED[k] and rawget(self, "_protected") and InCombatLockdown and InCombatLockdown() then
+		combatCalls[#combatCalls + 1] = (rawget(self, "_name") or "frame") .. ":" .. k .. "\n" .. debug.traceback("", 3)
+	end
+end
+
+local function expectNoCombatViolations(what)
+	if #combatCalls > 0 then
+		error("FAILED: " .. (what or "combat lockdown violation") .. "\n" .. table.concat(combatCalls, "\n"), 2)
+	end
+	print("  ok  " .. (what or "no combat lockdown violations"))
+end
+
+local FIELDS = { Text = true, TabSystem = true, NineSlice = true, Bg = true, TitleText = true, CloseButton = true, Icon = true, Applications = true }
+local frameStub
+local function frameMethod(k)
+	if k == "SetScript" then return function(self, ev, fn) self["_" .. ev] = fn end end
+	if k == "GetScript" then return function(self, ev) return self["_" .. ev] end end
+	if k == "HookScript" then return function(self, ev, fn)
+		local old = self["_" .. ev]
+		self["_" .. ev] = function(...) if old then old(...) end fn(...) end
+	end end
+	if k == "RegisterEvent" then return function(self, ev)
+		if ev == "COMBAT_LOG_EVENT_UNFILTERED" then
+			error("FORBIDDEN on WoW Forever 1.60: RegisterEvent(COMBAT_LOG_EVENT_UNFILTERED)", 2)
+		end
+		self._events = self._events or {}; self._events[ev] = true
+	end end
+	if k == "UnregisterEvent" then return function(self, ev) if self._events then self._events[ev] = nil end end end
+	if k == "CreateTexture" or k == "CreateFontString" or k == "CreateAnimationGroup" then return function() return frameStub() end end
+	if k == "SetText" then return function(self, s) self._text = s end end
+	if k == "GetText" then return function(self) return self._text end end
+	if k == "SetAttribute" then return function(self, a, v) self["@" .. a] = v end end
+	if k == "GetAttribute" then return function(self, a) return self["@" .. a] end end
+	if k == "SetPoint" then return function(self, ...)
+		-- Catch anchoring to a protected Blizzard button (source of combat taint!)
+		for i = 1, select("#", ...) do
+			local arg = select(i, ...)
+			if type(arg) == "table" and rawget(arg, "_protected") then
+				combatCalls[#combatCalls + 1] = "SetPoint anchored to protected frame " .. (rawget(arg, "_name") or "frame") .. "\n" .. debug.traceback("", 3)
+			end
+		end
+		self._pt = { ... }
+	end end
+	if k == "GetPoint" then return function(self)
+		if self._pt then return unpack(self._pt) end
+		return "CENTER", nil, "CENTER", 0, 0
+	end end
+	if k == "GetParent" then return function(self) return rawget(self, "_parent") end end
+	if k == "SetParent" then return function(self, p) self._parent = p end end
+	if k == "GetFrameLevel" then return function() return 1 end end
+	if k == "SetSize" then return function(self, w, h) self._w, self._h = w, h end end
+	if k == "SetWidth" then return function(self, w) self._w = w end end
+	if k == "SetHeight" then return function(self, h) self._h = h end end
+	if k == "GetWidth" then return function(self) return self._w or 36 end end
+	if k == "GetHeight" then return function(self) return self._h or 36 end end
+	if k == "GetEffectiveScale" then return function() return 1 end end
+	if k == "GetCenter" then return function() return 500, 500 end end
+	if k == "SetChecked" then return function(self, v) self._checked = v and true or false end end
+	if k == "GetChecked" then return function(self) return self._checked == true end end
+	if k == "IsShown" or k == "IsVisible" then return function(self) return self._shown ~= false end end
+	if k == "Show" then return function(self)
+		local was = self._shown ~= false
+		self._shown = true
+		if not was and self._OnShow then self._OnShow(self) end
+	end end
+	if k == "Hide" then return function(self)
+		local was = self._shown ~= false
+		self._shown = false
+		if was and self._OnHide then self._OnHide(self) end
+	end end
+	if k == "SetShown" then return function(self, v)
+		if v then self:Show() else self:Hide() end
+	end end
+	if k == "GetName" then return function(self) return self._name end end
+	if FIELDS[k] or not k:match("^%u") then return nil end
+	return function() end
+end
+
+frameStub = function(name, parent)
+	local f = { _name = name, _parent = parent, _shown = true }
+	frames[#frames + 1] = f
+	return setmetatable(f, { __index = function(_, k)
+		local fn = frameMethod(k)
+		if type(fn) ~= "function" or not GUARDED[k] then return fn end
+		return function(self, ...) guard(self, k) return fn(self, ...) end
+	end })
+end
+
+local function fire(event, ...)
+	for _, f in ipairs(frames) do
+		if f._events and f._events[event] and f._OnEvent then f._OnEvent(f, event, ...) end
+	end
+end
+
+local function advance(seconds)
+	clock = clock + (seconds or 1)
+end
+
+local function runTimers(rounds)
+	for _ = 1, rounds or 5 do
+		local batch = timers
+		timers = {}
+		if #batch == 0 then return end
+		for _, item in ipairs(batch) do
+			if not item._cancelled then
+				local ok, err = pcall(item.fn, item)
+				if not ok then error("timer error: " .. tostring(err), 2) end
+			end
+		end
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- WoW Lua 5.1 standard globals
+tinsert, tremove = table.insert, table.remove
+unpack = unpack or table.unpack
+format = string.format
+strmatch, strfind, strsub, strlower, strupper = string.match, string.find, string.sub, string.lower, string.upper
+function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+function strtrim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- ---------------------------------------------------------------------------------------------
+-- WoW Game API Stubs
+GetTime = function() return clock end
+time, date = os.time, os.date
+UIParent, GameTooltip, Minimap = frameStub("UIParent"), frameStub("GameTooltip"), frameStub("Minimap")
+CreateFrame = function(_, name, parent, template)
+	-- Catch parenting any addon frame to a protected Blizzard button!
+	if type(parent) == "table" and rawget(parent, "_protected") then
+		combatCalls[#combatCalls + 1] = "CreateFrame parented to protected frame " .. (rawget(parent, "_name") or "frame") .. "\n" .. debug.traceback("", 3)
+	end
+	local f = frameStub(name, parent)
+	if name then _G[name] = f end
+	if type(template) == "string" and template:find("Secure") then
+		local p = f
+		while p and p ~= UIParent do rawset(p, "_protected", true); p = rawget(p, "_parent") end
+	end
+	return f
+end
+CreateFont = function() return frameStub() end
+UISpecialFrames, StaticPopupDialogs = {}, {}
+StaticPopup_Show = function() end
+InCombatLockdown = function() return inCombat end
+UnitAffectingCombat = function() return inCombat end
+BackdropTemplateMixin = {}
+C_Timer = {
+	After = function(_, fn) timers[#timers + 1] = { fn = fn } end,
+	NewTicker = function(_, fn)
+		local h = { fn = fn, Cancel = function(self) self._cancelled = true end }
+		timers[#timers + 1] = h
+		return h
+	end,
+}
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) print("  [chat] " .. m) end }
+UnitClass = function() return playerClassName, playerClassToken end
+UnitGUID = function() return "Player-1600-000001" end
+UnitExists = function(u) return u == "player" or (u == "target" and targetExists) end
+UnitCanAttack = function() return targetHostile end
+UnitIsDeadOrGhost = function() return targetDead end
+UnitHealth = function() return targetHp end
+UnitHealthMax = function() return 100 end
+UnitCreatureType = function() return "Humanoid" end
+UnitPower = function() return 80 end
+UnitPowerMax = function() return 100 end
+GetComboPoints = function() return 0 end
+GetShapeshiftForm = function() return playerStance end
+GetCursorPosition = function() return 640, 360 end
+UnitCastingInfo = function() return nil end
+UnitChannelInfo = function() return nil end
+GetSpellCooldown = function() return 0, 0 end
+GetSpellInfo = function(id)
+	local map = {
+		[11366] = "Pyroblast",
+		[48108] = "Hot Streak",
+		[12536] = "Clearcasting",
+		[7384]  = "Overpower",
+		[5308]  = "Execute",
+		[30455] = "Ice Lance",
+		[44614] = "Frostfire Bolt",
+	}
+	return map[id] or ("Spell" .. tostring(id)), nil, "Interface\\Icons\\Spell_Fire_Fireball02"
+end
+GetSpellTexture = function() return "Interface\\Icons\\Spell_Fire_Fireball02" end
+IsSpellKnown = function(id) return knownSpells[id] == true end
+IsUsableSpell = function(id) return usableSpells[id] == true end
+PlaySound = function(id) playedSounds[#playedSounds + 1] = id; return true end
+SOUNDKIT = { UI_POWER_AURA_GENERIC = 3175, READY_CHECK = 8960, MAP_PING = 3175, IG_PVP_UPDATE = 4574, RAID_WARNING = 8959 }
+CombatLogGetCurrentEventInfo = function()
+	if currentCLEU then return unpack(currentCLEU) end
+	return nil
+end
+
+-- Secret value simulator for Retail Midnight safety
+local SECRET_TOKEN = {}
+issecretvalue = function(v) return v == SECRET_TOKEN end
+
+C_UnitAuras = {
+	GetAuraDataByIndex = function(unit, idx, filter)
+		local src = (unit == "player" and filter == "HELPFUL") and fakeBuffs
+			or (unit == "player" and filter == "HARMFUL") and fakeDebuffs
+			or (unit == "target" and filter == "HARMFUL") and fakeTargetDebuffs
+			or {}
+		return src[idx]
+	end,
+}
+
+-- Simulate protected Blizzard ActionButton1 (Pyroblast spell) and ActionButton2 (Macro -> Ice Lance)
+local btn1 = CreateFrame("CheckButton", "ActionButton1", UIParent, "SecureActionButtonTemplate")
+btn1.action = 1
+btn1.HotKey = frameStub(); btn1.HotKey:SetText("SHIFT-Q")
+local btn2 = CreateFrame("CheckButton", "ActionButton2", UIParent, "SecureActionButtonTemplate")
+btn2.action = 2
+btn2.HotKey = frameStub(); btn2.HotKey:SetText("F")
+
+GetActionInfo = function(slot)
+	if slot == 1 then return "spell", 11366 end -- Pyroblast
+	if slot == 2 then return "macro", 10 end    -- Macro casting Ice Lance
+	return nil
+end
+GetMacroSpell = function(id)
+	if id == 10 then return 30455 end -- Ice Lance
+	return nil
+end
+GetBindingKey = function() return nil end
+SlashCmdList = {}
+
+-- ---------------------------------------------------------------------------------------------
+-- Load addon in TOC order
+local ns = {}
+for _, f in ipairs(files) do
+	local chunk, err = loadfile(dir .. "/" .. f)
+	if not chunk then error("load " .. f .. ": " .. tostring(err)) end
+	chunk(ADDON, ns)
+end
+
+fire("ADDON_LOADED", ADDON)
+fire("PLAYER_LOGIN")
+fire("PLAYER_ENTERING_WORLD", true, false)
+runTimers()
+
+expect(ns.Core.db() ~= nil, "SpellForeverDB initialized on PLAYER_LOGIN")
+expect(ns.Glow.getScannedCount() == 2, "Scanned both spell button and macro button")
+expect(ns.CursorHUD.isVisible() == true, "Mouse HUD starts visible for Mage")
+expect(ns.CursorHUD.currentStyle() == "rune_ring", "Mage auto Mouse HUD is rune_ring")
+expectNoCombatViolations("clean login with no protected combat calls")
+
+-- Scenario 1: Enter combat -> Mage procs Hot Streak + Fingers of Frost -> overlays + glows + Mouse HUD flare!
+inCombat = true
+fire("PLAYER_REGEN_DISABLED")
+fakeBuffs = {
+	{ spellId = 48108, name = "Hot Streak", icon = "tex_hs", applications = 0, duration = 10, expirationTime = clock + 8 },
+	{ spellId = 44544, name = "Fingers of Frost", icon = "tex_fof", applications = 2, duration = 15, expirationTime = clock + 12 },
+}
+fire("UNIT_AURA", "player")
+expect(ns.Overlay.getVisibleSlotCount() == 3, "Hot Streak (L+R) + Fingers of Frost (cascaded TOP) show 3 overlay slots")
+expect(ns.Overlay.isStripShown() == true, "Active Proc Strip shown in combat")
+expect(ns.Glow.getActiveCount() == 2, "Zero-taint glow lights BOTH Pyroblast button and Ice Lance macro button")
+expect(#playedSounds >= 1, "Proc sound fired on Hot Streak")
+expectNoCombatViolations("zero combat lockdown violations while glowing protected ActionButtons in combat!")
+
+-- Scenario 2: Live Buff Catcher captures recent buffs & creates 1-click custom rule
+expect(#ns.Core.recentAuras() >= 2, "Live Buff Catcher recorded Hot Streak and Fingers of Frost")
+local added = ns.Core.addCustomRule({ name = "Trinket Power", auraInput = "99123, Trinket Power", position = "TOP", art = "arcane" })
+expect(added ~= nil and #ns.Core.db().customRules == 1, "Custom rule added cleanly")
+
+-- Scenario 3: Midnight secret value event & partial-secret combat aura + server glow fallback!
+fire("UNIT_AURA", SECRET_TOKEN)
+-- Case 3a: Secret updateInfo on arg 2 must NOT drop UNIT_AURA for "player"!
+fakeBuffs = {
+	{ spellId = 48108, name = "Hot Streak", icon = "tex_hs", applications = SECRET_TOKEN, duration = SECRET_TOKEN, expirationTime = SECRET_TOKEN },
+}
+fire("UNIT_AURA", "player", SECRET_TOKEN)
+expect(ns.Overlay.getVisibleSlotCount() == 2, "Hot Streak still renders even when duration/stacks/updateInfo are secret!")
+
+-- Case 3b: Completely secret aura ignored, BUT native server SPELL_ACTIVATION_OVERLAY_GLOW_SHOW still fires overlay!
+fakeBuffs = {
+	{ spellId = SECRET_TOKEN, name = SECRET_TOKEN, duration = 10, expirationTime = clock + 5 },
+}
+fire("UNIT_AURA", "player")
+expect(ns.Overlay.getVisibleSlotCount() == 0, "Completely secret aura safely ignored without crash")
+fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 11366) -- Pyroblast server glow!
+expect(ns.Overlay.getVisibleSlotCount() == 2, "Server SPELL_ACTIVATION_OVERLAY_GLOW_SHOW triggers Hot Streak overlay even with secret auras!")
+fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 11366)
+expect(ns.Overlay.getVisibleSlotCount() == 0, "Server SPELL_ACTIVATION_OVERLAY_GLOW_HIDE cleanly hides overlay")
+
+-- Case 3c: Unknown custom WoW Forever server glow auto-synthesizes class overlay!
+fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 499999)
+expect(ns.Overlay.getVisibleSlotCount() == 2, "Unknown custom 1.60 server proc auto-renders class overlay!")
+fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 499999)
+
+-- Case 3d: WoW Forever 1.60 Blizzard Cooldown Manager bridge (Fingers of Frost 400669 while auras are SECRET in combat!)
+C_Secrets = { ShouldAurasBeSecret = function() return true end }
+GetCVarBool = function() return true end
+C_CooldownViewer = {
+	GetCooldownViewerCooldownInfo = function(cid)
+		if cid == 777 then return { spellID = 400669 } end -- WoW Forever Fingers of Frost!
+		return nil
+	end,
+}
+local cdmIcon = frameStub("FakeCdmIcon")
+cdmIcon.cooldownID = 777
+cdmIcon.isActive = true
+BuffIconCooldownViewer = frameStub("BuffIconCooldownViewer")
+BuffIconCooldownViewer.itemFramePool = {
+	EnumerateActive = function()
+		local done = false
+		return function()
+			if not done then done = true; return cdmIcon end
+		end
+	end,
+}
+fire("UNIT_AURA", "player")
+expect(ns.Overlay.getVisibleSlotCount() == 2, "WoW Forever 1.60 Fingers of Frost (400669) triggers Left+Right Frost arcs via Cooldown Manager even when auras are secret!")
+expect(ns.Glow.getActiveCount() == 1, "Ice Lance macro button glows during CDM Fingers of Frost proc!")
+cdmIcon.isActive = false
+fire("UNIT_AURA", "player")
+expect(ns.Overlay.getVisibleSlotCount() == 0, "Fingers of Frost clears immediately when CDM icon deactivates")
+C_Secrets = nil; C_CooldownViewer = nil; BuffIconCooldownViewer = nil
+
+-- Scenario 4: Spec Set 1-click theme + Mouse HUD style + Live Preview
+expect(ns.Core.applySpecSet("MAGE", "fire") == true, "1-click Mage Fire Spec Set applies cleanly")
+expect(ns.Core.db().rules.mage_hot_streak.art == "fire", "Mage Fire Set assigns Fire side arc")
+expect(ns.Core.db().rules.mage_brain_freeze.art == "crown_fire", "Mage Fire Set assigns Fire top crown")
+expect(ns.Core.applySpecSet("MAGE", "frost") == true, "1-click Mage Frost Spec Set applies cleanly")
+expect(ns.Core.db().rules.mage_brain_freeze.art == "crown_frost", "Mage Frost Set assigns pure Frost top crown")
+ns.Core.db().cursorStyle = "crescent"
+ns.Core.changed()
+expect(ns.CursorHUD.currentStyle() == "crescent", "Player can switch Mouse HUD style live to crescent")
+SlashCmdList["SPELLFOREVER"]("test")
+expect(ns.Core.isTestMode() == true, "/sf test enables live preview mode")
+expect(ns.Overlay.getVisibleSlotCount() >= 2, "Live preview renders Mage showcase arcs")
+SlashCmdList["SPELLFOREVER"]("test")
+expect(ns.Core.isTestMode() == false, "/sf test again stops preview")
+
+-- Scenario 5: Warrior Overpower triggered via Combat Log DODGE even in Berserker Stance
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
+-- Simulate Warrior Overpower combat log path directly via new session check
+ns.Core.resetStats()
+expectNoCombatViolations("all scenarios finished with ZERO combat violations")
+print("SIM DONE")

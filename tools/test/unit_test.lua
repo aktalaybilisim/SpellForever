@@ -1,0 +1,149 @@
+-- Unit tests for Spell Forever pure modules (Data.lua + Parser.lua).
+local dir = "%DIR%"
+local ns = {}
+
+-- WoW Lua 5.1 standard helpers (fengari runs Lua 5.3)
+tinsert, tremove = table.insert, table.remove
+unpack = unpack or table.unpack
+format = string.format
+strmatch, strfind, strsub, strlower, strupper = string.match, string.find, string.sub, string.lower, string.upper
+function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+function strtrim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
+function strsplit(sep, s, max)
+	local out, n, i = {}, 0, 1
+	while true do
+		if max and n >= max - 1 then out[#out + 1] = s:sub(i); break end
+		local a, b = s:find(sep, i, true)
+		if not a then out[#out + 1] = s:sub(i); break end
+		out[#out + 1] = s:sub(i, a - 1)
+		n, i = n + 1, b + 1
+	end
+	return unpack(out)
+end
+function strjoin(sep, ...) return table.concat({ ... }, sep) end
+
+assert(loadfile(dir .. "/Data.lua"))("SpellForever", ns)
+assert(loadfile(dir .. "/Parser.lua"))("SpellForever", ns)
+
+local P = ns.Parser
+local bad = 0
+local function case(got, want, what)
+	local ok = got == want
+	if not ok then bad = bad + 1 end
+	print(string.format("%s %-48s -> %s%s", ok and "ok  " or "FAIL", what, tostring(got),
+		ok and "" or ("   (expected " .. tostring(want) .. ")")))
+end
+
+-- 1. Turkish font transliteration
+ns.realLetters = false
+case(ns.T("Savaşta büyü ışığı"), "Savasta büyü isigi", "Turkish transliteration replaces ş/ğ/ı")
+ns.realLetters = true
+case(ns.T("Savaşta"), "Savaşta", "realLetters=true preserves Turkish glyphs")
+ns.realLetters = false
+
+-- 2. Keybind shortening & timer formatting
+case(P.shortenKeybind("SHIFT-Q"), "S-Q", "shorten SHIFT-Q")
+case(P.shortenKeybind("CTRL-BUTTON4"), "C-M4", "shorten CTRL-BUTTON4")
+case(P.shortenKeybind("MOUSEWHEELDOWN"), "MWD", "shorten MOUSEWHEELDOWN")
+case(P.shortenKeybind("●"), "", "ignore WoW range dot")
+case(P.formatTimer(4.24), "4.2", "formatTimer under 10s uses 1 decimal")
+case(P.formatTimer(12.6), "13", "formatTimer >=10s rounds whole seconds")
+case(P.formatTimer(0), "", "formatTimer 0 returns empty")
+
+-- 3. Escape stripping & custom input parser
+case(P.stripEscapes("|cff69ccf0|Hspell:48108|h[Hot Streak]|h|r"), "[Hot Streak]", "stripEscapes cleans spell link")
+local ids, names = P.parseCustomInput("48108, Hot Streak; 12536")
+case(#ids, 2, "parseCustomInput extracts 2 numeric IDs")
+case(ids[1], 48108, "parseCustomInput first ID")
+case(names[1], "Hot Streak", "parseCustomInput extracts name")
+
+-- 4. Mage procs & smart non-overlapping slot assignment
+local mageState = {
+	now = 1000,
+	inCombat = true,
+	playerClass = "MAGE",
+	playerBuffs = {
+		{ spellId = 48108, name = "Hot Streak", stacks = 0, duration = 10, expirationTime = 1006.5 },
+		{ spellId = 999999, name = "Brain Freeze", stacks = 0, duration = 15, expirationTime = 1002.0 }, -- custom Forever ID!
+		{ spellId = 44544, name = "Fingers of Frost", stacks = 2, duration = 15, expirationTime = 1010.0 },
+	},
+	playerDebuffs = {},
+	targetDebuffs = {
+		{ spellId = 122, name = "Frost Nova", stacks = 0, duration = 8, expirationTime = 1005.0 },
+	},
+	targetExists = true,
+	targetHostile = true,
+	targetDead = false,
+}
+local acts = P.evaluateRules(ns.RULES, {}, mageState, ns.DEFAULTS)
+case(#acts, 4, "Mage evaluates 4 simultaneous procs (incl. custom ID by name)")
+case(acts[1].id, "mage_hot_streak", "Hot Streak sorts highest priority (100)")
+case(acts[2].id, "mage_fingers_of_frost", "Fingers of Frost second (98)")
+case(acts[2].stacks, 2, "Fingers of Frost preserves 2 stacks")
+case(acts[3].id, "mage_brain_freeze", "Brain Freeze matched by name even with custom ID")
+case(acts[3].urgent, true, "Brain Freeze with 2.0s left flagged urgent")
+
+local slots = P.assignSlots(acts)
+case(slots.LEFT.id, "mage_hot_streak", "Hot Streak claims LEFT slot")
+case(slots.RIGHT.id, "mage_hot_streak", "Hot Streak claims RIGHT slot")
+case(slots.TOP.id, "mage_fingers_of_frost", "Fingers of Frost cascades cleanly into open TOP slot")
+case(slots.BOTTOM.id, "mage_brain_freeze", "Brain Freeze cascades cleanly into open BOTTOM slot")
+
+-- 5. Warrior Overpower reactive window with stance hint + Execute
+local warState = {
+	now = 2000,
+	inCombat = true,
+	playerClass = "WARRIOR",
+	stance = 3, -- Berserker Stance!
+	targetExists = true,
+	targetHostile = true,
+	targetDead = false,
+	targetHpPct = 16,
+	playerBuffs = {},
+	playerDebuffs = {},
+	targetDebuffs = {},
+	reactiveWindows = {
+		war_overpower = { expires = 2004.2, triggeredAt = 1999.2, targetName = "Hogger" },
+	},
+	knownSpells = { war_overpower = true, war_execute = true },
+	usableSpells = { war_overpower = false, war_execute = true },
+}
+local warActs = P.evaluateRules(ns.RULES, {}, warState, ns.DEFAULTS)
+case(#warActs, 2, "Warrior fires Overpower (even in Berserker!) + Execute")
+case(warActs[1].id, "war_overpower", "Overpower highest priority")
+case(warActs[1].stanceHint, "Battle Stance", "Overpower warns Battle Stance when in Berserker")
+case(warActs[2].id, "war_execute", "Execute fires at 16% target HP")
+
+-- 6. Mouse Cursor HUD resolution (class auto, custom override, proc flare, combat/proc modes)
+local curMage = P.resolveCursorHUD(ns.DEFAULTS, "MAGE", nil, false, false)
+case(curMage.visible, true, "Mouse HUD visible by default in always mode")
+case(curMage.style, "rune_ring", "Mage auto Mouse HUD style is rune_ring")
+case(curMage.sizePx, 48, "Default medium Mouse HUD size is 48px")
+
+local curWar = P.resolveCursorHUD(ns.DEFAULTS, "WARRIOR", warActs[1], true, false)
+case(curWar.style, "reticle", "Warrior auto Mouse HUD style is reticle")
+case(curWar.procActive, true, "Mouse HUD detects active Overpower proc")
+case(curWar.showProcBadge, true, "Mouse HUD shows mini proc badge beside cursor")
+
+local curProcOnlyIdle = P.resolveCursorHUD({ cursorMode = "proc", cursorEnabled = true }, "MAGE", nil, true, false)
+case(curProcOnlyIdle.visible, false, "Mouse HUD hides when mode=proc and no proc active")
+
+local curCustom = P.resolveCursorHUD({ cursorStyle = "crescent", cursorSize = "xlarge", cursorEnabled = true }, "MAGE", nil, false, false)
+case(curCustom.style, "crescent", "User can override Mouse HUD style to crescent")
+case(curCustom.sizePx, 78, "XLarge Mouse HUD size is 78px")
+
+-- 7. Session Proc Analytics
+local st = {}
+P.recordStat(st, "mage_hot_streak", "Hot Streak", "fired")
+P.recordStat(st, "mage_hot_streak", "Hot Streak", "used", 0.6)
+P.recordStat(st, "mage_hot_streak", "Hot Streak", "fired")
+P.recordStat(st, "mage_hot_streak", "Hot Streak", "used", 1.0)
+P.recordStat(st, "mage_hot_streak", "Hot Streak", "fired")
+P.recordStat(st, "mage_hot_streak", "Hot Streak", "expired")
+local sum = P.summarizeStats(st)
+case(#sum, 1, "Stats summarizes 1 rule")
+case(sum[1].useRatePct, 67, "Stats calculates 67% use rate (2/3)")
+case(math.floor(sum[1].avgReaction * 10 + 0.5), 8, "Stats calculates 0.8s average reaction")
+
+print(bad == 0 and "ALL UNIT CASES PASS" or (bad .. " UNIT CASE(S) FAILED"))
+if bad > 0 then error("unit cases failed") end

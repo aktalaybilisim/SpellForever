@@ -1,0 +1,650 @@
+local ADDON, ns = ...
+
+-- Pure rule-matching, layout conflict resolution, formatting, and analytics logic.
+-- Zero WoW API calls here so unit_test.lua can test every path directly.
+local Parser = {}
+ns.Parser = Parser
+
+function Parser.stripEscapes(s)
+	if type(s) ~= "string" then return "" end
+	return (s:gsub("|H.-|h(.-)|h", "%1")
+		:gsub("|A.-|a", "")
+		:gsub("|T.-|t", "")
+		:gsub("|c%x%x%x%x%x%x%x%x", "")
+		:gsub("|r", ""))
+end
+
+function Parser.formatToPattern(fmt)
+	if type(fmt) ~= "string" or fmt == "" then return nil end
+	local escaped = fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+	return "^" .. escaped:gsub("%%%%s", "(.+)"):gsub("%%%%d", "(%%d+)") .. "$"
+end
+
+function Parser.normName(s)
+	if type(s) ~= "string" then return "" end
+	return strtrim(s):lower()
+end
+
+-- Shortens WoW keybind labels so they sit cleanly on proc icons (e.g. "SHIFT-Q" -> "S-Q").
+function Parser.shortenKeybind(k)
+	if type(k) ~= "string" or k == "" then return "" end
+	local s = strtrim(k):upper()
+	if s == "●" or s == "?" then return "" end
+	s = s:gsub("SHIFT%-", "S-")
+	s = s:gsub("CTRL%-", "C-")
+	s = s:gsub("ALT%-", "A-")
+	s = s:gsub("NUMPAD", "N")
+	s = s:gsub("MOUSEWHEELUP", "MWU")
+	s = s:gsub("MOUSEWHEELDOWN", "MWD")
+	s = s:gsub("MIDDLEMOUSE", "M3")
+	s = s:gsub("BUTTON(%d+)", "M%1")
+	s = s:gsub("SPACEBAR", "SPC")
+	s = s:gsub("SPACE", "SPC")
+	s = s:gsub("BACKSPACE", "BS")
+	s = s:gsub("CAPSLOCK", "CAP")
+	return s
+end
+
+-- Formats remaining duration cleanly without Lua 5.3 float formatting quirks.
+function Parser.formatTimer(sec)
+	if type(sec) ~= "number" or sec <= 0 then return "" end
+	if sec < 10 then
+		local tenths = math.floor(sec * 10 + 0.5)
+		local whole = math.floor(tenths / 10)
+		local frac = tenths - whole * 10
+		return format("%d.%d", whole, frac)
+	end
+	return format("%d", math.floor(sec + 0.5))
+end
+
+-- Merges base rule with optional per-rule user override table without mutating either.
+function Parser.effectiveRule(rule, override)
+	local ov = type(override) == "table" and override or {}
+	local enabled = ov.enabled
+	if enabled == nil then enabled = (rule.defaultEnabled ~= false) end
+	return {
+		id = rule.id,
+		class = rule.class,
+		category = rule.category or "proc",
+		trigger = rule.trigger or "buff",
+		name = rule.name,
+		nameTr = rule.nameTr or rule.name,
+		desc = rule.desc or "",
+		descTr = rule.descTr or rule.desc or "",
+		spellIds = rule.spellIds or {},
+		auraNames = rule.auraNames or {},
+		glowSpellIds = rule.glowSpellIds or {},
+		glowSpellNames = rule.glowSpellNames or {},
+		combatEvents = rule.combatEvents,
+		window = rule.window,
+		requiredStance = rule.requiredStance,
+		stanceHint = rule.stanceHint,
+		stanceHintTr = rule.stanceHintTr or rule.stanceHint,
+		hpThreshold = rule.hpThreshold,
+		creatureTypes = rule.creatureTypes,
+		resourceThreshold = rule.resourceThreshold,
+		estDuration = rule.estDuration or 0,
+		freeInstantSpellId = rule.freeInstantSpellId,
+		iconSpellId = rule.iconSpellId,
+		fallbackIcon = rule.fallbackIcon or "Interface\\Icons\\INV_Misc_QuestionMark",
+		enabled = enabled,
+		showOverlay = ov.showOverlay ~= false,
+		showGlow = ov.showGlow ~= false,
+		art = ov.art or rule.art or "arcane",
+		position = ov.position or rule.position or "BOTH",
+		color = ov.color or rule.color or { 0.45, 0.80, 1.00 },
+		sound = ov.sound or rule.sound or "none",
+		minStacks = ov.minStacks or rule.minStacks or 0,
+		maxStacks = rule.maxStacks or 0,
+		priority = ov.priority or rule.priority or 80,
+		custom = rule.custom or false,
+	}
+end
+
+local function listHasId(list, id)
+	if not id or type(list) ~= "table" then return false end
+	for i = 1, #list do
+		if list[i] == id then return true end
+	end
+	return false
+end
+
+local function listHasName(list, norm)
+	if norm == "" or type(list) ~= "table" then return false end
+	for i = 1, #list do
+		if Parser.normName(list[i]) == norm then return true end
+	end
+	return false
+end
+
+-- Checks if an aura entry { spellId, name, stacks, duration, expirationTime } matches a rule.
+function Parser.matchesAura(rule, aura, resolvedNames)
+	if not aura then return false end
+	local matched = false
+	if aura.spellId and listHasId(rule.spellIds, aura.spellId) then
+		matched = true
+	else
+		local n = Parser.normName(aura.name)
+		if n ~= "" then
+			if listHasName(rule.auraNames, n) then
+				matched = true
+			elseif resolvedNames and resolvedNames[n] then
+				matched = true
+			end
+		end
+	end
+	if not matched then return false end
+	local minS = rule.minStacks or 0
+	if minS > 0 then
+		local st = aura.stacks or 0
+		if st == 0 then st = 1 end
+		if st < minS then return false end
+	end
+	return true
+end
+
+-- Checks if an action bar slot's spell matches a rule's glow target spells.
+function Parser.matchesGlowSpell(rule, spellId, spellName, resolvedGlowNames)
+	if not rule then return false end
+	if spellId and listHasId(rule.glowSpellIds, spellId) then return true end
+	local n = Parser.normName(spellName)
+	if n == "" then return false end
+	if listHasName(rule.glowSpellNames, n) then return true end
+	if resolvedGlowNames and resolvedGlowNames[n] then return true end
+	return false
+end
+
+-- Parses user input in the Custom Rule builder:
+--   "48108"                  -> spellIds={48108}, auraNames={}
+--   "Hot Streak"             -> spellIds={}, auraNames={"Hot Streak"}
+--   "48108, Hot Streak"      -> spellIds={48108}, auraNames={"Hot Streak"}
+function Parser.parseCustomInput(raw)
+	local ids, names = {}, {}
+	if type(raw) ~= "string" then return ids, names end
+	for part in raw:gmatch("[^,;]+") do
+		local s = strtrim(part)
+		if s ~= "" then
+			local num = tonumber(s)
+			if num and num > 0 and math.floor(num) == num then
+				ids[#ids + 1] = num
+			else
+				names[#names + 1] = s
+			end
+		end
+	end
+	return ids, names
+end
+
+local function findMatchingAura(rule, auraList, resolvedNames)
+	if type(auraList) ~= "table" then return nil end
+	local best = nil
+	for i = 1, #auraList do
+		local a = auraList[i]
+		if Parser.matchesAura(rule, a, resolvedNames) then
+			if not best or (a.expirationTime or 0) > (best.expirationTime or 0) then
+				best = a
+			end
+		end
+	end
+	return best
+end
+
+-- Evaluates all rules (built-in + custom) for the player's class against a pure state snapshot.
+function Parser.evaluateRules(baseRules, overrides, state, settings)
+	settings = settings or {}
+	if settings.enabled == false then return {} end
+	if settings.combatOnly and not state.inCombat then return {} end
+
+	local now = state.now or 0
+	local urgency = settings.urgencySeconds or 2.5
+	local playerClass = state.playerClass or ""
+	local active = {}
+	local allRules = {}
+
+	if type(baseRules) == "table" then
+		for i = 1, #baseRules do allRules[#allRules + 1] = baseRules[i] end
+	end
+	if type(state.customRules) == "table" then
+		for i = 1, #state.customRules do allRules[#allRules + 1] = state.customRules[i] end
+	end
+
+	for i = 1, #allRules do
+		local rawRule = allRules[i]
+		if rawRule.class == playerClass or rawRule.class == "ALL" or rawRule.custom then
+			local rule = Parser.effectiveRule(rawRule, overrides and overrides[rawRule.id])
+			local allowBurst = (rule.category ~= "burst") or (settings.showBurst ~= false)
+			if rule.enabled and allowBurst then
+				local resolved = state.resolvedNames and state.resolvedNames[rule.id]
+				local fired, remaining, duration, stacks, icon, stanceHint = false, 0, 0, 0, nil, nil
+				local triggeredAt = now
+
+				if rule.trigger == "buff" then
+					local aura = findMatchingAura(rule, state.playerBuffs, resolved)
+					if aura then
+						fired = true
+						duration = aura.duration or 0
+						if aura.expirationTime and aura.expirationTime > 0 then
+							remaining = math.max(0, aura.expirationTime - now)
+						end
+						stacks = aura.stacks or 0
+						icon = aura.icon
+					elseif state.cdmActiveRules and state.cdmActiveRules[rule.id] then
+						-- Read-only Blizzard Cooldown Manager active buff (works in combat on WoW Forever 1.60!)
+						local cdm = state.cdmActiveRules[rule.id]
+						fired = true
+						triggeredAt = cdm.triggeredAt or now
+						duration = (cdm.duration and cdm.duration > 0) and cdm.duration or (rule.estDuration or 0)
+						if cdm.expires and cdm.expires > now then
+							remaining = math.max(0, cdm.expires - now)
+						elseif duration > 0 then
+							remaining = math.max(0, (triggeredAt + duration) - now)
+						end
+						stacks = cdm.stacks or 0
+						icon = cdm.icon
+					elseif state.freeInstantRules and state.freeInstantRules[rule.id] then
+						fired = true
+						stacks = rule.maxStacks or 0
+					end
+
+				elseif rule.trigger == "debuff" then
+					local aura = findMatchingAura(rule, state.playerDebuffs, resolved)
+					if aura then
+						fired = true
+						duration = aura.duration or 0
+						if aura.expirationTime and aura.expirationTime > 0 then
+							remaining = math.max(0, aura.expirationTime - now)
+						end
+						stacks = aura.stacks or 0
+						icon = aura.icon
+					end
+
+				elseif rule.trigger == "target_debuff" then
+					if state.targetExists and state.targetHostile and not state.targetDead then
+						local aura = findMatchingAura(rule, state.targetDebuffs, resolved)
+						if aura then
+							fired = true
+							duration = aura.duration or 0
+							if aura.expirationTime and aura.expirationTime > 0 then
+								remaining = math.max(0, aura.expirationTime - now)
+							end
+							stacks = aura.stacks or 0
+							icon = aura.icon
+						end
+					end
+
+				elseif rule.trigger == "reactive" then
+					local known = not state.knownSpells or state.knownSpells[rule.id] ~= false
+					if known then
+						local win = state.reactiveWindows and state.reactiveWindows[rule.id]
+						local winActive = win and win.expires and win.expires > now
+						local usable = state.usableSpells and state.usableSpells[rule.id] == true
+						if winActive or usable then
+							fired = true
+							if winActive then
+								remaining = math.max(0, win.expires - now)
+								duration = rule.window or 5.0
+								triggeredAt = win.triggeredAt or now
+							end
+							if rule.requiredStance and state.stance and state.stance > 0 and state.stance ~= rule.requiredStance then
+								stanceHint = rule.stanceHint
+							end
+						end
+					end
+
+				elseif rule.trigger == "usable" then
+					local known = not state.knownSpells or state.knownSpells[rule.id] ~= false
+					if known and state.usableSpells and state.usableSpells[rule.id] == true then
+						fired = true
+					end
+
+				elseif rule.trigger == "execute" then
+					local known = not state.knownSpells or state.knownSpells[rule.id] ~= false
+					local thresh = rule.hpThreshold or 20
+					if known and state.targetExists and state.targetHostile and not state.targetDead
+						and type(state.targetHpPct) == "number" and state.targetHpPct > 0 and state.targetHpPct <= thresh then
+						fired = true
+					end
+
+				elseif rule.trigger == "combo_points" then
+					local minCP = rule.minStacks or 5
+					if state.inCombat and (state.comboPoints or 0) >= minCP then
+						fired = true
+						stacks = state.comboPoints or 0
+					end
+
+				elseif rule.trigger == "target_type" then
+					local known = not state.knownSpells or state.knownSpells[rule.id] ~= false
+					if known and state.targetExists and state.targetHostile and not state.targetDead
+						and listHasName(rule.creatureTypes, Parser.normName(state.targetCreatureType))
+						and (not state.usableSpells or state.usableSpells[rule.id] ~= false) then
+						fired = true
+					end
+
+				elseif rule.trigger == "resource_low" then
+					local thresh = rule.resourceThreshold or 20
+					if state.inCombat and type(state.manaPct) == "number" and state.manaPct <= thresh then
+						fired = true
+					end
+				end
+
+				if fired then
+					local urgent = remaining > 0 and remaining <= urgency
+					active[#active + 1] = {
+						id = rule.id,
+						rule = rule,
+						name = rule.name,
+						nameTr = rule.nameTr,
+						icon = icon or rule.fallbackIcon,
+						art = rule.art,
+						position = rule.position,
+						color = rule.color,
+						stacks = stacks,
+						maxStacks = rule.maxStacks or 0,
+						remaining = remaining,
+						duration = duration,
+						urgent = urgent,
+						stanceHint = stanceHint,
+						stanceHintTr = stanceHint and rule.stanceHintTr or nil,
+						sound = rule.sound,
+						showOverlay = rule.showOverlay and rule.position ~= "NONE",
+						showGlow = rule.showGlow,
+						priority = rule.priority,
+						triggeredAt = triggeredAt,
+					}
+				end
+			end
+		end
+	end
+
+	-- Fallback channel: Blizzard native server spell-activation glows (works even when combat auras are secret!).
+	-- For each active server spell ID not already covered by a buff/reactive rule, pick ONLY the single highest-priority
+	-- matching rule (prevents one Pyroblast glow from firing Hot Streak + PoM + Combustion simultaneously!), or synthesize one!
+	if type(state.serverOverlaySpells) == "table" then
+		local coveredIds = {}
+		local activeRuleIds = {}
+		for i = 1, #active do
+			local r = active[i].rule
+			activeRuleIds[r.id] = true
+			if type(r.spellIds) == "table" then
+				for j = 1, #r.spellIds do coveredIds[r.spellIds[j]] = true end
+			end
+			if type(r.glowSpellIds) == "table" then
+				for j = 1, #r.glowSpellIds do coveredIds[r.glowSpellIds[j]] = true end
+			end
+		end
+
+		local classArt = {
+			MAGE = "arcane", WARRIOR = "blade", ROGUE = "blade", WARLOCK = "shadow",
+			PRIEST = "holy", DRUID = "nature", SHAMAN = "nature", PALADIN = "holy", HUNTER = "nature",
+		}
+		local cInfo = ns.CLASS_BY_ID and ns.CLASS_BY_ID[playerClass]
+		local cColor = (cInfo and cInfo.color) or { 0.45, 0.80, 1.00 }
+
+		for sid, info in pairs(state.serverOverlaySpells) do
+			if info and not coveredIds[sid] then
+				local bestRule, bestScore = nil, -1
+				for i = 1, #allRules do
+					local rawRule = allRules[i]
+					if rawRule.class == playerClass or rawRule.class == "ALL" or rawRule.custom then
+						local eff = Parser.effectiveRule(rawRule, overrides and overrides[rawRule.id])
+						local allowBurst = (eff.category ~= "burst") or (settings.showBurst ~= false)
+						if eff.enabled and allowBurst and not activeRuleIds[eff.id] then
+							local exact = listHasId(eff.spellIds, sid)
+							local glowHit = (not exact) and listHasId(eff.glowSpellIds, sid)
+							if exact or glowHit then
+								-- Exact spellId match outranks glowSpellId match; among ties highest priority wins
+								local score = (exact and 1000 or 0) + (eff.priority or 80)
+								if score > bestScore then
+									bestScore = score
+									bestRule = eff
+								end
+							end
+						end
+					end
+				end
+
+				if bestRule then
+					activeRuleIds[bestRule.id] = true
+					active[#active + 1] = {
+						id = bestRule.id,
+						rule = bestRule,
+						name = bestRule.name,
+						nameTr = bestRule.nameTr,
+						icon = (type(info) == "table" and info.icon) or bestRule.fallbackIcon,
+						art = bestRule.art,
+						position = bestRule.position,
+						color = bestRule.color,
+						stacks = 0,
+						maxStacks = bestRule.maxStacks or 0,
+						remaining = 0,
+						duration = 0,
+						urgent = false,
+						sound = bestRule.sound,
+						showOverlay = bestRule.showOverlay and bestRule.position ~= "NONE",
+						showGlow = bestRule.showGlow,
+						priority = bestRule.priority,
+						triggeredAt = (type(info) == "table" and info.triggeredAt) or now,
+					}
+				else
+					local sName = (type(info) == "table" and info.name) or ("Spell #" .. tostring(sid))
+					local sIcon = (type(info) == "table" and info.icon) or "Interface\\Icons\\INV_Misc_QuestionMark"
+					local dynRule = {
+						id = "server_glow_" .. tostring(sid),
+						class = playerClass,
+						category = "proc",
+						trigger = "server",
+						name = sName,
+						nameTr = sName,
+						spellIds = { sid },
+						auraNames = { sName },
+						glowSpellIds = { sid },
+						glowSpellNames = { sName },
+						fallbackIcon = sIcon,
+						art = classArt[playerClass] or "arcane",
+						position = "BOTH",
+						color = cColor,
+						sound = "proc",
+						showOverlay = true,
+						showGlow = true,
+						priority = 92,
+					}
+					active[#active + 1] = {
+						id = dynRule.id,
+						rule = dynRule,
+						name = sName,
+						nameTr = sName,
+						icon = sIcon,
+						art = dynRule.art,
+						position = "BOTH",
+						color = cColor,
+						stacks = 0,
+						maxStacks = 0,
+						remaining = 0,
+						duration = 0,
+						urgent = false,
+						sound = "proc",
+						showOverlay = true,
+						showGlow = true,
+						priority = 92,
+						triggeredAt = (type(info) == "table" and info.triggeredAt) or now,
+					}
+				end
+			end
+		end
+	end
+
+	-- Sort highest priority first, then shortest remaining timer first (most urgent!), then id.
+	table.sort(active, function(a, b)
+		if a.priority ~= b.priority then return a.priority > b.priority end
+		local ra = a.remaining > 0 and a.remaining or 9999
+		local rb = b.remaining > 0 and b.remaining or 9999
+		if ra ~= rb then return ra < rb end
+		return a.id < b.id
+	end)
+
+	return active
+end
+
+-- Assigns active overlays to non-overlapping screen slots (LEFT, RIGHT, TOP, BOTTOM).
+-- Orientation-aware fallback: horizontal crowns (TOP/BOTTOM) cascade TOP <-> BOTTOM first,
+-- and vertical side arcs (BOTH/LEFT/RIGHT) cascade LEFT <-> RIGHT first so crowns never squish sideways!
+local HORIZ_FALLBACK = { "TOP", "BOTTOM", "LEFT", "RIGHT" }
+local SIDE_FALLBACK  = { "LEFT", "RIGHT", "TOP", "BOTTOM" }
+
+function Parser.assignSlots(activations)
+	local slots = {} -- slotName -> activation
+	if type(activations) ~= "table" then return slots end
+
+	local function claim(pos, act)
+		if pos == "BOTH" then
+			if not slots.LEFT and not slots.RIGHT then
+				slots.LEFT = act
+				slots.RIGHT = act
+				return true
+			end
+			return false
+		elseif pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM" then
+			if not slots[pos] then
+				slots[pos] = act
+				return true
+			end
+			return false
+		end
+		return false
+	end
+
+	for i = 1, #activations do
+		local act = activations[i]
+		if act.showOverlay then
+			if not claim(act.position, act) then
+				local order = (act.position == "TOP" or act.position == "BOTTOM") and HORIZ_FALLBACK or SIDE_FALLBACK
+				for j = 1, #order do
+					if claim(order[j], act) then break end
+				end
+			end
+		end
+	end
+
+	return slots
+end
+
+-- Pure session proc analytics helpers.
+function Parser.recordStat(stats, ruleId, ruleName, kind, reactionSec)
+	if type(stats) ~= "table" or not ruleId then return end
+	local s = stats[ruleId]
+	if not s then
+		s = { id = ruleId, name = ruleName or ruleId, fired = 0, used = 0, expired = 0, totalReact = 0, reactCount = 0 }
+		stats[ruleId] = s
+	end
+	if ruleName and ruleName ~= "" then s.name = ruleName end
+	if kind == "fired" then
+		s.fired = s.fired + 1
+	elseif kind == "used" then
+		s.used = s.used + 1
+		if type(reactionSec) == "number" and reactionSec >= 0 and reactionSec < 60 then
+			s.totalReact = s.totalReact + reactionSec
+			s.reactCount = s.reactCount + 1
+		end
+	elseif kind == "expired" then
+		s.expired = s.expired + 1
+	end
+end
+
+function Parser.summarizeStats(stats)
+	local rows = {}
+	if type(stats) ~= "table" then return rows end
+	for _, s in pairs(stats) do
+		local resolved = s.used + s.expired
+		local pct = resolved > 0 and math.floor((s.used / resolved) * 100 + 0.5) or 0
+		local avg = s.reactCount > 0 and (s.totalReact / s.reactCount) or 0
+		rows[#rows + 1] = {
+			id = s.id,
+			name = s.name,
+			fired = s.fired,
+			used = s.used,
+			expired = s.expired,
+			useRatePct = pct,
+			avgReaction = avg,
+		}
+	end
+	table.sort(rows, function(a, b)
+		if a.fired ~= b.fired then return a.fired > b.fired end
+		return a.name < b.name
+	end)
+	return rows
+end
+
+-- Pure Mouse Cursor HUD resolver (testable without game API calls).
+local CURSOR_SIZE_PX = { small = 36, medium = 48, large = 62, xlarge = 78 }
+local CURSOR_DEFAULT_PRESETS = {
+	MAGE    = { style = "rune_ring", color = { 0.41, 0.80, 0.94 } },
+	WARRIOR = { style = "reticle",   color = { 0.92, 0.70, 0.34 } },
+	ROGUE   = { style = "crescent",  color = { 1.00, 0.92, 0.32 } },
+	WARLOCK = { style = "rune_ring", color = { 0.72, 0.38, 1.00 } },
+	PRIEST  = { style = "halo",      color = { 1.00, 0.96, 0.76 } },
+	DRUID   = { style = "crescent",  color = { 1.00, 0.54, 0.14 } },
+	SHAMAN  = { style = "rune_ring", color = { 0.20, 0.68, 1.00 } },
+	PALADIN = { style = "halo",      color = { 1.00, 0.78, 0.46 } },
+	HUNTER  = { style = "reticle",   color = { 0.58, 0.88, 0.38 } },
+}
+
+function Parser.resolveCursorHUD(settings, playerClass, topActivation, inCombat, isPreview)
+	settings = settings or {}
+	local enabled = settings.enabled ~= false and settings.cursorEnabled ~= false
+	if not enabled then
+		return { visible = false }
+	end
+
+	local mode = settings.cursorMode or "always"
+	local procActive = topActivation ~= nil
+	local visible = false
+	if isPreview then
+		visible = true
+	elseif mode == "always" then
+		visible = true
+	elseif mode == "combat" then
+		visible = inCombat == true or procActive
+	elseif mode == "proc" then
+		visible = procActive
+	end
+
+	local presets = ns.CLASS_CURSOR_PRESETS or CURSOR_DEFAULT_PRESETS
+	local preset = presets[playerClass] or presets.MAGE
+	local style = settings.cursorStyle or "class_auto"
+	if style == "class_auto" then style = preset.style end
+
+	local color
+	if procActive and settings.cursorProcReact ~= false and topActivation.color then
+		color = topActivation.color
+	elseif settings.cursorColorMode == "custom" and type(settings.cursorCustomColor) == "table" then
+		color = settings.cursorCustomColor
+	else
+		color = preset.color
+	end
+
+	local sizePx = CURSOR_SIZE_PX[settings.cursorSize or "medium"] or 48
+	local spinSpeed = 0
+	if settings.cursorSpin ~= false then
+		if procActive and settings.cursorProcReact ~= false then
+			spinSpeed = (style == "crescent" or style == "rune_ring") and 1.85 or 0.90
+		elseif style == "crescent" then
+			spinSpeed = 0.65
+		elseif style == "rune_ring" then
+			spinSpeed = 0.35
+		end
+	end
+
+	return {
+		visible = visible,
+		style = style,
+		textureKey = "cursor_" .. style,
+		color = color,
+		sizePx = sizePx,
+		alpha = settings.cursorAlpha or 0.85,
+		spinSpeed = spinSpeed,
+		procActive = procActive,
+		urgent = procActive and topActivation.urgent == true or false,
+		showProcBadge = procActive and (settings.cursorProcIcon ~= false),
+		showGcd = settings.cursorGcd ~= false,
+	}
+end

@@ -1,0 +1,704 @@
+local ADDON, ns = ...
+local P = ns.Parser
+local T = ns.T
+local L = ns.L
+
+-- Center-screen Spell Activation Overlay renderer (Left, Right, Top, Bottom sculpted energy arcs)
+-- + crisp pixel-preset Draggable Active Proc Strip (Small / Medium / Large, no blurry SetScale).
+local Overlay = {}
+ns.Overlay = Overlay
+
+local FONT = "Fonts\\ARIALN.TTF"
+local WHITE8 = "Interface\\Buttons\\WHITE8X8"
+local ROUND_EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
+local STRIP_MAX = 6
+
+local root            -- non-secure center overlay anchor
+local slotFrames = {} -- LEFT, RIGHT, TOP, BOTTOM
+local strip           -- draggable active proc strip
+local stripSlots = {} -- 1..STRIP_MAX
+local stripHeader     -- shown only while unlocked/test mode
+
+local activeSlots = {}
+local activeList = {}
+local currentSettings = {}
+local animTime = 0
+local slotBirth = {}  -- [slotKey] = { id, t } for crisp pop-in animation
+
+local function makeFont(name, size, r, g, b, flags)
+	local f = CreateFont(name)
+	f:SetFont(FONT, size, flags or "OUTLINE")
+	f:SetTextColor(r, g, b)
+	return f
+end
+
+local F_TIMER     = makeFont("SpellForeverOvTimer", 20, 1, 0.96, 0.80, "OUTLINE")
+local F_TIMER_URG = makeFont("SpellForeverOvTimerUrg", 22, 1, 0.25, 0.20, "OUTLINE")
+local F_STACK     = makeFont("SpellForeverOvStack", 22, 1, 0.86, 0.22, "OUTLINE")
+local F_KEY       = makeFont("SpellForeverOvKey", 13, 0.92, 0.96, 1, "OUTLINE")
+local F_HINT      = makeFont("SpellForeverOvHint", 13, 1, 0.84, 0.30, "OUTLINE")
+local F_STRIP_T   = makeFont("SpellForeverStripTimer", 14, 1, 1, 1, "OUTLINE")
+local F_STRIP_K   = makeFont("SpellForeverStripKey", 11, 0.90, 0.96, 1, "OUTLINE")
+local F_STRIP_S   = makeFont("SpellForeverStripStack", 13, 1, 0.86, 0.22, "OUTLINE")
+local F_STRIP_HDR = makeFont("SpellForeverStripHdr", 11, 1, 0.86, 0.35, "OUTLINE")
+
+-- Strict aspect-ratio safety across all 20 textures:
+-- LEFT / RIGHT (1:2 vertical slots) ONLY use vertical Arc_*.tga textures (never squish a 2:1 crown sideways!).
+-- TOP / BOTTOM (2:1 horizontal slots) ONLY use horizontal Crown_*.tga textures.
+local CROWN_FOR_ART = {
+	crown_frost     = "crown_frost",
+	crown_fire      = "crown_fire",
+	crown_arcane    = "crown_arcane",
+	crown_frostfire = "crown_frostfire",
+	crown_execute   = "crown_execute",
+	crown_holy      = "crown_holy",
+	crown_nature    = "crown_nature",
+	frost           = "crown_frost",
+	fire            = "crown_fire",
+	felfire         = "crown_fire",
+	arcane          = "crown_arcane",
+	shadow          = "crown_arcane",
+	solarlunar      = "crown_arcane",
+	frostfire       = "crown_frostfire",
+	crown           = "crown_frostfire",
+	lightning       = "crown_frostfire",
+	execute         = "crown_execute",
+	blade           = "crown_execute",
+	blood           = "crown_execute",
+	dagger          = "crown_execute",
+	holy            = "crown_holy",
+	nature          = "crown_nature",
+	feral           = "crown_nature",
+}
+local SIDE_FOR_CROWN = {
+	crown_frost     = "frost",
+	crown_fire      = "fire",
+	crown_arcane    = "arcane",
+	crown_frostfire = "frost",
+	frostfire       = "frost",
+	crown           = "arcane",
+	crown_execute   = "blade",
+	execute         = "blade",
+	crown_holy      = "holy",
+	crown_nature    = "nature",
+}
+
+local function texForArt(art, slotKey)
+	if slotKey == "TOP" or slotKey == "BOTTOM" then
+		local ck = CROWN_FOR_ART[art] or "crown_frostfire"
+		return ns.TEX[ck] or ns.TEX.crown_frostfire
+	end
+	local sk = SIDE_FOR_CROWN[art] or art
+	return ns.TEX[sk] or ns.TEX.arcane
+end
+
+local function createSlotFrame(slotKey)
+	local f = CreateFrame("Frame", nil, root)
+	f:EnableMouse(false)
+	local isHoriz = (slotKey == "TOP" or slotKey == "BOTTOM")
+	f.isHoriz = isHoriz
+	f.slotKey = slotKey
+	f:SetSize(isHoriz and 244 or 122, isHoriz and 122 or 244)
+
+	-- Faint full-length silhouette behind the draining active energy arc (visible during timed drain)
+	local ghostTex = f:CreateTexture(nil, "BACKGROUND")
+	ghostTex:SetAllPoints(f)
+	ghostTex:SetBlendMode("BLEND")
+	if slotKey == "RIGHT" then
+		ghostTex:SetTexCoord(1, 0, 0, 1)
+	elseif slotKey == "BOTTOM" then
+		ghostTex:SetTexCoord(0, 1, 1, 0)
+	end
+	ghostTex:Hide()
+	f.ghostTex = ghostTex
+
+	-- Primary active energy arc (drains smoothly as remaining duration shrinks!)
+	local tex = f:CreateTexture(nil, "ARTWORK")
+	tex:SetAllPoints(f)
+	tex:SetBlendMode("BLEND")
+	if slotKey == "RIGHT" then
+		tex:SetTexCoord(1, 0, 0, 1)
+	elseif slotKey == "BOTTOM" then
+		tex:SetTexCoord(0, 1, 1, 0)
+	end
+	f.tex = tex
+
+	-- Secondary bright pulse layer (follows the exact same drain clip as tex!)
+	local pulseTex = f:CreateTexture(nil, "OVERLAY")
+	pulseTex:SetAllPoints(tex)
+	pulseTex:SetBlendMode("ADD")
+	if slotKey == "RIGHT" then
+		pulseTex:SetTexCoord(1, 0, 0, 1)
+	elseif slotKey == "BOTTOM" then
+		pulseTex:SetTexCoord(0, 1, 1, 0)
+	end
+	f.pulseTex = pulseTex
+
+	-- Compact floating info badge (icon + timer + stack + keybind + stance hint)
+	local badge = CreateFrame("Frame", nil, f)
+	badge:EnableMouse(false)
+	badge:SetSize(96, 44)
+	if slotKey == "LEFT" then
+		badge:SetPoint("RIGHT", f, "LEFT", 18, 0)
+	elseif slotKey == "RIGHT" then
+		badge:SetPoint("LEFT", f, "RIGHT", -18, 0)
+	elseif slotKey == "TOP" then
+		badge:SetPoint("BOTTOM", f, "TOP", 0, -14)
+	else
+		badge:SetPoint("TOP", f, "BOTTOM", 0, 14)
+	end
+	f.badge = badge
+
+	local iconBg = badge:CreateTexture(nil, "BACKGROUND")
+	iconBg:SetSize(30, 30)
+	iconBg:SetPoint("CENTER", badge, "CENTER", 0, 0)
+	iconBg:SetTexture(WHITE8)
+	iconBg:SetVertexColor(0.05, 0.05, 0.08, 0.85)
+	badge.iconBg = iconBg
+
+	local icon = badge:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(26, 26)
+	icon:SetPoint("CENTER", iconBg, "CENTER", 0, 0)
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	badge.icon = icon
+
+	local timer = badge:CreateFontString(nil, "OVERLAY")
+	timer:SetFontObject(F_TIMER)
+	timer:SetPoint("TOP", iconBg, "BOTTOM", 0, -2)
+	badge.timer = timer
+
+	local stack = badge:CreateFontString(nil, "OVERLAY")
+	stack:SetFontObject(F_STACK)
+	stack:SetPoint("BOTTOM", iconBg, "TOP", 0, 2)
+	badge.stack = stack
+
+	local key = badge:CreateFontString(nil, "OVERLAY")
+	key:SetFontObject(F_KEY)
+	key:SetPoint("LEFT", iconBg, "RIGHT", 4, 0)
+	badge.key = key
+
+	local hint = badge:CreateFontString(nil, "OVERLAY")
+	hint:SetFontObject(F_HINT)
+	hint:SetPoint("TOP", timer, "BOTTOM", 0, -1)
+	badge.hint = hint
+
+	f:Hide()
+	return f
+end
+
+local function positionSlots(settings)
+	if not root then return end
+	local s = settings or currentSettings
+	local ox = s.overlayOffsetX or 0
+	local oy = s.overlayOffsetY or 0
+	local spread = s.overlaySpread or 128
+	local scale = s.overlayScale or 1.0
+	if scale < 0.5 then scale = 0.5 elseif scale > 1.8 then scale = 1.8 end
+
+	root:ClearAllPoints()
+	root:SetPoint("CENTER", UIParent, "CENTER", ox, oy)
+
+	local wSide, hSide = math.floor(122 * scale + 0.5), math.floor(244 * scale + 0.5)
+	local wHoriz, hHoriz = math.floor(244 * scale + 0.5), math.floor(122 * scale + 0.5)
+
+	slotFrames.LEFT:SetSize(wSide, hSide)
+	slotFrames.LEFT.baseW, slotFrames.LEFT.baseH = wSide, hSide
+	slotFrames.LEFT:ClearAllPoints()
+	slotFrames.LEFT:SetPoint("RIGHT", root, "CENTER", -spread * 0.72, 0)
+
+	slotFrames.RIGHT:SetSize(wSide, hSide)
+	slotFrames.RIGHT.baseW, slotFrames.RIGHT.baseH = wSide, hSide
+	slotFrames.RIGHT:ClearAllPoints()
+	slotFrames.RIGHT:SetPoint("LEFT", root, "CENTER", spread * 0.72, 0)
+
+	slotFrames.TOP:SetSize(wHoriz, hHoriz)
+	slotFrames.TOP.baseW, slotFrames.TOP.baseH = wHoriz, hHoriz
+	slotFrames.TOP:ClearAllPoints()
+	slotFrames.TOP:SetPoint("BOTTOM", root, "CENTER", 0, spread * 0.75)
+
+	slotFrames.BOTTOM:SetSize(wHoriz, hHoriz)
+	slotFrames.BOTTOM.baseW, slotFrames.BOTTOM.baseH = wHoriz, hHoriz
+	slotFrames.BOTTOM:ClearAllPoints()
+	slotFrames.BOTTOM:SetPoint("TOP", root, "CENTER", 0, -spread * 0.75)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Crisp pixel-preset Active Proc Strip (Small / Medium / Large, never blurred via SetScale)
+
+local function stripPreset(sizeId)
+	for _, p in ipairs(ns.STRIP_SIZES) do
+		if p.id == sizeId then return p end
+	end
+	return ns.STRIP_SIZES[2]
+end
+
+local function saveStripPos()
+	if not (strip and ns.Core and ns.Core.db) then return end
+	local db = ns.Core.db()
+	if not db then return end
+	local point, _, relPoint, x, y = strip:GetPoint(1)
+	if point then
+		db.stripPos = {
+			point = point,
+			relPoint = relPoint or point,
+			x = math.floor((x or 0) + 0.5),
+			y = math.floor((y or 0) + 0.5),
+		}
+	end
+end
+
+local function createStripSlot(index)
+	local btn = CreateFrame("Frame", nil, strip, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	btn:EnableMouse(false)
+
+	local bg = btn:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints(btn)
+	bg:SetTexture(WHITE8)
+	bg:SetVertexColor(0.05, 0.06, 0.10, 0.90)
+	btn.bg = bg
+
+	local icon = btn:CreateTexture(nil, "ARTWORK")
+	icon:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
+	icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 5)
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	btn.icon = icon
+
+	-- School-colored border lines (crisp 2px frame)
+	local rim = {}
+	for k = 1, 4 do
+		local t = btn:CreateTexture(nil, "OVERLAY")
+		t:SetTexture(WHITE8)
+		rim[k] = t
+	end
+	rim[1]:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+	rim[1]:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+	rim[1]:SetHeight(2)
+	rim[2]:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+	rim[2]:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+	rim[2]:SetHeight(2)
+	rim[3]:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+	rim[3]:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+	rim[3]:SetWidth(2)
+	rim[4]:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+	rim[4]:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+	rim[4]:SetWidth(2)
+	btn.rim = rim
+
+	-- Micro remaining-time bar along bottom of tile
+	local barBg = btn:CreateTexture(nil, "ARTWORK")
+	barBg:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 2, 2)
+	barBg:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+	barBg:SetHeight(3)
+	barBg:SetTexture(WHITE8)
+	barBg:SetVertexColor(0.10, 0.10, 0.14, 0.95)
+	btn.barBg = barBg
+
+	local barFill = btn:CreateTexture(nil, "OVERLAY")
+	barFill:SetPoint("BOTTOMLEFT", barBg, "BOTTOMLEFT", 0, 0)
+	barFill:SetHeight(3)
+	barFill:SetTexture(WHITE8)
+	btn.barFill = barFill
+
+	local timer = btn:CreateFontString(nil, "OVERLAY")
+	timer:SetFontObject(F_STRIP_T)
+	timer:SetPoint("CENTER", icon, "CENTER", 0, 0)
+	btn.timer = timer
+
+	local key = btn:CreateFontString(nil, "OVERLAY")
+	key:SetFontObject(F_STRIP_K)
+	key:SetPoint("TOPRIGHT", icon, "TOPRIGHT", -1, -1)
+	btn.key = key
+
+	local stack = btn:CreateFontString(nil, "OVERLAY")
+	stack:SetFontObject(F_STRIP_S)
+	stack:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 1)
+	btn.stack = stack
+
+	btn:Hide()
+	return btn
+end
+
+function Overlay.layoutStrip(settings)
+	if not strip then return end
+	local s = settings or currentSettings
+	local preset = stripPreset(s.stripSize)
+	local sz, pad = preset.icon, preset.pad
+
+	strip:SetSize(STRIP_MAX * (sz + pad) + pad, sz + pad * 2)
+	F_STRIP_T:SetFont(FONT, preset.font + 1, "OUTLINE")
+	F_STRIP_K:SetFont(FONT, math.max(10, preset.font - 2), "OUTLINE")
+	F_STRIP_S:SetFont(FONT, preset.font, "OUTLINE")
+
+	for i = 1, STRIP_MAX do
+		local slot = stripSlots[i]
+		slot:SetSize(sz, sz)
+		slot:ClearAllPoints()
+		slot:SetPoint("LEFT", strip, "LEFT", pad + (i - 1) * (sz + pad), 0)
+	end
+
+	local locked = s.stripLocked == true
+	strip:EnableMouse(not locked)
+	if stripHeader then
+		stripHeader:SetText(T(L("Spell Forever Çubuk (sürükle)", "Spell Forever Strip (drag)")))
+		if not locked and (not s.stripEnabled or #activeList == 0) then
+			-- Show subtle anchor bar only when explicitly unlocked during setup/test!
+			stripHeader:Hide()
+		end
+	end
+end
+
+function Overlay.restoreStripPosition(pos)
+	if not strip then return end
+	local p = type(pos) == "table" and pos or ns.DEFAULTS.stripPos
+	strip:ClearAllPoints()
+	strip:SetPoint(p.point or "CENTER", UIParent, p.relPoint or "CENTER", p.x or 0, p.y or -135)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Animation OnUpdate (only active while overlays or strip items are showing -> 0 CPU when idle!)
+
+-- Smoothly clips the primary glowing arc proportionally to remaining duration (`frac` in [0.04..1.0]),
+-- while showing a dim silhouette behind it so the player feels the proc draining in peripheral vision!
+local function applyDrainClip(f, frac, useDrain)
+	local slotKey = f.slotKey
+	local fullW = f.baseW or (f.isHoriz and 244 or 122)
+	local fullH = f.baseH or (f.isHoriz and 122 or 244)
+
+	if not useDrain or not frac or frac >= 0.995 then
+		f.ghostTex:Hide()
+		f.tex:ClearAllPoints()
+		f.tex:SetAllPoints(f)
+		local u0, u1 = (slotKey == "RIGHT") and 1 or 0, (slotKey == "RIGHT") and 0 or 1
+		local v0, v1 = (slotKey == "BOTTOM") and 1 or 0, (slotKey == "BOTTOM") and 0 or 1
+		f.tex:SetTexCoord(u0, u1, v0, v1)
+		f.pulseTex:SetTexCoord(u0, u1, v0, v1)
+		return
+	end
+
+	local p = math.max(0.05, math.min(1.0, frac))
+	f.ghostTex:Show()
+	f.tex:ClearAllPoints()
+	if not f.isHoriz then
+		-- Side arcs drain cleanly top-to-bottom!
+		local clipH = math.max(4, fullH * p)
+		f.tex:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+		f.tex:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+		f.tex:SetHeight(clipH)
+		local u0, u1 = (slotKey == "RIGHT") and 1 or 0, (slotKey == "RIGHT") and 0 or 1
+		local vTop = 1.0 - p
+		f.tex:SetTexCoord(u0, u1, vTop, 1)
+		f.pulseTex:SetTexCoord(u0, u1, vTop, 1)
+	else
+		-- Top & Bottom crowns drain symmetrically from the outer horns inward toward the center crest!
+		local clipW = math.max(8, fullW * p)
+		f.tex:SetPoint("TOP", f, "TOP", 0, 0)
+		f.tex:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
+		f.tex:SetWidth(clipW)
+		local uLeft = 0.5 - p * 0.5
+		local uRight = 0.5 + p * 0.5
+		local v0, v1 = (slotKey == "BOTTOM") and 1 or 0, (slotKey == "BOTTOM") and 0 or 1
+		f.tex:SetTexCoord(uLeft, uRight, v0, v1)
+		f.pulseTex:SetTexCoord(uLeft, uRight, v0, v1)
+	end
+end
+
+local function onOverlayUpdate(_, elapsed)
+	animTime = animTime + (elapsed or 0.016)
+	local s = currentSettings
+	local baseAlpha = s.overlayAlpha or 0.90
+	local now = GetTime()
+	local urgency = s.urgencySeconds or 2.5
+	local useDrain = s.overlayDrain ~= false
+
+	for slotKey, act in pairs(activeSlots) do
+		local f = slotFrames[slotKey]
+		if f and f:IsShown() then
+			local birth = slotBirth[slotKey]
+			local age = birth and (now - birth.t) or 1.0
+			local rem = act.remaining or 0
+			local frac = nil
+			if act.duration and act.duration > 0 and act._expires then
+				rem = math.max(0, act._expires - now)
+				act.remaining = rem
+				act.urgent = rem > 0 and rem <= urgency
+				frac = rem / act.duration
+			end
+
+			applyDrainClip(f, frac, useDrain)
+
+			-- Crisp pop-in alpha + gentle breathing pulse (faster when urgent!)
+			local speed = act.urgent and 9.5 or 3.6
+			local pulse = 0.72 + 0.28 * math.sin(animTime * speed)
+			local fadeIn = math.max(0.35, math.min(1.0, age / 0.14))
+			local stackBoost = (act.stacks and act.stacks > 1) and math.min(0.18, (act.stacks - 1) * 0.06) or 0
+			local alpha = math.min(1.0, (baseAlpha + stackBoost) * pulse * fadeIn)
+			-- Preserve full multi-color hand-painted art (1, 1, 1); apply gentle tint only if user recolored customly!
+			if act.rule and act.rule.customTint then
+				local c = act.color
+				f.tex:SetVertexColor(c[1], c[2], c[3], alpha)
+				f.ghostTex:SetVertexColor(c[1], c[2], c[3], alpha * 0.22)
+			else
+				f.tex:SetVertexColor(1, 1, 1, alpha)
+				f.ghostTex:SetVertexColor(1, 1, 1, alpha * 0.22)
+			end
+			f.pulseTex:SetVertexColor(1, 0.96, 0.90, math.max(0, (pulse - 0.62) * 0.48 * fadeIn))
+
+			-- Live countdown tick between events
+			if f.badge:IsShown() and act.duration and act.duration > 0 and act._expires then
+				if s.showTimer ~= false then
+					f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
+					f.badge.timer:SetText(P.formatTimer(rem))
+				end
+			end
+		end
+	end
+
+	-- Live progress bar & timer updates on Active Proc Strip
+	if strip and strip:IsShown() then
+		local preset = stripPreset(s.stripSize)
+		local innerW = math.max(4, preset.icon - 4)
+		for i = 1, math.min(#activeList, STRIP_MAX) do
+			local act = activeList[i]
+			local slot = stripSlots[i]
+			if slot and slot:IsShown() and act.duration and act.duration > 0 and act._expires then
+				local rem = math.max(0, act._expires - now)
+				local frac = math.max(0, math.min(1, rem / act.duration))
+				slot.barFill:SetWidth(math.max(1, innerW * frac))
+				if s.showTimer ~= false then
+					slot.timer:SetText(P.formatTimer(rem))
+					if rem > 0 and rem <= urgency then
+						slot.timer:SetTextColor(1, 0.28, 0.22)
+					else
+						slot.timer:SetTextColor(1, 1, 1)
+					end
+				end
+			end
+		end
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Initialization & Public Render API
+
+function Overlay.init()
+	if root then return end
+
+	root = CreateFrame("Frame", "SpellForeverOverlayRoot", UIParent)
+	root:SetSize(4, 4)
+	root:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+	root:SetFrameStrata("MEDIUM")
+	root:EnableMouse(false)
+
+	for _, key in ipairs({ "LEFT", "RIGHT", "TOP", "BOTTOM" }) do
+		slotFrames[key] = createSlotFrame(key)
+	end
+
+	-- Draggable Active Proc Strip
+	strip = CreateFrame("Frame", "SpellForeverProcStrip", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	strip:SetFrameStrata("MEDIUM")
+	strip:SetMovable(true)
+	strip:SetClampedToScreen(true)
+	strip:RegisterForDrag("LeftButton")
+	strip:SetScript("OnDragStart", function(self)
+		if currentSettings.stripLocked then return end
+		self:StartMoving()
+	end)
+	strip:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		saveStripPos()
+	end)
+
+	-- Faint unlock backdrop (visible only when unlocked AND showing drag guide)
+	local guideBg = strip:CreateTexture(nil, "BACKGROUND")
+	guideBg:SetAllPoints(strip)
+	guideBg:SetTexture(WHITE8)
+	guideBg:SetVertexColor(0.06, 0.10, 0.18, 0.55)
+	guideBg:Hide()
+	strip.guideBg = guideBg
+
+	stripHeader = strip:CreateFontString(nil, "OVERLAY")
+	stripHeader:SetFontObject(F_STRIP_HDR)
+	stripHeader:SetPoint("BOTTOM", strip, "TOP", 0, 3)
+	stripHeader:Hide()
+
+	for i = 1, STRIP_MAX do
+		stripSlots[i] = createStripSlot(i)
+	end
+	strip:Hide()
+end
+
+function Overlay.applySettings(settings)
+	currentSettings = settings or {}
+	if not root then Overlay.init() end
+	positionSlots(currentSettings)
+	Overlay.layoutStrip(currentSettings)
+	if currentSettings.stripPos then
+		Overlay.restoreStripPosition(currentSettings.stripPos)
+	end
+end
+
+-- Renders the assigned screen overlays and the active proc strip.
+function Overlay.render(activations, settings, keybindFn, isTestMode)
+	if not root then Overlay.init() end
+	currentSettings = settings or currentSettings
+	activeList = activations or {}
+	local now = GetTime()
+
+	-- Attach live expiry timestamp for smooth 60fps countdown ticks between events
+	for i = 1, #activeList do
+		local act = activeList[i]
+		if act.remaining and act.remaining > 0 then
+			act._expires = now + act.remaining
+		else
+			act._expires = nil
+		end
+	end
+
+	-- 1. Center-screen sculpted arcs
+	wipe(activeSlots)
+	local anyVisual = false
+	if currentSettings.overlayEnabled ~= false and #activeList > 0 then
+		local assigned = P.assignSlots(activeList)
+		local badgedRule = {}
+
+		-- Order matters: badge attaches to LEFT (for BOTH), or the single slot if LEFT/RIGHT/TOP/BOTTOM.
+		for _, slotKey in ipairs({ "LEFT", "TOP", "BOTTOM", "RIGHT" }) do
+			local act = assigned[slotKey]
+			local f = slotFrames[slotKey]
+			if act then
+				activeSlots[slotKey] = act
+				anyVisual = true
+				local texPath = texForArt(act.art, slotKey)
+				f.ghostTex:SetTexture(texPath)
+				f.tex:SetTexture(texPath)
+				f.pulseTex:SetTexture(texPath)
+				if act.rule and act.rule.customTint then
+					local c = act.color
+					f.tex:SetVertexColor(c[1], c[2], c[3], currentSettings.overlayAlpha or 0.88)
+				else
+					f.tex:SetVertexColor(1, 1, 1, currentSettings.overlayAlpha or 0.88)
+				end
+
+				local prev = slotBirth[slotKey]
+				if not prev or prev.id ~= act.id then
+					slotBirth[slotKey] = { id = act.id, t = now }
+				end
+
+				-- Show badge once per unique activation (never duplicated on both Left and Right arcs!)
+				if not badgedRule[act.id] then
+					badgedRule[act.id] = true
+					f.badge.icon:SetTexture(act.icon)
+					local tStr = (currentSettings.showTimer ~= false) and P.formatTimer(act.remaining) or ""
+					f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
+					f.badge.timer:SetText(tStr)
+
+					local stStr = ""
+					if currentSettings.showStacks ~= false and act.stacks and act.stacks > 0 then
+						if act.maxStacks and act.maxStacks > 1 then
+							stStr = format("%d/%d", act.stacks, act.maxStacks)
+						elseif act.stacks > 1 then
+							stStr = format("x%d", act.stacks)
+						end
+					end
+					f.badge.stack:SetText(stStr)
+
+					local kb = (currentSettings.showKeybind ~= false and keybindFn) and keybindFn(act) or ""
+					f.badge.key:SetText(kb ~= "" and ("[" .. kb .. "]") or "")
+
+					local hint = act.stanceHint and T(ns.isTr() and (act.stanceHintTr or act.stanceHint) or act.stanceHint) or ""
+					f.badge.hint:SetText(hint ~= "" and ("(" .. hint .. ")") or "")
+					f.badge:Show()
+				else
+					f.badge:Hide()
+				end
+				f:Show()
+			else
+				slotBirth[slotKey] = nil
+				f:Hide()
+			end
+		end
+	else
+		for _, slotKey in ipairs({ "LEFT", "RIGHT", "TOP", "BOTTOM" }) do
+			slotBirth[slotKey] = nil
+			slotFrames[slotKey]:Hide()
+		end
+	end
+
+	-- 2. Active Proc Strip
+	local showStrip = currentSettings.stripEnabled ~= false and (#activeList > 0 or isTestMode)
+	local showDragGuide = (not currentSettings.stripLocked) and isTestMode
+	if showStrip then
+		local count = math.min(#activeList, STRIP_MAX)
+		local preset = stripPreset(currentSettings.stripSize)
+		local innerW = math.max(4, preset.icon - 4)
+		for i = 1, STRIP_MAX do
+			local slot = stripSlots[i]
+			local act = activeList[i]
+			if i <= count and act then
+				anyVisual = true
+				slot.icon:SetTexture(act.icon)
+				local c = act.color
+				for k = 1, 4 do slot.rim[k]:SetVertexColor(c[1], c[2], c[3], 0.95) end
+				slot.barFill:SetVertexColor(c[1], c[2], c[3], 1)
+
+				if act.duration and act.duration > 0 and act.remaining and act.remaining > 0 then
+					local frac = math.max(0, math.min(1, act.remaining / act.duration))
+					slot.barBg:Show()
+					slot.barFill:Show()
+					slot.barFill:SetWidth(math.max(1, innerW * frac))
+				else
+					slot.barBg:Hide()
+					slot.barFill:Hide()
+				end
+
+				local tStr = (currentSettings.showTimer ~= false) and P.formatTimer(act.remaining) or ""
+				slot.timer:SetText(tStr)
+				if act.urgent then slot.timer:SetTextColor(1, 0.28, 0.22) else slot.timer:SetTextColor(1, 1, 1) end
+
+				local kb = (currentSettings.showKeybind ~= false and keybindFn) and keybindFn(act) or ""
+				slot.key:SetText(kb)
+
+				local stStr = ""
+				if currentSettings.showStacks ~= false and act.stacks and act.stacks > 1 then
+					stStr = format("%d", act.stacks)
+				end
+				slot.stack:SetText(stStr)
+				slot:Show()
+			else
+				slot:Hide()
+			end
+		end
+		if showDragGuide then
+			strip.guideBg:Show()
+			stripHeader:Show()
+		else
+			strip.guideBg:Hide()
+			stripHeader:Hide()
+		end
+		strip:Show()
+	else
+		strip.guideBg:Hide()
+		stripHeader:Hide()
+		strip:Hide()
+	end
+
+	-- Only run OnUpdate when visuals are on screen!
+	if anyVisual then
+		root:SetScript("OnUpdate", onOverlayUpdate)
+		onOverlayUpdate(root, 0)
+	else
+		root:SetScript("OnUpdate", nil)
+	end
+end
+
+function Overlay.getVisibleSlotCount()
+	local n = 0
+	for _, key in ipairs({ "LEFT", "RIGHT", "TOP", "BOTTOM" }) do
+		if slotFrames[key] and slotFrames[key]:IsShown() then n = n + 1 end
+	end
+	return n
+end
+
+function Overlay.isStripShown()
+	return strip and strip:IsShown() or false
+end

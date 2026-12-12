@@ -1,0 +1,1215 @@
+local ADDON, ns = ...
+
+-- Main window in the Forever family style (matches PortalForever / TranslateForever):
+-- Blizzard PortraitFrameTemplateNoCloseButton with circular medallion logo, InsetFrameTemplate,
+-- native TabSystemTopButtonTemplate tabs (with fallback), UIPanelButtonTemplate controls,
+-- draggable Minimap button, and Esc > Options > AddOns panel.
+local UI = {}
+ns.UI = UI
+
+local Core, db
+local P = ns.Parser
+local T = ns.T
+local L = ns.L
+
+local main, minimapBtn
+local selectTab = function() end
+local selectedClass = "MAGE"
+local rulePage = 1
+
+local WIDTH, HEIGHT = 700, 500
+local INSET_X, INSET_TOP, INSET_BOTTOM, PAGE_PAD = 12, 86, 14, 10
+local PAGE_W = WIDTH - 2 * INSET_X - 2 * PAGE_PAD
+local RULES_PER_PAGE = 5
+local CATCHER_ROWS = 5
+local CUSTOM_ROWS = 4
+local STAT_ROWS = 10
+
+local FONT = "Fonts\\ARIALN.TTF"
+local WHITE8 = "Interface\\Buttons\\WHITE8X8"
+local BACKDROP_THIN = {
+	bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+	edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+	tile = true, tileSize = 16, edgeSize = 16,
+	insets = { left = 4, right = 4, top = 4, bottom = 4 },
+}
+
+local checks = {}
+local steppers = {}
+local ruleRows = {}
+local classBtns = {}
+local specSetBtns = {}
+local specSetLbl
+local cursorStyleCards = {}
+local cursorColorBtns = {}
+local glowStyleBtns = {}
+local stripSizeBtns = {}
+local cursorSizeBtns = {}
+local cursorModeBtns = {}
+local catcherRows = {}
+local customRows = {}
+local statRows = {}
+
+local pageInfoText, prevPageBtn, nextPageBtn, previewBtn, masterBtn
+local customAuraEdit, customGlowEdit, customNameEdit
+local customArtIdx, customPosIdx = 1, 1
+local customArtBtn, customPosBtn
+
+-- ---------------------------------------------------------------------------------------------
+-- Fonts & Standard Forever-Family Widget Helpers
+
+local function translit(widget)
+	local setText = widget.SetText
+	widget.SetText = function(self, s) return setText(self, T(s)) end
+	return widget
+end
+
+local function makeFont(name, size, r, g, b, flags)
+	local f = CreateFont(name)
+	f:SetFont(FONT, size, flags or "")
+	f:SetTextColor(r, g, b)
+	return f
+end
+
+local F_GOLD  = makeFont("SpellForeverFontGold",  13, 1, 0.82, 0)
+local F_WHITE = makeFont("SpellForeverFontWhite", 13, 1, 1, 1)
+local F_SMALL = makeFont("SpellForeverFontSmall", 12, 0.75, 0.75, 0.75)
+local F_GRAY  = makeFont("SpellForeverFontGray",  13, 0.5, 0.5, 0.5)
+local F_HEAD  = makeFont("SpellForeverFontHead",  14, 1, 0.82, 0)
+local F_EARN  = makeFont("SpellForeverFontEarn",  16, 1, 0.82, 0)
+local F_GREEN = makeFont("SpellForeverFontGreen", 13, 0.35, 1, 0.35)
+
+local function text(parent, fontObject, justify)
+	local fs = parent:CreateFontString(nil, "OVERLAY")
+	fs:SetFontObject(fontObject or F_WHITE)
+	fs:SetJustifyH(justify or "LEFT")
+	return translit(fs)
+end
+
+local function at(widget, parent, x, y)
+	widget:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+	return widget
+end
+
+local function label(parent, s, x, y, fontObject, justify)
+	local fs = text(parent, fontObject or F_WHITE, justify)
+	at(fs, parent, x, y)
+	fs:SetText(s or "")
+	return fs
+end
+
+local function button(parent, labelText, w, h, onClick)
+	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	b:SetSize(w, h or 22)
+	b:SetNormalFontObject(F_GOLD)
+	b:SetHighlightFontObject(F_WHITE)
+	b:SetDisabledFontObject(F_GRAY)
+	translit(b)
+	b:SetText(labelText or "")
+	if onClick then b:SetScript("OnClick", onClick) end
+	return b
+end
+
+local function setEnabled(b, on)
+	if not b then return end
+	if on then b:Enable() else b:Disable() end
+end
+
+local function setLockedHighlight(b, on)
+	if not b then return end
+	if on and b.LockHighlight then b:LockHighlight()
+	elseif (not on) and b.UnlockHighlight then b:UnlockHighlight() end
+end
+
+local function check(parent, labelText, x, y, key, onChange)
+	local c = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+	c:SetSize(24, 24)
+	at(c, parent, x, y)
+	if c.text then c.text:SetText("") end
+	if c.Text then c.Text:SetText("") end
+	local t = text(c, F_WHITE)
+	t:SetPoint("LEFT", c, "RIGHT", 2, 0)
+	t:SetText(labelText)
+	c:SetScript("OnClick", function(self)
+		local v = self:GetChecked() and true or false
+		if db and key then db[key] = v end
+		if onChange then onChange(v) end
+		Core.changed()
+	end)
+	c.load = function()
+		if db and key then c:SetChecked(db[key] and true or false) end
+	end
+	checks[#checks + 1] = c
+	return c
+end
+
+local function stepper(parent, titleStr, x, y, key, step, minV, maxV, fmtFn, boxX)
+	label(parent, titleStr, x, y - 4)
+	local minus = button(parent, "-", 26, 22)
+	at(minus, parent, x + (boxX or 168), y)
+	local value = text(parent, F_WHITE, "CENTER")
+	value:SetPoint("LEFT", minus, "RIGHT", 0, 0)
+	value:SetWidth(54)
+	local plus = button(parent, "+", 26, 22)
+	plus:SetPoint("LEFT", value, "RIGHT", 0, 0)
+
+	local holder = {}
+	holder.load = function()
+		if not db then return end
+		local v = type(db[key]) == "number" and db[key] or minV
+		value:SetText(fmtFn and fmtFn(v) or tostring(v))
+		setEnabled(minus, v > minV + 0.0001)
+		setEnabled(plus, v < maxV - 0.0001)
+	end
+	local function nudge(delta)
+		if not db then return end
+		local v = (type(db[key]) == "number" and db[key] or minV) + delta
+		v = math.max(minV, math.min(maxV, v))
+		v = math.floor(v * 100 + 0.5) / 100
+		db[key] = v
+		holder.load()
+		Core.changed()
+	end
+	minus:SetScript("OnClick", function() nudge(-step) end)
+	plus:SetScript("OnClick", function() nudge(step) end)
+	steppers[#steppers + 1] = holder
+	return holder
+end
+
+local function rowFrame(parent, x, y, w, h)
+	local f = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	f:SetSize(w, h)
+	at(f, parent, x, y)
+	if f.SetBackdrop then
+		f:SetBackdrop(BACKDROP_THIN)
+		f:SetBackdropColor(0.05, 0.05, 0.08, 0.72)
+		f:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.75)
+	end
+	return f
+end
+
+local function nextInCatalog(catalog, currentId)
+	for i = 1, #catalog do
+		if catalog[i].id == currentId then
+			return catalog[(i % #catalog) + 1].id
+		end
+	end
+	return catalog[1].id
+end
+
+local function catalogName(catalog, id)
+	for i = 1, #catalog do
+		if catalog[i].id == id then
+			return ns.isTr() and (catalog[i].nameTr or catalog[i].name) or catalog[i].name
+		end
+	end
+	return tostring(id or "")
+end
+
+local function tabTitles()
+	return {
+		L("Büyüler", "Spells"),
+		L("Mouse HUD", "Mouse HUD"),
+		L("Özel / Yakala", "Custom"),
+		L("Görünüm", "Display"),
+		L("İstatistik", "Stats"),
+		L("Ayarlar", "Settings"),
+	}
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Blizzard Portrait Chrome, Inset & TabSystem (identical to PortalForever)
+
+local function highestLevel(frame, best)
+	best = math.max(best or 0, frame:GetFrameLevel())
+	if frame.GetChildren then
+		for _, child in ipairs({ frame:GetChildren() }) do
+			best = highestLevel(child, best)
+		end
+	end
+	return best
+end
+
+local function raiseTitleButtons()
+	if not (main and main.top and main.content) then return end
+	local level = highestLevel(main.content) + 5
+	main.top:SetFrameLevel(level)
+	if main.close then main.close:SetFrameLevel(level + 2) end
+end
+
+local function makeChrome(frame)
+	local ok, content = pcall(CreateFrame, "Frame", nil, frame, "PortraitFrameTemplateNoCloseButton")
+	if ok and content then
+		content:SetAllPoints(frame)
+		if content.SetTitle then content:SetTitle("Spell Forever v" .. ns.VERSION) end
+		if content.SetPortraitToAsset then pcall(content.SetPortraitToAsset, content, ns.LOGO) end
+		return content
+	end
+	content = CreateFrame("Frame", nil, frame, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	content:SetAllPoints(frame)
+	if content.SetBackdrop then
+		content:SetBackdrop({
+			bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+			edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+			tile = true, tileSize = 32, edgeSize = 32,
+			insets = { left = 11, right = 12, top = 12, bottom = 11 },
+		})
+	end
+	local fill = content:CreateTexture(nil, "BACKGROUND", nil, -8)
+	fill:SetPoint("TOPLEFT", content, "TOPLEFT", 8, -8)
+	fill:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -8, 8)
+	if fill.SetColorTexture then fill:SetColorTexture(0.05, 0.05, 0.07, 0.94) end
+	local t = text(content, F_HEAD, "CENTER")
+	t:SetPoint("TOP", content, "TOP", 0, -14)
+	t:SetText("Spell Forever v" .. ns.VERSION)
+	return content
+end
+
+local function makeInset(content)
+	local ok, inset = pcall(CreateFrame, "Frame", nil, content, "InsetFrameTemplate")
+	if not (ok and inset) then
+		inset = CreateFrame("Frame", nil, content)
+		local bg = inset:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		if bg.SetColorTexture then bg:SetColorTexture(0, 0, 0, 0.5) end
+	end
+	inset:SetPoint("TOPLEFT", content, "TOPLEFT", INSET_X, -INSET_TOP)
+	inset:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -INSET_X, INSET_BOTTOM)
+	return inset
+end
+
+local function newPage(parent)
+	local page = CreateFrame("Frame", nil, parent)
+	page:SetPoint("TOPLEFT", parent, "TOPLEFT", PAGE_PAD, -PAGE_PAD)
+	page:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -PAGE_PAD, PAGE_PAD)
+	page:SetScript("OnShow", function() UI.refresh() end)
+	return page
+end
+
+local function tabsFromTemplate(host, defs)
+	local tabs = CreateFrame("Frame", nil, host, "TabSystemTemplate")
+	tabs.tabTemplate = "TabSystemTopButtonTemplate"
+	TabSystemMixin.OnLoad(tabs)
+	tabs:SetPoint("BOTTOMLEFT", host, "TOPLEFT", 18, 0)
+	host.TabSystem = tabs
+	Mixin(host, TabSystemOwnerMixin)
+	TabSystemOwnerMixin.OnLoad(host)
+	host:SetTabSystem(tabs)
+	local ids = {}
+	for i, d in ipairs(defs) do ids[i] = host:AddNamedTab(T(d.title), d.page) end
+	host:SetTab(ids[1])
+	selectTab = function(i) host:SetTab(ids[i]) end
+end
+
+local function tabsFallback(host, defs, parent)
+	if host.TabSystem then host.TabSystem:Hide() end
+	local function choose(i)
+		for j, d in ipairs(defs) do
+			d.page:SetShown(j == i)
+			if d.button then d.button:SetAlpha(j == i and 1 or 0.65) end
+		end
+	end
+	for i, d in ipairs(defs) do
+		d.button = button(parent, d.title, 96, 22, function() choose(i) end)
+		d.button:SetPoint("BOTTOMLEFT", host, "TOPLEFT", 8 + (i - 1) * 100, 3)
+	end
+	choose(1)
+	selectTab = choose
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Page 1: Spells (Class Filter + Per-Rule Toggle / Slot / Sound / Test + Master / Preview)
+
+local function rulesForSelectedClass()
+	local out = {}
+	for _, r in ipairs(ns.RULES) do
+		if r.class == selectedClass then out[#out + 1] = r end
+	end
+	if selectedClass == "ALL" and db and type(db.customRules) == "table" then
+		for _, r in ipairs(db.customRules) do out[#out + 1] = r end
+	end
+	return out
+end
+
+local function refreshSpellsPage()
+	if not db then return end
+	if masterBtn then
+		masterBtn:SetText(db.enabled
+			and (L("Durum: ", "Status: ") .. "|cff00ff00" .. L("AÇIK", "ON") .. "|r")
+			or (L("Durum: ", "Status: ") .. "|cffff4444" .. L("KAPALI", "OFF") .. "|r"))
+	end
+	if previewBtn then
+		previewBtn:SetText(Core.isTestMode() and L("Önizlemeyi Durdur", "Stop Preview") or L("Canlı Önizle", "Live Preview"))
+	end
+
+	for _, cb in ipairs(classBtns) do
+		setLockedHighlight(cb, cb.classId == selectedClass)
+	end
+
+	-- Spec Set buttons for the selected class (Mage: Frost / Fire / Arcane / Frostfire, etc.)
+	local sets = ns.SPEC_SETS and ns.SPEC_SETS[selectedClass]
+	local activeSet = db.activeSpecSet and db.activeSpecSet[selectedClass]
+	if specSetLbl then specSetLbl:SetShown(sets ~= nil and #sets > 0) end
+	for i = 1, 4 do
+		local sb = specSetBtns[i]
+		local s = sets and sets[i]
+		if sb and s then
+			sb.specId = s.id
+			sb:SetText(ns.isTr() and s.nameTr or s.name)
+			setLockedHighlight(sb, activeSet == s.id)
+			sb:Show()
+		elseif sb then
+			sb.specId = nil
+			sb:Hide()
+		end
+	end
+
+	local list = rulesForSelectedClass()
+	local totalPages = math.max(1, math.ceil(#list / RULES_PER_PAGE))
+	if rulePage > totalPages then rulePage = totalPages end
+	if rulePage < 1 then rulePage = 1 end
+
+	local startIdx = (rulePage - 1) * RULES_PER_PAGE
+	for i = 1, RULES_PER_PAGE do
+		local r = ruleRows[i]
+		local raw = list[startIdx + i]
+		if raw then
+			local eff = P.effectiveRule(raw, db.rules and db.rules[raw.id])
+			r.ruleId = raw.id
+			r.icon:SetTexture(Core.getRuleIcon(eff))
+			local c = eff.color or { 1, 0.82, 0 }
+			r.dot:SetVertexColor(c[1], c[2], c[3], 1)
+			r.title:SetText(ns.isTr() and eff.nameTr or eff.name)
+			r.desc:SetText(ns.isTr() and eff.descTr or eff.desc)
+			r.chk:SetChecked(eff.enabled and true or false)
+			r.posBtn:SetText(catalogName(ns.POSITIONS, eff.position))
+			r.sndBtn:SetText(catalogName(ns.SOUNDS, eff.sound))
+			r:Show()
+		else
+			r.ruleId = nil
+			r:Hide()
+		end
+	end
+
+	if pageInfoText then
+		pageInfoText:SetText(format(L("Sayfa %d / %d (%d kural)", "Page %d / %d (%d rules)"), rulePage, totalPages, #list))
+	end
+	setEnabled(prevPageBtn, rulePage > 1)
+	setEnabled(nextPageBtn, rulePage < totalPages)
+end
+
+local function buildSpellsPage(p)
+	masterBtn = button(p, "", 136, 22, function()
+		db.enabled = not db.enabled
+		Core.changed()
+	end)
+	at(masterBtn, p, 0, -2)
+
+	previewBtn = button(p, L("Canlı Önizle", "Live Preview"), 126, 22, function()
+		Core.setTestMode(not Core.isTestMode())
+	end)
+	previewBtn:SetPoint("LEFT", masterBtn, "RIGHT", 8, 0)
+
+	label(p, L("Sınıfa tıklayın, her büyüyü açın/kapatın veya Test ile görün.", "Pick a class, toggle spells, or click Test."), 278, -6, F_SMALL)
+
+	-- 2 rows of 5 native Blizzard buttons for all 9 classes + Global
+	for i, cinfo in ipairs(ns.CLASSES) do
+		local col = (i - 1) % 5
+		local rowIdx = math.floor((i - 1) / 5)
+		local b = button(p, ns.isTr() and cinfo.nameTr or cinfo.name, 126, 22, function()
+			selectedClass = cinfo.id
+			rulePage = 1
+			refreshSpellsPage()
+		end)
+		at(b, p, col * 132, -30 - rowIdx * 24)
+		b.classId = cinfo.id
+		classBtns[#classBtns + 1] = b
+	end
+
+	-- 1-Click Spec Set Theme Row (Mage: Frost / Fire / Arcane / Frostfire, Warrior: Arms / Fury / Prot, ...)
+	specSetLbl = label(p, L("Spec Seti:", "Spec Set:"), 4, -84, F_GOLD)
+	for i = 1, 4 do
+		local sb = button(p, "", 132, 22, function(self)
+			if self.specId then
+				Core.applySpecSet(selectedClass, self.specId)
+				Core.setTestMode(true)
+			end
+		end)
+		at(sb, p, 82 + (i - 1) * 138, -81)
+		sb:Hide()
+		specSetBtns[i] = sb
+	end
+
+	label(p, L("Büyü / Proc", "Spell / Proc"), 6, -110, F_SMALL)
+	label(p, L("Ekran Yeri", "Overlay Slot"), 404, -110, F_SMALL)
+	label(p, L("Ses", "Sound"), 500, -110, F_SMALL)
+	label(p, L("Dene", "Test"), 598, -110, F_SMALL)
+
+	for i = 1, RULES_PER_PAGE do
+		local r = rowFrame(p, 0, -126 - (i - 1) * 42, PAGE_W, 38)
+		local chk = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+		chk:SetSize(22, 22)
+		chk:SetPoint("LEFT", r, "LEFT", 4, 0)
+		if chk.text then chk.text:SetText("") end
+		if chk.Text then chk.Text:SetText("") end
+		chk:SetScript("OnClick", function(self)
+			if r.ruleId then Core.setRuleOverride(r.ruleId, "enabled", self:GetChecked() and true or false) end
+		end)
+		r.chk = chk
+
+		local dot = r:CreateTexture(nil, "ARTWORK")
+		dot:SetSize(4, 26)
+		dot:SetPoint("LEFT", chk, "RIGHT", 2, 0)
+		dot:SetTexture(WHITE8)
+		r.dot = dot
+
+		local icon = r:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(26, 26)
+		icon:SetPoint("LEFT", dot, "RIGHT", 6, 0)
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		r.icon = icon
+
+		local title = text(r, F_WHITE)
+		title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, -1)
+		title:SetWidth(330)
+		r.title = title
+
+		local desc = text(r, F_SMALL)
+		desc:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 8, 0)
+		desc:SetWidth(330)
+		r.desc = desc
+
+		local posBtn = button(r, "", 90, 22, function()
+			if not r.ruleId then return end
+			local raw = ns.RULE_BY_ID[r.ruleId]
+			if not raw and db.customRules then
+				for _, cr in ipairs(db.customRules) do if cr.id == r.ruleId then raw = cr; break end end
+			end
+			if not raw then return end
+			local eff = P.effectiveRule(raw, db.rules and db.rules[r.ruleId])
+			Core.setRuleOverride(r.ruleId, "position", nextInCatalog(ns.POSITIONS, eff.position))
+		end)
+		posBtn:SetPoint("LEFT", r, "LEFT", 400, 0)
+		r.posBtn = posBtn
+
+		local sndBtn = button(r, "", 88, 22, function()
+			if not r.ruleId then return end
+			local raw = ns.RULE_BY_ID[r.ruleId]
+			if not raw and db.customRules then
+				for _, cr in ipairs(db.customRules) do if cr.id == r.ruleId then raw = cr; break end end
+			end
+			if not raw then return end
+			local eff = P.effectiveRule(raw, db.rules and db.rules[r.ruleId])
+			local nxt = nextInCatalog(ns.SOUNDS, eff.sound)
+			Core.setRuleOverride(r.ruleId, "sound", nxt)
+			Core.playSound(nxt, true)
+		end)
+		sndBtn:SetPoint("LEFT", posBtn, "RIGHT", 6, 0)
+		r.sndBtn = sndBtn
+
+		local tBtn = button(r, L("Test", "Test"), 54, 22, function()
+			if r.ruleId then Core.previewRule(r.ruleId) end
+		end)
+		tBtn:SetPoint("LEFT", sndBtn, "RIGHT", 6, 0)
+		r.tBtn = tBtn
+
+		ruleRows[i] = r
+	end
+
+	prevPageBtn = button(p, "<", 28, 22, function()
+		if rulePage > 1 then rulePage = rulePage - 1; refreshSpellsPage() end
+	end)
+	prevPageBtn:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 2)
+
+	pageInfoText = text(p, F_SMALL)
+	pageInfoText:SetPoint("LEFT", prevPageBtn, "RIGHT", 10, 0)
+
+	nextPageBtn = button(p, ">", 28, 22, function()
+		rulePage = rulePage + 1
+		refreshSpellsPage()
+	end)
+	nextPageBtn:SetPoint("LEFT", prevPageBtn, "RIGHT", 168, 0)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Page 2: Mouse HUD (Per-Class Auto Theme + 5 Selectable Styles + Colors + GCD/Proc Options)
+
+local function refreshMousePage()
+	if not db then return end
+	local pClass = Core.playerClass()
+	local preset = ns.CLASS_CURSOR_PRESETS[pClass] or ns.CLASS_CURSOR_PRESETS.MAGE
+	local activeColor = (db.cursorColorMode == "custom" and db.cursorCustomColor) or preset.color
+
+	for _, card in ipairs(cursorStyleCards) do
+		local isSel = (db.cursorStyle == card.styleId)
+		if card.SetBackdropBorderColor then
+			if isSel then
+				card:SetBackdropColor(0.14, 0.12, 0.06, 0.92)
+				card:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+			else
+				card:SetBackdropColor(0.05, 0.05, 0.08, 0.78)
+				card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
+			end
+		end
+		local texKey = (card.styleId == "class_auto") and ("cursor_" .. preset.style) or ("cursor_" .. card.styleId)
+		card.preview:SetTexture(ns.TEX[texKey] or ns.TEX.cursor_rune_ring)
+		card.preview:SetVertexColor(activeColor[1], activeColor[2], activeColor[3], 1)
+	end
+
+	for _, b in ipairs(cursorSizeBtns) do setLockedHighlight(b, db.cursorSize == b.valId) end
+	for _, b in ipairs(cursorModeBtns) do setLockedHighlight(b, db.cursorMode == b.valId) end
+	for _, b in ipairs(cursorColorBtns) do
+		local isSel = false
+		if b.mode == "class" then
+			isSel = (db.cursorColorMode ~= "custom")
+		elseif db.cursorColorMode == "custom" and type(db.cursorCustomColor) == "table" then
+			local c = b.color
+			isSel = math.abs(db.cursorCustomColor[1] - c[1]) < 0.02
+				and math.abs(db.cursorCustomColor[2] - c[2]) < 0.02
+				and math.abs(db.cursorCustomColor[3] - c[3]) < 0.02
+		end
+		setLockedHighlight(b, isSel)
+	end
+end
+
+local function buildMousePage(p)
+	label(p, L("İmleç etrafında sınıfınıza özel veya seçtiğiniz stilde canlı büyü halkası.",
+		"Live spell ring around your mouse cursor — automatic by class or choose your own style."), 0, -2, F_SMALL)
+	check(p, L("Mouse HUD Aktif", "Enable Mouse HUD"), 0, -22, "cursorEnabled")
+
+	label(p, L("HUD Stili (tıklayınca anında imlecinizde değişir)", "HUD Style (applies live to your cursor)"), 0, -50, F_HEAD)
+	for i, st in ipairs(ns.CURSOR_STYLES) do
+		local col = (i - 1) % 3
+		local rowIdx = math.floor((i - 1) / 3)
+		local card = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		card:SetSize(212, 54)
+		at(card, p, col * 222, -70 - rowIdx * 60)
+		if card.SetBackdrop then
+			card:SetBackdrop(BACKDROP_THIN)
+			card:SetBackdropColor(0.05, 0.05, 0.08, 0.78)
+			card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
+		end
+		local prev = card:CreateTexture(nil, "ARTWORK")
+		prev:SetSize(38, 38)
+		prev:SetPoint("LEFT", card, "LEFT", 8, 0)
+		prev:SetBlendMode("ADD")
+		card.preview = prev
+
+		local lbl = text(card, F_GOLD)
+		lbl:SetPoint("LEFT", prev, "RIGHT", 8, 6)
+		lbl:SetWidth(148)
+		lbl:SetText(ns.isTr() and st.nameTr or st.name)
+
+		local sub = text(card, F_SMALL)
+		sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -2)
+		sub:SetText(st.id == "class_auto" and L("Sınıfa göre otomatik", "Auto class preset") or L("Özel stil", "Custom style"))
+
+		card.styleId = st.id
+		card:SetScript("OnClick", function()
+			db.cursorStyle = st.id
+			Core.changed()
+		end)
+		cursorStyleCards[#cursorStyleCards + 1] = card
+	end
+
+	label(p, L("Renk", "Color"), 4, -198)
+	local clsBtn = button(p, L("Sınıf", "Class"), 62, 22, function()
+		db.cursorColorMode = "class"
+		Core.changed()
+	end)
+	at(clsBtn, p, 72, -195)
+	clsBtn.mode = "class"
+	cursorColorBtns[#cursorColorBtns + 1] = clsBtn
+
+	for i, cp in ipairs(ns.COLOR_PRESETS) do
+		local sb = button(p, cp.name, 60, 22, function()
+			db.cursorColorMode = "custom"
+			db.cursorCustomColor = { cp.color[1], cp.color[2], cp.color[3] }
+			Core.changed()
+		end)
+		at(sb, p, 140 + (i - 1) * 64, -195)
+		sb.mode = "custom"
+		sb.color = cp.color
+		cursorColorBtns[#cursorColorBtns + 1] = sb
+	end
+
+	label(p, L("Boyut", "Size"), 4, -228)
+	for i, sz in ipairs(ns.CURSOR_SIZES) do
+		local b = button(p, ns.isTr() and sz.nameTr or sz.name, 114, 22, function()
+			db.cursorSize = sz.id
+			Core.changed()
+		end)
+		at(b, p, 96 + (i - 1) * 120, -225)
+		b.valId = sz.id
+		cursorSizeBtns[#cursorSizeBtns + 1] = b
+	end
+
+	label(p, L("Görünüm", "Show"), 4, -258)
+	for i, md in ipairs(ns.CURSOR_MODES) do
+		local b = button(p, ns.isTr() and md.nameTr or md.name, 146, 22, function()
+			db.cursorMode = md.id
+			Core.changed()
+		end)
+		at(b, p, 96 + (i - 1) * 152, -255)
+		b.valId = md.id
+		cursorModeBtns[#cursorModeBtns + 1] = b
+	end
+
+	check(p, L("Proc tetiklenince renk & parlama tepkisi", "Flare into active proc color & pulse"), 0, -288, "cursorProcReact")
+	check(p, L("İmleç yanında aktif proc ikonu ve sayaç", "Mini proc icon + timer beside cursor"), 334, -288, "cursorProcIcon")
+	check(p, L("İç GCD / Cast ilerleme halkası", "Inner circular GCD / Cast sweep"), 0, -314, "cursorGcd")
+	check(p, L("Yumuşak dönüş animasyonu", "Smooth spin animation"), 334, -314, "cursorSpin")
+
+	stepper(p, L("Saydamlık", "Opacity"), 4, -346, "cursorAlpha", 0.05, 0.25, 1.0, function(v)
+		return format("%d%%", math.floor(v * 100 + 0.5))
+	end, 92)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Page 3: Custom Rule Builder & Live Buff Catcher
+
+local function refreshCustomPage()
+	if not db then return end
+	local recent = Core.recentAuras()
+	for i = 1, CATCHER_ROWS do
+		local row = catcherRows[i]
+		local a = recent[i]
+		if a then
+			row.entry = a
+			row.icon:SetTexture(a.icon)
+			local idTxt = a.spellId and (" #" .. a.spellId) or ""
+			local durTxt = (a.duration and a.duration > 0) and format(" (%ds)", math.floor(a.duration + 0.5)) or ""
+			row.text:SetText(a.name .. idTxt .. durTxt)
+			row:Show()
+		else
+			row.entry = nil
+			row:Hide()
+		end
+	end
+
+	local customs = db.customRules or {}
+	for i = 1, CUSTOM_ROWS do
+		local row = customRows[i]
+		local r = customs[i]
+		if r then
+			row.ruleId = r.id
+			row.icon:SetTexture(Core.getRuleIcon(r))
+			row.text:SetText(r.name .. " [" .. catalogName(ns.POSITIONS, r.position) .. "]")
+			row:Show()
+		else
+			row.ruleId = nil
+			row:Hide()
+		end
+	end
+end
+
+local function buildCustomPage(p)
+	label(p, L("Canlı Buff Yakalayıcı", "Live Buff Catcher"), 0, -2, F_HEAD)
+	label(p, L("Aldığınız son buff/proc'lar (tek tıkla ekle):", "Recent buffs/procs seen on you (1-click add):"), 0, -20, F_SMALL)
+
+	for i = 1, CATCHER_ROWS do
+		local r = rowFrame(p, 0, -40 - (i - 1) * 34, 320, 30)
+		local icon = r:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(22, 22)
+		icon:SetPoint("LEFT", r, "LEFT", 6, 0)
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		r.icon = icon
+
+		local fs = text(r, F_WHITE)
+		fs:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+		fs:SetWidth(212)
+		r.text = fs
+
+		local addBtn = button(r, L("+ Ekle", "+ Add"), 62, 20, function()
+			if not r.entry then return end
+			local e = r.entry
+			Core.addCustomRule({
+				name = e.name,
+				spellId = e.spellId,
+				auraName = e.name,
+				icon = e.icon,
+				trigger = e.trigger or "buff",
+				class = Core.playerClass(),
+				art = ns.ART_STYLES[customArtIdx].id,
+				position = ns.POSITIONS[customPosIdx].id,
+			})
+			ns.Print(L("Özel kural eklendi: ", "Custom rule added: ") .. e.name)
+		end)
+		addBtn:SetPoint("RIGHT", r, "RIGHT", -5, 0)
+		catcherRows[i] = r
+	end
+
+	label(p, L("Manuel Özel Büyü / Trinket", "Add Custom Spell / Trinket"), 336, -2, F_HEAD)
+	label(p, L("Görünen ad:", "Display name:"), 336, -24, F_SMALL)
+	customNameEdit = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
+	customNameEdit:SetSize(314, 20)
+	at(customNameEdit, p, 340, -40)
+	customNameEdit:SetAutoFocus(false)
+	customNameEdit:SetFontObject(F_WHITE)
+
+	label(p, L("Buff adı veya Spell ID (ör: 48108, Hot Streak):", "Aura name or Spell ID (e.g. 48108, Hot Streak):"), 336, -66, F_SMALL)
+	customAuraEdit = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
+	customAuraEdit:SetSize(314, 20)
+	at(customAuraEdit, p, 340, -82)
+	customAuraEdit:SetAutoFocus(false)
+	customAuraEdit:SetFontObject(F_WHITE)
+
+	label(p, L("Parlatılacak aksiyon büyüsü (opsiyonel):", "Action bar spell to glow (optional):"), 336, -108, F_SMALL)
+	customGlowEdit = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
+	customGlowEdit:SetSize(314, 20)
+	at(customGlowEdit, p, 340, -124)
+	customGlowEdit:SetAutoFocus(false)
+	customGlowEdit:SetFontObject(F_WHITE)
+
+	customArtBtn = button(p, L("Görsel: ", "Art: ") .. catalogName(ns.ART_STYLES, ns.ART_STYLES[customArtIdx].id), 154, 22, function()
+		customArtIdx = (customArtIdx % #ns.ART_STYLES) + 1
+		customArtBtn:SetText(L("Görsel: ", "Art: ") .. catalogName(ns.ART_STYLES, ns.ART_STYLES[customArtIdx].id))
+	end)
+	at(customArtBtn, p, 336, -152)
+
+	customPosBtn = button(p, L("Yer: ", "Slot: ") .. catalogName(ns.POSITIONS, ns.POSITIONS[customPosIdx].id), 158, 22, function()
+		customPosIdx = (customPosIdx % #ns.POSITIONS) + 1
+		customPosBtn:SetText(L("Yer: ", "Slot: ") .. catalogName(ns.POSITIONS, ns.POSITIONS[customPosIdx].id))
+	end)
+	customPosBtn:SetPoint("LEFT", customArtBtn, "RIGHT", 6, 0)
+
+	local saveBtn = button(p, L("Özel Kuralı Kaydet", "Save Custom Rule"), 318, 24, function()
+		local auraRaw = strtrim(customAuraEdit:GetText() or "")
+		if auraRaw == "" then
+			ns.Print(L("Lütfen bir buff adı veya Spell ID girin.", "Please enter a buff name or Spell ID."))
+			return
+		end
+		Core.addCustomRule({
+			name = strtrim(customNameEdit:GetText() or ""),
+			auraInput = auraRaw,
+			glowInput = strtrim(customGlowEdit:GetText() or ""),
+			art = ns.ART_STYLES[customArtIdx].id,
+			position = ns.POSITIONS[customPosIdx].id,
+			class = "ALL",
+		})
+		customNameEdit:SetText("")
+		customAuraEdit:SetText("")
+		customGlowEdit:SetText("")
+		customNameEdit:ClearFocus()
+		customAuraEdit:ClearFocus()
+		customGlowEdit:ClearFocus()
+	end)
+	at(saveBtn, p, 336, -182)
+
+	label(p, L("Ekli Özel Kurallar", "Saved Custom Rules"), 0, -216, F_HEAD)
+	for i = 1, CUSTOM_ROWS do
+		local r = rowFrame(p, 0, -236 - (i - 1) * 34, PAGE_W, 30)
+		local icon = r:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(20, 20)
+		icon:SetPoint("LEFT", r, "LEFT", 6, 0)
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		r.icon = icon
+
+		local fs = text(r, F_WHITE)
+		fs:SetPoint("LEFT", icon, "RIGHT", 8, 0)
+		fs:SetWidth(490)
+		r.text = fs
+
+		local tBtn = button(r, L("Test", "Test"), 54, 20, function()
+			if r.ruleId then Core.previewRule(r.ruleId) end
+		end)
+		tBtn:SetPoint("RIGHT", r, "RIGHT", -66, 0)
+
+		local delBtn = button(r, L("Sil", "Del"), 54, 20, function()
+			if r.ruleId then Core.removeCustomRule(r.ruleId) end
+		end)
+		delBtn:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+		customRows[i] = r
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Page 4: Display, Overlays, Action Bar Glow & Proc Strip
+
+local function refreshDisplayPage()
+	if not db then return end
+	for _, b in ipairs(glowStyleBtns) do setLockedHighlight(b, db.glowStyle == b.valId) end
+	for _, b in ipairs(stripSizeBtns) do setLockedHighlight(b, db.stripSize == b.valId) end
+end
+
+local function buildDisplayPage(p)
+	label(p, L("Merkez Ekran Overlay", "Center-Screen Overlays"), 0, -2, F_HEAD)
+	check(p, L("Ekran Yayları", "Show Overlays"), 0, -22, "overlayEnabled")
+	check(p, L("Eriyen Süre Efekti", "Draining Timer Arc"), 142, -22, "overlayDrain")
+	check(p, L("Süre Sayacı", "Countdown"), 312, -22, "showTimer")
+	check(p, L("Yük", "Stacks"), 442, -22, "showStacks")
+	check(p, L("Tuş", "Key"), 540, -22, "showKeybind")
+
+	stepper(p, L("Ölçek", "Scale"), 4, -54, "overlayScale", 0.1, 0.5, 1.8, function(v)
+		return format("%d%%", math.floor(v * 100 + 0.5))
+	end, 140)
+	stepper(p, L("Saydamlık", "Opacity"), 336, -54, "overlayAlpha", 0.05, 0.30, 1.0, function(v)
+		return format("%d%%", math.floor(v * 100 + 0.5))
+	end, 140)
+	stepper(p, L("Yay Açıklığı", "Arc Spread"), 4, -84, "overlaySpread", 10, 90, 320, nil, 140)
+	stepper(p, L("Acil Uyarı", "Urgency Flash"), 336, -84, "urgencySeconds", 0.5, 0.5, 6.0, function(v)
+		return format("%.1fs", v)
+	end, 140)
+	stepper(p, L("Yatay Kaydırma X", "Offset X"), 4, -114, "overlayOffsetX", 10, -400, 400, nil, 140)
+	stepper(p, L("Dikey Kaydırma Y", "Offset Y"), 336, -114, "overlayOffsetY", 10, -300, 300, nil, 140)
+
+	label(p, L("Aksiyon Barı Parlama Stili (Sıfır-Taint)", "Action Bar Glow Style (Zero-Taint)"), 0, -152, F_HEAD)
+	check(p, L("Aksiyon Butonlarını Parlat (Blizzard, Bartender4, ElvUI, Dominos, Makro)", "Glow Action Buttons (Blizzard, Bartender4, ElvUI, Dominos, Macros)"), 0, -172, "glowEnabled")
+	for i, gs in ipairs(ns.GLOW_STYLES) do
+		local b = button(p, ns.isTr() and gs.nameTr or gs.name, 158, 22, function()
+			db.glowStyle = gs.id
+			Core.changed()
+		end)
+		at(b, p, (i - 1) * 165, -200)
+		b.valId = gs.id
+		glowStyleBtns[#glowStyleBtns + 1] = b
+	end
+
+	label(p, L("Aktif Proc Çubuğu", "Active Proc Strip"), 0, -238, F_HEAD)
+	check(p, L("Çubuğu Göster", "Show Proc Strip"), 0, -258, "stripEnabled")
+	check(p, L("Konumu Kilitle (sürüklemeyi kapat)", "Lock Position (disable dragging)"), 210, -258, "stripLocked")
+
+	label(p, L("Çubuk boyutu", "Strip size"), 4, -292)
+	for i, ss in ipairs(ns.STRIP_SIZES) do
+		local b = button(p, ns.isTr() and ss.nameTr or ss.name, 96, 22, function()
+			db.stripSize = ss.id
+			Core.changed()
+		end)
+		at(b, p, 144 + (i - 1) * 102, -289)
+		b.valId = ss.id
+		stripSizeBtns[#stripSizeBtns + 1] = b
+	end
+
+	local resetBtn = button(p, L("Konumları Sıfırla", "Reset Positions"), 150, 22, function()
+		Core.resetPositions()
+	end)
+	at(resetBtn, p, 0, -330)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Page 5: Session Proc Analytics
+
+local function refreshStatsPage()
+	local summary = P.summarizeStats(Core.sessionStats())
+	for i = 1, STAT_ROWS do
+		local r = statRows[i]
+		local s = summary[i]
+		if s then
+			r.name:SetText(s.name)
+			r.fired:SetText(tostring(s.fired))
+			r.used:SetText(tostring(s.used))
+			r.exp:SetText(tostring(s.expired))
+			r.rate:SetText(format("%d%%", s.useRatePct))
+			r.react:SetText(s.avgReaction > 0 and format("%.2fs", s.avgReaction) or "-")
+			r:Show()
+		else
+			r:Hide()
+		end
+	end
+end
+
+local function buildStatsPage(p)
+	label(p, L("Oturum Proc & Tepki İstatistikleri", "Session Proc & Reaction Analytics"), 0, -2, F_HEAD)
+	label(p, L("Büyü / Proc", "Spell / Proc"), 8, -26, F_GOLD)
+	label(p, L("Tetik", "Fired"), 290, -26, F_GOLD)
+	label(p, L("Kullan.", "Used"), 358, -26, F_GOLD)
+	label(p, L("Bitti", "Expired"), 428, -26, F_GOLD)
+	label(p, L("Verim", "Use %"), 500, -26, F_GOLD)
+	label(p, L("Ort. Tepki", "Avg React"), 572, -26, F_GOLD)
+
+	for i = 1, STAT_ROWS do
+		local r = rowFrame(p, 0, -44 - (i - 1) * 29, PAGE_W, 25)
+		r.name  = label(r, "", 8, -5, F_WHITE)
+		r.fired = label(r, "", 288, -5, F_WHITE)
+		r.used  = label(r, "", 356, -5, F_GREEN)
+		r.exp   = label(r, "", 426, -5, F_GRAY)
+		r.rate  = label(r, "", 498, -5, F_GOLD)
+		r.react = label(r, "", 570, -5, F_WHITE)
+		r:Hide()
+		statRows[i] = r
+	end
+
+	local clr = button(p, L("İstatistikleri Sıfırla", "Reset Session Stats"), 160, 22, function()
+		Core.resetStats()
+	end)
+	clr:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 2)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Page 6: General Settings & Language (matches PortalForever Settings layout)
+
+local function buildSettingsPage(p)
+	label(p, L("Genel Ayarlar", "General Settings"), 0, -2, F_HEAD)
+	check(p, L("Spell Forever Aktif", "Enable Spell Forever"), 0, -24, "enabled")
+	check(p, L("Sadece Savaşta Göster (Combat Only)", "Show Only in Combat"), 0, -50, "combatOnly")
+	check(p, L("Burst Auralarını da Göster (Arcane Power, Combustion vb.)", "Also Track Active Burst Windows (Arcane Power, Combustion, etc.)"), 0, -76, "showBurst")
+	check(p, L("Sesli Uyarılar Aktif", "Enable Proc Sound Alerts"), 0, -102, "soundEnabled")
+	stepper(p, L("Ses Bekleme Süresi", "Sound Throttle"), 4, -132, "soundThrottle", 0.2, 0.2, 5.0, function(v)
+		return format("%.1fs", v)
+	end, 168)
+	check(p, L("Minimap Butonunu Göster", "Show Minimap Button"), 0, -162, "minimapShown", function(v)
+		if minimapBtn then if v then minimapBtn:Show() else minimapBtn:Hide() end end
+	end)
+	check(p, L("Gerçek Türkçe Harfler (ş ğ ı — özel yazı tipleri için)", "Native Turkish Letters (for custom fonts)"), 0, -188, "realLetters", function(v)
+		ns.realLetters = v
+	end)
+
+	label(p, L("Dil / Language", "Language / Dil"), 0, -224, F_HEAD)
+	local trBtn = button(p, "Türkçe", 104, 22, function()
+		db.lang, ns.lang = "tr", "tr"
+		ns.setBindingNames()
+		Core.showReloadPopup()
+	end)
+	at(trBtn, p, 0, -246)
+	local enBtn = button(p, "English", 104, 22, function()
+		db.lang, ns.lang = "en", "en"
+		ns.setBindingNames()
+		Core.showReloadPopup()
+	end)
+	enBtn:SetPoint("LEFT", trBtn, "RIGHT", 8, 0)
+
+	label(p, L("Komutlar & Tuş Atama", "Commands & Key Bindings"), 0, -284, F_HEAD)
+	local note = label(p, L("Komutlar: /sf (pencere), /sf test (önizleme), /sf mouse (mouse HUD), /sf lock (çubuk), /sf harf, /sf log\nTuş Atama: Esc > Key Bindings > Spell Forever. Sıfır-taint tasarım: savaşta kilitlenmez.",
+		"Commands: /sf (window), /sf test (preview), /sf mouse (mouse HUD), /sf lock (strip), /sf harf, /sf log\nKey Bindings: Esc > Key Bindings > Spell Forever. Zero-taint design: combat-lockdown safe."), 0, -304, F_SMALL)
+	note:SetWidth(PAGE_W)
+	note:SetJustifyH("LEFT")
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Main Window Builder (PortalForever PortraitFrame Architecture)
+
+local function buildMainWindow()
+	main = CreateFrame("Frame", "SpellForeverMain", UIParent)
+	main:SetSize(WIDTH, HEIGHT)
+	main:SetToplevel(true)
+	main:EnableMouse(true)
+	main:SetMovable(true)
+	main:SetClampedToScreen(true)
+	main:SetFrameStrata("MEDIUM")
+	main:Hide()
+
+	local pos = (db and db.mainPos) or ns.DEFAULTS.mainPos
+	main:SetPoint(pos.point or "CENTER", UIParent, pos.relPoint or "CENTER", pos.x or 0, pos.y or 40)
+
+	local content = makeChrome(main)
+
+	-- Drag by the Blizzard title bar
+	local drag = CreateFrame("Frame", nil, main)
+	drag:SetPoint("TOPLEFT", main, "TOPLEFT", 60, 0)
+	drag:SetPoint("TOPRIGHT", main, "TOPRIGHT", -30, 0)
+	drag:SetHeight(28)
+	drag:SetFrameLevel(content:GetFrameLevel() + 5)
+	drag:EnableMouse(true)
+	drag:RegisterForDrag("LeftButton")
+	drag:SetScript("OnDragStart", function() main:StartMoving() end)
+	drag:SetScript("OnDragStop", function()
+		main:StopMovingOrSizing()
+		if main.SetUserPlaced then main:SetUserPlaced(false) end
+		if db then
+			local pt, _, rel, x, y = main:GetPoint(1)
+			db.mainPos = { point = pt or "CENTER", relPoint = rel or "CENTER", x = math.floor((x or 0) + 0.5), y = math.floor((y or 0) + 0.5) }
+		end
+	end)
+
+	local top = CreateFrame("Frame", nil, main)
+	top:SetAllPoints(main)
+	top:SetFrameLevel(content:GetFrameLevel() + 6)
+
+	local ok, close = pcall(CreateFrame, "Button", "SpellForeverMainClose", top, "UIPanelCloseButton")
+	if not (ok and close) then close = button(top, "X", 24, 22) end
+	close:SetSize(19, 19)
+	close:ClearAllPoints()
+	close:SetPoint("TOPRIGHT", main, "TOPRIGHT", -4, -1)
+	close:SetScript("OnClick", function() main:Hide() end)
+	close:Show()
+	main.top, main.close, main.content = top, close, content
+
+	local inset = makeInset(content)
+	local titles = tabTitles()
+	local pages = {}
+	for i = 1, #titles do pages[i] = newPage(inset) end
+	buildSpellsPage(pages[1])
+	buildMousePage(pages[2])
+	buildCustomPage(pages[3])
+	buildDisplayPage(pages[4])
+	buildStatsPage(pages[5])
+	buildSettingsPage(pages[6])
+	main.pages = pages
+
+	local defs = {}
+	for i, page in ipairs(pages) do defs[i] = { title = titles[i], page = page } end
+	local okTabs = TabSystemMixin and TabSystemOwnerMixin and Mixin and pcall(tabsFromTemplate, inset, defs)
+	if not okTabs then tabsFallback(inset, defs, top) end
+
+	raiseTitleButtons()
+	main:SetScript("OnShow", function()
+		raiseTitleButtons()
+		UI.loadControls()
+		UI.refresh()
+	end)
+	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverMain") end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Draggable Minimap Button & Esc > Options > AddOns Panel (matches PortalForever)
+
+local function positionMinimapButton()
+	if not (minimapBtn and Minimap) then return end
+	local angle = math.rad((db and db.minimapAngle) or 215)
+	local r = 80
+	minimapBtn:ClearAllPoints()
+	minimapBtn:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * r, math.sin(angle) * r)
+end
+
+local function buildMinimapButton()
+	if not Minimap then return end
+	minimapBtn = CreateFrame("Button", "SpellForeverMinimapButton", Minimap)
+	minimapBtn:SetSize(30, 30)
+	minimapBtn:SetFrameStrata("MEDIUM")
+	minimapBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	minimapBtn:RegisterForDrag("LeftButton")
+
+	local icon = minimapBtn:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(24, 24)
+	icon:SetPoint("CENTER", minimapBtn, "CENTER", 0, 0)
+	icon:SetTexture(ns.LOGO)
+
+	local border = minimapBtn:CreateTexture(nil, "OVERLAY")
+	border:SetSize(52, 52)
+	border:SetPoint("TOPLEFT", minimapBtn, "TOPLEFT", -1, 1)
+	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+	minimapBtn:SetScript("OnClick", function(_, btn)
+		if btn == "RightButton" then
+			Core.setTestMode(not Core.isTestMode())
+		else
+			UI.toggle()
+		end
+	end)
+	minimapBtn:SetScript("OnDragStart", function(self)
+		self:SetScript("OnUpdate", function()
+			if not (GetCursorPosition and Minimap.GetCenter) then return end
+			local mx, my = Minimap:GetCenter()
+			local cx, cy = GetCursorPosition()
+			local sc = (Minimap.GetEffectiveScale and Minimap:GetEffectiveScale()) or 1
+			if mx and my and cx and cy and sc > 0 then
+				local atan2 = math.atan2 or math.atan
+				db.minimapAngle = math.deg(atan2(cy / sc - my, cx / sc - mx))
+				positionMinimapButton()
+			end
+		end)
+	end)
+	minimapBtn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+	minimapBtn:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:AddLine("Spell Forever v" .. ns.VERSION, 1, 0.82, 0)
+		GameTooltip:AddLine(T(L("Sol tık: Pencereyi aç / kapat", "Left-click: Open / close window")), 1, 1, 1)
+		GameTooltip:AddLine(T(L("Sağ tık: Canlı önizleme aç / kapat", "Right-click: Toggle live preview")), 0.75, 0.90, 1)
+		GameTooltip:Show()
+	end)
+	minimapBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+	positionMinimapButton()
+	if db and db.minimapShown == false then minimapBtn:Hide() else minimapBtn:Show() end
+end
+
+local function buildOptionsPanel()
+	if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) and not InterfaceOptions_AddCategory then
+		return
+	end
+	local panel = CreateFrame("Frame")
+	panel.name = "Spell Forever"
+
+	local logo = panel:CreateTexture(nil, "ARTWORK")
+	logo:SetSize(96, 96)
+	logo:SetPoint("TOPLEFT", 16, -16)
+	logo:SetTexture(ns.LOGO)
+
+	local title = text(panel, F_EARN)
+	title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 16, -8)
+	title:SetText("Spell Forever  v" .. ns.VERSION)
+
+	local about = text(panel, F_WHITE)
+	about:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10)
+	about:SetWidth(460)
+	about:SetJustifyH("LEFT")
+	about:SetText(L("Mage ve tüm sınıflar için gelişmiş Spell Activation Overlay, sınıf temalı Mouse HUD ve sıfır-taint aksiyon barı parlatma. ",
+		"Advanced Spell Activation Overlay, class-themed Mouse HUD and zero-taint action bar glows for Mage and all classes. ")
+		.. L("Bütün ayarlar addonun kendi penceresinde.", "All settings are in the addon's own window."))
+
+	local function open(tabIdx)
+		if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then pcall(HideUIPanel, SettingsPanel) end
+		if InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() and HideUIPanel then pcall(HideUIPanel, InterfaceOptionsFrame) end
+		if not main then return end
+		main:Show()
+		selectTab(tabIdx)
+	end
+	local tabs = {
+		{ L("Büyüler", "Spells"), 1 },
+		{ L("Mouse HUD", "Mouse HUD"), 2 },
+		{ L("Özel / Yakala", "Custom"), 3 },
+		{ L("Görünüm", "Display"), 4 },
+		{ L("İstatistik", "Stats"), 5 },
+		{ L("Ayarlar", "Settings"), 6 },
+	}
+	for i, t in ipairs(tabs) do
+		local b = button(panel, t[1], 120, 24, function() open(t[2]) end)
+		b:SetPoint("TOPLEFT", logo, "BOTTOMLEFT", (i - 1) % 3 * 130, -24 - math.floor((i - 1) / 3) * 32)
+	end
+
+	local help = text(panel, F_SMALL)
+	help:SetPoint("TOPLEFT", logo, "BOTTOMLEFT", 0, -100)
+	help:SetWidth(560)
+	help:SetJustifyH("LEFT")
+	help:SetText(L("Komutlar: /sf (pencere), /sf test (önizleme), /sf mouse (mouse HUD), /sf lock (çubuk), /sf help.\n",
+		"Commands: /sf (window), /sf test (preview), /sf mouse (mouse HUD), /sf lock (strip), /sf help.\n")
+		.. L("Tuş atama: Esc > Key Bindings > Spell Forever.", "Key binding: Esc > Key Bindings > Spell Forever."))
+
+	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+		local ok, cat = pcall(Settings.RegisterCanvasLayoutCategory, panel, "Spell Forever")
+		if ok and cat then pcall(Settings.RegisterAddOnCategory, cat) end
+	elseif InterfaceOptions_AddCategory then
+		pcall(InterfaceOptions_AddCategory, panel)
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Public UI API
+
+function UI.init()
+	Core = ns.Core
+	db = Core.db()
+	selectedClass = Core.playerClass() or "MAGE"
+	buildMainWindow()
+	buildMinimapButton()
+	buildOptionsPanel()
+end
+
+function UI.loadControls()
+	for _, c in ipairs(checks) do c.load() end
+	for _, s in ipairs(steppers) do s.load() end
+end
+
+function UI.refresh()
+	if not (main and main:IsShown() and db) then return end
+	UI.loadControls()
+	local p = main.pages
+	if p[1]:IsShown() then refreshSpellsPage()
+	elseif p[2]:IsShown() then refreshMousePage()
+	elseif p[3]:IsShown() then refreshCustomPage()
+	elseif p[4]:IsShown() then refreshDisplayPage()
+	elseif p[5]:IsShown() then refreshStatsPage()
+	end
+end
+
+function UI.toggle()
+	if not main then return end
+	if main:IsShown() then main:Hide() else main:Show() end
+end
+
+function UI.openTab(idx)
+	if not main then return end
+	main:Show()
+	selectTab(idx or 1)
+end

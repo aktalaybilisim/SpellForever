@@ -1,0 +1,14 @@
+{
+  "name": "spellforever-tests",
+  "private": true,
+  "description": "Lua 5.1 syntax check, unit tests, and fake-game combat simulation for Spell Forever",
+  "scripts": {
+    "test": "node check.js ../../SpellForever && node sim.js ../../SpellForever",
+    "globals": "node globals.js ../../SpellForever",
+    "globals:strict": "node globals.js --strict ../../SpellForever"
+  },
+  "dependencies": {
+    "fengari": "^0.1.5",
+    "luaparse": "^0.3.1"
+  }
+}
