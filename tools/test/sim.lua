@@ -382,16 +382,17 @@ C_Spell = nil
 
 -- Scenario 4: Spec Set 1-click theme + Cross-Class Visual Overlay Picker + Mouse HUD + Live Preview
 expect(ns.Core.applySpecSet("MAGE", "fire") == true, "1-click Mage Fire Spec Set applies cleanly")
-expect(ns.Core.db().rules.mage_hot_streak.art == "fire", "Mage Fire Set assigns Fire side arc to primary skill")
-expect(ns.Core.db().rules.mage_heating_up.art == "blade", "Mage Fire Set assigns distinct secondary side arc to 2nd skill")
-expect(ns.Core.db().rules.mage_fingers_of_frost.art == "frost", "Mage Fire Set keeps 3rd side skill visually distinct")
-expect(ns.Core.db().rules.mage_brain_freeze.art == "crown_fire", "Mage Fire Set assigns Fire top crown")
+expect(ns.Core.db().rules.mage_hot_streak.art == "blizz_fire", "Mage Fire Set assigns authentic WoW Hot Streak arc")
+expect(ns.Core.db().rules.mage_heating_up.art == "blizz_molten", "Mage Fire Set assigns distinct WoW Molten Core arc to 2nd skill")
+expect(ns.Core.db().rules.mage_fingers_of_frost.art == "blizz_frost", "Mage Fire Set keeps 3rd side skill visually distinct")
+expect(ns.Core.db().rules.mage_brain_freeze.art == "blizz_top_impact", "Mage Fire Set assigns authentic WoW Impact top arch")
 expect(ns.Core.applySpecSet("MAGE", "frost") == true, "1-click Mage Frost Spec Set applies cleanly")
-expect(ns.Core.db().rules.mage_brain_freeze.art == "crown_frost", "Mage Frost Set assigns pure Frost top crown")
+expect(ns.Core.db().rules.mage_brain_freeze.art == "blizz_top_rime", "Mage Frost Set assigns authentic WoW Rime frost top arch")
 
--- Cross-class Visual Overlay Picker: Mage picks Paladin Holy Wings (side) & Warrior Execute Crown (auto-switches slot!)
+-- Cross-class Visual Overlay Picker: 4 tabs (30 native WoW + 23 custom VFX)
 ns.UI.openRuleArtPicker("mage_fingers_of_frost")
 expect(_G.SpellForeverArtPicker and _G.SpellForeverArtPicker:IsShown() == true, "Visual Overlay Picker opens for Mage Fingers of Frost")
+expect(#_G.SpellForeverArtPicker.allCards == 53, "Picker exposes all 53 overlays across 4 tabs (30 native WoW + 23 custom)")
 local holyCard, execCrownCard
 for _, card in ipairs(_G.SpellForeverArtPicker.sideCards) do
 	if card.artId == "holy" then holyCard = card end
@@ -480,7 +481,12 @@ do
 
 	-- Reload AuraEngine cleanly inside simulated Forever environment
 	local aeChunk = assert(loadfile(dir .. "/AuraEngine.lua"))
-	local aeNs = { Parser = ns.Parser, RULES = ns.RULES, TEX = ns.TEX, CROWN_FOR_ART = ns.CROWN_FOR_ART, SIDE_FOR_CROWN = ns.SIDE_FOR_CROWN }
+	local aeNs = {
+		Parser = ns.Parser, RULES = ns.RULES, TEX = ns.TEX,
+		CROWN_FOR_ART = ns.CROWN_FOR_ART, SIDE_FOR_CROWN = ns.SIDE_FOR_CROWN,
+		ART_BY_ID = ns.ART_BY_ID, hasNativeBlizzOverlays = ns.hasNativeBlizzOverlays,
+		resolveArtTexture = ns.resolveArtTexture,
+	}
 	aeChunk(ADDON, aeNs)
 	expect(aeNs.AuraEngine.init() == true, "Native AuraEngine activates cleanly on WoW Forever 1.60 / Midnight")
 	expect(#createdContainers == 2, "AuraEngine creates both player and target AuraContainers")

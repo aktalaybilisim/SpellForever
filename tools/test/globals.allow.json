@@ -46,5 +46,6 @@
   "Enum",
   "AuraContainerSortMethod",
   "AuraContainerSortDirection",
-  "EditModeManagerFrame"
+  "EditModeManagerFrame",
+  "C_UIFileAsset"
 ]

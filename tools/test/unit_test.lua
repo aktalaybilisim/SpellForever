@@ -121,6 +121,14 @@ for _, r in ipairs(ns.RULES) do
 	end
 end
 case(badArtCount, 0, "All built-in rules have canonical orientation-matched art")
+case(#ns.ART_STYLES, 53, "Catalog contains all 30 native Blizzard + 23 custom overlays")
+-- Classic Era fallback (no C_Secrets): blizz_frost resolves cleanly to local Arc_Frost path
+case(ns.resolveArtTexture("blizz_frost", "LEFT"), ns.TEX.frost, "Classic Era auto-falls back blizz_frost to local .tga")
+-- WoW Forever 1.60 (C_Secrets.GetSpellAuraSecrecy): blizz_frost resolves to native Blizzard FileDataID 449489!
+C_Secrets = { GetSpellAuraSecrecy = function() return 1 end }
+case(ns.resolveArtTexture("blizz_frost", "LEFT"), 449489, "WoW Forever resolves blizz_frost to native Blizzard FileDataID 449489")
+case(ns.resolveArtTexture("blizz_top_rime", "TOP"), 450930, "WoW Forever resolves blizz_top_rime to native Blizzard FileDataID 450930")
+C_Secrets = nil
 
 -- 4c. Verify Warrior skills have distinct visuals (no duplicate side/top visuals!)
 local warArts, warDups = {}, 0

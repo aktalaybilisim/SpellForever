@@ -41,14 +41,17 @@ SOURCES = [
     ("Arc_Feral",      "feral_claw_proc_overlay_1797078687343.jpg",         (256, 512), "Druid Feral / BM Hunter",      (255, 165, 62)),
     ("Arc_SolarLunar", "wow_eclipse_crescent_overlay_1797078686834.jpg",    (256, 512), "Druid Balance / Eclipse",      (155, 200, 255)),
     ("Arc_Lightning",  "wow_shaman_maelstrom_crescent_1797078665945.jpg",   (256, 512), "Shaman Maelstrom / Ele",       (80, 190, 255)),
-    # 7 Horizontal Top/Bottom Crowns (512x256)
-    ("Crown_Frost",     "frost_mage_sao_top_arch_1797078670098.jpg",        (512, 256), "Mage Frost Set Crown",         (95, 225, 255)),
-    ("Crown_Fire",      "wow_fire_mage_hot_streak_crown_1797078665249.jpg", (512, 256), "Mage Fire Set Crown",          (255, 130, 48)),
-    ("Crown_Arcane",    "arcane_clearcasting_crown_arch_1797078667380.jpg", (512, 256), "Mage Arcane / Clearcasting",   (185, 125, 255)),
-    ("Crown_Frostfire", "frostfire_spell_crown_overlay_1797075061601.jpg",  (512, 256), "Mage Frostfire / Brain Freeze",(130, 230, 255)),
-    ("Crown_Execute",   "crimson_execution_crown_overlay_1797075070581.jpg",(512, 256), "Warrior Execute / Kill Shot",  (255, 72, 65)),
-    ("Crown_Holy",      "wow_holy_crown_top_arch_1797078686561.jpg",        (512, 256), "Paladin / Priest Holy Crown",  (255, 226, 118)),
-    ("Crown_Nature",    "wow_nature_wind_top_arch_overlay_1797078691755.jpg",(512, 256),"Druid / Hunter Nature Crown",  (105, 238, 135)),
+    # 10 Creative Horizontal Top/Bottom VFX (512x256, flipped automatically for Bottom)
+    ("Crown_Frost",     "glacial_shatter_crest_vfx_pure_1797082306894.jpg",         (512, 256), "Glacial Shatter Crest",        (95, 225, 255)),
+    ("Crown_Fire",      "phoenix_solar_wings_top_vfx_1797082286727.jpg",            (512, 256), "Phoenix Solar Wings",          (255, 130, 48)),
+    ("Crown_Arcane",    "dalaran_astral_astrolabe_vfx_final_1797082332039.jpg",     (512, 256), "Dalaran Astral Astrolabe",     (185, 125, 255)),
+    ("Crown_Frostfire", "frostfire_elemental_vortex_overlay_v2_1797082303943.jpg",  (512, 256), "Frostfire Elemental Vortex",   (130, 230, 255)),
+    ("Crown_Execute",   "crimson_reaper_blades_vfx_1797082288175.jpg",              (512, 256), "Crimson Reaper Blades",        (255, 72, 65)),
+    ("Crown_Holy",      "seraphim_sunburst_halo_vfx_1797082298312.jpg",             (512, 256), "Seraphim Sunburst Halo",       (255, 226, 118)),
+    ("Crown_Nature",    "emerald_spirit_wind_top_vfx_1797082293775.jpg",            (512, 256), "Emerald Spirit Wind",          (105, 238, 135)),
+    ("Crown_Void",      "cosmic_void_rift_eye_vfx_1797082296826.jpg",               (512, 256), "Cosmic Void Rift Eye",         (190, 95, 255)),
+    ("Crown_Storm",     "maelstrom_lightning_arc_vfx_1797082288200.jpg",            (512, 256), "Maelstrom Lightning Arc",      (85, 195, 255)),
+    ("Crown_Dragon",    "spectral_dragon_horns_sao_1797082297728.jpg",              (512, 256), "Spectral Dragon Horns",        (255, 145, 55)),
 ]
 
 
@@ -183,12 +186,12 @@ def build_all():
     f_card = load_font("segoeuib.ttf", 16)
     f_desc = load_font("segoeui.ttf", 12)
 
-    # ---------------- Gallery 1: Complete 20-Asset Catalog ----------------
-    gw, gh = 1660, 1280
+    # ---------------- Gallery 1: Complete 23-Asset Custom VFX Catalog ----------------
+    gw, gh = 1660, 1500
     gal = Image.new("RGBA", (gw, gh), (10, 12, 20, 255))
     d = ImageDraw.Draw(gal)
-    d.text((34, 24), "SPELL FOREVER  -  COMPLETE 20-ASSET SPEC OVERLAY PACK", font=f_title, fill=(252, 218, 120, 255))
-    d.text((36, 66), "13 Vertical Side Arcs (256x512, mirrored L+R) + 7 Horizontal Crowns (512x256, Top & Bottom) — 32-bit transparent .tga", font=f_sub, fill=(175, 192, 218, 255))
+    d.text((34, 24), "SPELL FOREVER  -  23 CUSTOM VFX + 30 NATIVE BLIZZARD OVERLAYS", font=f_title, fill=(252, 218, 120, 255))
+    d.text((36, 66), "13 Custom Side Arcs (256x512) + 10 Creative Top/Bottom VFX (512x256) + 30 Organic In-Game Blizzard Overlays", font=f_sub, fill=(175, 192, 218, 255))
 
     # Row 1 & Row 2: 13 Side Arcs (7 on row 1, 6 on row 2 + Logo/Glows tile!)
     side_keys = [s[0] for s in SOURCES if s[0].startswith("Arc_")]
@@ -219,13 +222,13 @@ def build_all():
     d.text((lx + 14, ly + 294), "Logo & Glows", font=f_card, fill=(252, 218, 120, 255))
     d.text((lx + 14, ly + 318), "Logo / Ants / Spark .tga", font=f_desc, fill=(205, 214, 230, 255))
 
-    # Row 3 & Row 4: 7 Horizontal Crowns (4 on row 3, 3 on row 4)
+    # Rows 3..5: 10 Creative Horizontal Top/Bottom VFX (4 + 4 + 2 + info panel)
     crown_keys = [s[0] for s in SOURCES if s[0].startswith("Crown_")]
     kw, kh = 388, 206
     for idx, key in enumerate(crown_keys):
         tex, desc, accent = built[key]
-        row = 0 if idx < 4 else 1
-        col = idx if idx < 4 else (idx - 4)
+        row = idx // 4
+        col = idx % 4
         x = 30 + col * (kw + 16)
         y = 824 + row * (kh + 14)
         d.rounded_rectangle((x, y, x + kw, y + kh), radius=10, fill=(17, 21, 33, 255), outline=(accent[0], accent[1], accent[2], 150), width=2)
@@ -234,17 +237,17 @@ def build_all():
         d.text((x + 14, y + 158), key + " (Top / Bottom)", font=f_card, fill=(accent[0], accent[1], accent[2], 255))
         d.text((x + 14, y + 182), desc, font=f_desc, fill=(205, 214, 230, 255))
 
-    # Info panel in 4th slot of row 4
-    ix = 30 + 3 * (kw + 16)
-    iy = 824 + (kh + 14)
-    d.rounded_rectangle((ix, iy, ix + kw, iy + kh), radius=10, fill=(16, 22, 36, 255), outline=(120, 195, 255, 150), width=2)
-    d.text((ix + 16, iy + 18), "Tek Tikla Spec Seti Sistemi", font=f_card, fill=(252, 218, 120, 255))
-    d.text((ix + 16, iy + 48), "- Mage: Frost / Fire / Arcane / Frostfire", font=f_desc, fill=(210, 222, 240, 255))
-    d.text((ix + 16, iy + 70), "- Warrior: Arms / Fury / Prot", font=f_desc, fill=(210, 222, 240, 255))
-    d.text((ix + 16, iy + 92), "- Rogue, Warlock, Priest, Druid,", font=f_desc, fill=(210, 222, 240, 255))
-    d.text((ix + 16, iy + 112), "  Shaman, Paladin & Hunter 3'er Spec Seti", font=f_desc, fill=(210, 222, 240, 255))
-    d.text((ix + 16, iy + 142), "- Sureye gore eriyen (drain) efekt dahil!", font=f_desc, fill=(130, 235, 175, 255))
-    d.text((ix + 16, iy + 166), "- Sol/Sag dikey, Ust/Alt yatay %100 oranli", font=f_desc, fill=(130, 215, 255, 255))
+    # Info panel spanning last 2 slots of row 5
+    ix = 30 + 2 * (kw + 16)
+    iy = 824 + 2 * (kh + 14)
+    iw = kw * 2 + 16
+    d.rounded_rectangle((ix, iy, ix + iw, iy + kh), radius=10, fill=(16, 22, 36, 255), outline=(120, 195, 255, 150), width=2)
+    d.text((ix + 18, iy + 18), "30 Organik Oyun Ici Blizzard Overlay + 23 Ozel VFX", font=f_card, fill=(252, 218, 120, 255))
+    d.text((ix + 18, iy + 50), "- WoW Forever 1.60'ta Blizzard'in kendi organik oyun ici efektleri varsayilan!", font=f_desc, fill=(130, 235, 175, 255))
+    d.text((ix + 18, iy + 74), "- Gorsel Overlay Secici'de 4 sekme: Oyun Ici Yan (16), Oyun Ici Ust (14), Ozel Yan (13), Ozel Ust (10)", font=f_desc, fill=(210, 222, 240, 255))
+    d.text((ix + 18, iy + 98), "- Her sinif istedigi efekti tek tikla herhangi bir buyuye atayabilir!", font=f_desc, fill=(210, 222, 240, 255))
+    d.text((ix + 18, iy + 122), "- Yerel AuraContainer: 2->1 yukte solgun siluet, gercek zamanli erime, hedef Frostbite taci", font=f_desc, fill=(130, 215, 255, 255))
+    d.text((ix + 18, iy + 146), "- Blizzard Cooldown Manager ikonlari otomatik gizlenir, sifir taint!", font=f_desc, fill=(130, 215, 255, 255))
 
     gal_path = os.path.join(MEDIA, "asset_gallery.png")
     gal.convert("RGB").save(gal_path, optimize=True)

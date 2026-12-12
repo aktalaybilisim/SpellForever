@@ -4,6 +4,7 @@
 ## Author: aktalaybilisim
 ## Version: 0.1.0
 ## SavedVariables: SpellForeverDB
+## OptionalDeps: Blizzard_AuraContainer
 ## IconTexture: Interface\AddOns\SpellForever\Media\Logo
 ## AddonCompartmentFunc: SpellForever_OnAddonCompartmentClick
 ## X-License: MIT

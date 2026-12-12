@@ -72,6 +72,9 @@ end
 
 local function texForArt(art, slotKey)
 	local side = slotKind(slotKey)
+	if ns.resolveArtTexture then
+		return ns.resolveArtTexture(art, side)
+	end
 	if side == "TOP" or side == "BOTTOM" then
 		local ck = CROWN_FOR_ART[art] or "crown_frostfire"
 		return ns.TEX[ck] or ns.TEX.crown_frostfire

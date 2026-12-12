@@ -57,6 +57,9 @@ local function ensureFormatter()
 end
 
 local function texForArt(art, side)
+	if ns.resolveArtTexture then
+		return ns.resolveArtTexture(art, side)
+	end
 	if side == "TOP" or side == "BOTTOM" then
 		local ck = (ns.CROWN_FOR_ART and ns.CROWN_FOR_ART[art]) or "crown_frostfire"
 		return ns.TEX[ck] or ns.TEX.crown_frostfire

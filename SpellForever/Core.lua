@@ -1332,6 +1332,15 @@ on("PLAYER_LOGIN", function()
 		db.cursorProcIcon = nil
 		db.cursorCombatDefaultV2 = true
 	end
+	if not db.nativeBlizzDefaultV3 then
+		-- One-time upgrade so existing profiles switch cleanly to authentic organic in-game Blizzard overlays
+		if type(db.rules) == "table" then
+			for _, r in pairs(db.rules) do
+				if type(r) == "table" then r.art = nil end
+			end
+		end
+		db.nativeBlizzDefaultV3 = true
+	end
 	ns.lang = db.lang
 	ns.realLetters = db.realLetters
 	ns.setBindingNames()
