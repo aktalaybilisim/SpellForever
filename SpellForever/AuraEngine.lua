@@ -3,25 +3,35 @@ local P = ns.Parser
 
 -- Native Blizzard AuraContainer engine for WoW Forever 1.60 / Retail Midnight 12.x.
 -- Tracks BOTH player buffs/debuffs (e.g. Fingers of Frost 1/2 stacks, Clearcasting, Missile Barrage)
--- AND target debuffs (e.g. Frostbite / Frost Nova / Freeze -> Top Crown!) natively inside Blizzard's
--- secret-safe AuraContainer system with real-time StatusBar+MaskTexture duration draining and zero taint.
--- On Classic Era 1.15.9 (where Blizzard_AuraContainer does not exist), safely reports isActive() == false
--- so Overlay.lua handles everything cleanly.
+-- AND hostile target debuffs (e.g. Frostbite / Frost Nova / Freeze / Blackout -> Top Crown!) natively
+-- inside Blizzard's secret-safe AuraContainer system with real-time StatusBar+MaskTexture draining.
+-- All structural AuraContainer mutations are guarded against InCombatLockdown() and deferred cleanly
+-- until PLAYER_REGEN_ENABLED. On Classic Era 1.15.9, safely reports isActive() == false.
 local AuraEngine = {}
 ns.AuraEngine = AuraEngine
 
 local anchor
+local targetWrap
 local playerContainer
 local targetContainer
 local initialized = false
 local active = false
 local paused = false
 local inCombatNow = false
+local targetValidHostile = false
 local durationFormatter = nil
 
-local entries = {}      -- [ruleId] = { id, raw, container, unit, filter, slots = { A, B }, outer }
-local entryOrder = {}   -- ordered list of ruleIds
+local entries = {}          -- [ruleId] = { id, raw, container, unit, filter, keyA, keyB, btnA, btnB, maskA, maskB, autoOuter }
+local entryOrder = {}       -- ordered list of ruleIds
 local latestSettings = {}
+local pendingApply = false
+local pendingRegs = {}      -- deferred registerRule calls queued during combat lockdown
+local pendingRemovals = {}  -- deferred removeRule calls queued during combat lockdown
+local pendingTargetRefresh = false
+
+local function inLockdown()
+	return InCombatLockdown and InCombatLockdown() or false
+end
 
 local function loadAuraContainerAddon()
 	local loader = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
@@ -30,10 +40,10 @@ local function loadAuraContainerAddon()
 	return ok and (loaded == true or reason == "ALREADY_LOADED")
 end
 
-local function createContainer(name, unit)
-	local ok, c = pcall(CreateFrame, "AuraContainer", name, anchor, "CustomAuraContainerTemplate")
+local function createContainer(name, unit, parentFrame)
+	local ok, c = pcall(CreateFrame, "AuraContainer", name, parentFrame or anchor, "CustomAuraContainerTemplate")
 	if not (ok and c and c.AddAuraSlot and c.SetUnit) then return nil end
-	c:SetAllPoints(anchor)
+	c:SetAllPoints(parentFrame or anchor)
 	c:SetUnit(unit)
 	if c.SetEnabled then pcall(c.SetEnabled, c, true) end
 	return c
@@ -68,7 +78,18 @@ local function texForArt(art, side)
 	return ns.TEX[sk] or ns.TEX.arcane
 end
 
-local function configureButtonVisuals(btn, eff, side, outerOffset, settings, showTimerText, minApps, showSpentGhost)
+local function computeWantOn(eff, settings)
+	local allowBurst = (eff.category ~= "burst") or (settings.showBurst ~= false)
+	return (not paused)
+		and (settings.enabled ~= false)
+		and (settings.overlayEnabled ~= false)
+		and eff.enabled
+		and eff.showOverlay
+		and allowBurst
+		and (eff.position ~= "NONE")
+end
+
+local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerOffset, settings, showTimerText, minApps, showSpentGhost)
 	if not btn then return end
 	local pi = btn.pulsableItem
 	local appBar = pi and pi.applicationBar
@@ -87,17 +108,19 @@ local function configureButtonVisuals(btn, eff, side, outerOffset, settings, sho
 	local h = isHoriz and shortSide or longSide
 	local outerPx = math.floor((outerOffset or 0) * shortSide + 0.5)
 
-	local parent = btn:GetParent() or anchor
-	btn:ClearAllPoints()
-	btn:SetSize(w, h)
-	if side == "LEFT" then
-		btn:SetPoint("RIGHT", parent, "LEFT", -outerPx, 0)
-	elseif side == "RIGHT" then
-		btn:SetPoint("LEFT", parent, "RIGHT", outerPx, 0)
-	elseif side == "TOP" then
-		btn:SetPoint("BOTTOM", parent, "TOP", 0, outerPx)
-	else
-		btn:SetPoint("TOP", parent, "BOTTOM", 0, -outerPx)
+	if not inLockdown() then
+		local parent = btn:GetParent() or anchor
+		btn:ClearAllPoints()
+		btn:SetSize(w, h)
+		if side == "LEFT" then
+			btn:SetPoint("RIGHT", parent, "LEFT", -outerPx, 0)
+		elseif side == "RIGHT" then
+			btn:SetPoint("LEFT", parent, "RIGHT", outerPx, 0)
+		elseif side == "TOP" then
+			btn:SetPoint("BOTTOM", parent, "TOP", 0, outerPx)
+		else
+			btn:SetPoint("TOP", parent, "BOTTOM", 0, -outerPx)
+		end
 	end
 
 	local texPath = texForArt(eff.art, side)
@@ -133,7 +156,7 @@ local function configureButtonVisuals(btn, eff, side, outerOffset, settings, sho
 		gtex:SetShown(showInnerGhost)
 	end
 
-	-- Duration StatusBar + MaskTexture real-time drain (works natively even with secret durations!)
+	-- Duration StatusBar + MaskTexture real-time drain (attach/detach cleanly when toggled!)
 	local durBar = appBar.durationBar
 	local mask = appBar.durationMask
 	if durBar then
@@ -144,9 +167,22 @@ local function configureButtonVisuals(btn, eff, side, outerOffset, settings, sho
 			pcall(durBar.SetFillStyle, durBar, style)
 		end
 	end
-	if mask then
-		mask:SetTexture(isHoriz and ns.TEX.mask_h or ns.TEX.mask_v)
-		mask:SetShown(useDrain)
+	if mask and ctex then
+		mask:SetTexture(isHoriz and ns.TEX.mask_h or ns.TEX.mask_v, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		local mKey = isSecondary and "maskB" or "maskA"
+		if useDrain then
+			if not entry[mKey] and ctex.AddMaskTexture then
+				pcall(ctex.AddMaskTexture, ctex, mask)
+				entry[mKey] = true
+			end
+			mask:Show()
+		else
+			if entry[mKey] and ctex.RemoveMaskTexture then
+				pcall(ctex.RemoveMaskTexture, ctex, mask)
+				entry[mKey] = false
+			end
+			mask:Hide()
+		end
 	end
 
 	-- Stack threshold via native ApplicationBar (e.g. Fingers of Frost: 1 stack = Left, 2 stacks = Right!)
@@ -158,7 +194,7 @@ local function configureButtonVisuals(btn, eff, side, outerOffset, settings, sho
 			pcall(appBar.SetFillStyle, appBar, Enum.StatusBarFillStyle.Standard)
 		end
 	end
-	if btn.SetApplicationBar then
+	if not inLockdown() and btn.SetApplicationBar then
 		if apps > 0 then
 			pcall(btn.SetApplicationBar, btn, appBar, { minApplications = apps, maxApplications = apps })
 		else
@@ -166,7 +202,7 @@ local function configureButtonVisuals(btn, eff, side, outerOffset, settings, sho
 		end
 	end
 
-	-- Clean single countdown text (no duplicate icon!)
+	-- Clean single countdown text on primary slot ONLY (alpha=0 guarantees Blizzard internal :Show() never leaks it!)
 	local dText = appBar.durationText
 	if dText then
 		dText:ClearAllPoints()
@@ -177,6 +213,7 @@ local function configureButtonVisuals(btn, eff, side, outerOffset, settings, sho
 		else
 			dText:SetPoint("TOP", btn, "BOTTOM", 0, 10)
 		end
+		dText:SetAlpha(showTimer and 1 or 0)
 		dText:SetShown(showTimer)
 	end
 end
@@ -201,20 +238,29 @@ local function initSlotFrame(btn, entry, isSecondary)
 			local ok, sbTex = pcall(durBar.GetStatusBarTexture, durBar)
 			if ok and sbTex then mask:SetAllPoints(sbTex) end
 		end
-		if ctex.AddMaskTexture then pcall(ctex.AddMaskTexture, ctex, mask) end
+		if ctex.AddMaskTexture then
+			pcall(ctex.AddMaskTexture, ctex, mask)
+			entry[isSecondary and "maskB" or "maskA"] = true
+		end
 		if btn.SetDurationBar then
 			local dir = (Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime) or 1
 			pcall(btn.SetDurationBar, btn, durBar, { direction = dir })
 		end
 	end
 
+	-- Only bind SetDurationText on the primary slot (btnA), never duplicate timers on secondary slot (btnB)!
 	local dText = appBar.durationText
-	if dText and btn.SetDurationText then
-		local fmt = ensureFormatter()
-		if fmt then
-			pcall(btn.SetDurationText, btn, dText, { textFormatter = fmt })
+	if dText then
+		if (not isSecondary) and btn.SetDurationText then
+			local fmt = ensureFormatter()
+			if fmt then
+				pcall(btn.SetDurationText, btn, dText, { textFormatter = fmt })
+			else
+				pcall(btn.SetDurationText, btn, dText)
+			end
 		else
-			pcall(btn.SetDurationText, btn, dText)
+			dText:SetAlpha(0)
+			dText:Hide()
 		end
 	end
 
@@ -227,17 +273,20 @@ local function initSlotFrame(btn, entry, isSecondary)
 	else
 		entry.btnA = btn
 	end
+
 	-- Configure immediately in case Blizzard lazily initialized or recycled this pooled frame!
 	if entry.raw and latestSettings then
 		local eff = P.effectiveRule(entry.raw, latestSettings.rules and latestSettings.rules[entry.id])
+		local wantOn = computeWantOn(eff, latestSettings)
 		local outer = eff.outerOffset or entry.autoOuter or 0
 		if isSecondary then
 			local appsB = (eff.position == "BOTH" and eff.splitByStacks) and 2 or (eff.minStacks or 0)
-			configureButtonVisuals(btn, eff, "RIGHT", outer, latestSettings, false, appsB, eff.position == "BOTH" and eff.splitByStacks)
+			local showGhost = wantOn and eff.position == "BOTH" and eff.splitByStacks == true
+			configureButtonVisuals(btn, entry, true, eff, "RIGHT", outer, latestSettings, false, appsB, showGhost)
 		else
 			local sideA = (eff.position == "BOTH" or eff.position == "NONE") and "LEFT" or eff.position
 			local appsA = (eff.position == "BOTH" and eff.splitByStacks) and 1 or (eff.minStacks or 0)
-			configureButtonVisuals(btn, eff, sideA, outer, latestSettings, true, appsA, false)
+			configureButtonVisuals(btn, entry, false, eff, sideA, outer, latestSettings, true, appsA, false)
 		end
 	end
 end
@@ -268,11 +317,11 @@ local function addSlot(container, slotKey, filter, includeIds, entry, isSecondar
 		},
 	}
 	local ok, btn = pcall(container.AddAuraSlot, container, slotKey, filter, opts)
-	if ok and btn then
+	if not ok then return false end
+	if type(btn) == "table" then
 		if isSecondary then entry.btnB = btn else entry.btnA = btn end
-		return true
 	end
-	return false
+	return true
 end
 
 local function updateContainerAlpha()
@@ -284,18 +333,14 @@ local function updateContainerAlpha()
 	else
 		anchor:SetAlpha(1)
 	end
+	if targetWrap then
+		targetWrap:SetAlpha(targetValidHostile and 1 or 0)
+	end
 end
 
 local function applyEntry(entry, settings)
 	local eff = P.effectiveRule(entry.raw, settings.rules and settings.rules[entry.id])
-	local allowBurst = (eff.category ~= "burst") or (settings.showBurst ~= false)
-	local wantOn = (not paused)
-		and (settings.enabled ~= false)
-		and (settings.overlayEnabled ~= false)
-		and eff.enabled
-		and eff.showOverlay
-		and allowBurst
-		and (eff.position ~= "NONE")
+	local wantOn = computeWantOn(eff, settings)
 
 	local c = entry.container
 	local pos = eff.position
@@ -320,13 +365,13 @@ local function applyEntry(entry, settings)
 
 	local spentGhostB = (wantOn and pos == "BOTH" and eff.splitByStacks == true)
 	if entry.btnA then
-		configureButtonVisuals(entry.btnA, eff, sideA, outer, settings, true, appsA, false)
+		configureButtonVisuals(entry.btnA, entry, false, eff, sideA, outer, settings, true, appsA, false)
 	end
 	if entry.btnB then
-		configureButtonVisuals(entry.btnB, eff, sideB, outer, settings, false, appsB, spentGhostB)
+		configureButtonVisuals(entry.btnB, entry, true, eff, sideB, outer, settings, false, appsB, spentGhostB)
 	end
 
-	if c and c.SetAuraSlotEnabled then
+	if not inLockdown() and c and c.SetAuraSlotEnabled then
 		pcall(c.SetAuraSlotEnabled, c, entry.keyA, onA)
 		pcall(c.SetAuraSlotEnabled, c, entry.keyB, onB)
 	end
@@ -355,8 +400,13 @@ function AuraEngine.init()
 	anchor:SetFrameStrata("MEDIUM")
 	anchor:EnableMouse(false)
 
-	playerContainer = createContainer("SpellForeverPlayerAuraContainer", "player")
-	targetContainer = createContainer("SpellForeverTargetAuraContainer", "target")
+	targetWrap = CreateFrame("Frame", "SpellForeverTargetAuraWrap", anchor)
+	targetWrap:SetAllPoints(anchor)
+	targetWrap:EnableMouse(false)
+	targetWrap:SetAlpha(0)
+
+	playerContainer = createContainer("SpellForeverPlayerAuraContainer", "player", anchor)
+	targetContainer = createContainer("SpellForeverTargetAuraContainer", "target", targetWrap)
 	if not (playerContainer and targetContainer) then
 		anchor:Hide()
 		active = false
@@ -385,6 +435,11 @@ function AuraEngine.registerRule(rule, settings, autoOuter)
 	local includeIds = buildIncludeSpellIDs(rule)
 	if not includeIds then return false end
 
+	if inLockdown() then
+		pendingRegs[rule.id] = { rule = rule, settings = settings, autoOuter = autoOuter }
+		return false
+	end
+
 	local container = (rule.trigger == "target_debuff") and targetContainer or playerContainer
 	local filter = (rule.trigger == "buff") and "HELPFUL" or "HARMFUL"
 	local keyA = "sf_" .. rule.id .. "_A"
@@ -398,11 +453,13 @@ function AuraEngine.registerRule(rule, settings, autoOuter)
 		keyA = keyA,
 		keyB = keyB,
 		autoOuter = autoOuter or 0,
+		maskA = false,
+		maskB = false,
 	}
 
 	local okA = addSlot(container, keyA, filter, includeIds, entry, false)
-	local okB = addSlot(container, keyB, filter, includeIds, entry, true)
 	if not okA then return false end
+	local okB = addSlot(container, keyB, filter, includeIds, entry, true)
 
 	entries[rule.id] = entry
 	entryOrder[#entryOrder + 1] = rule.id
@@ -418,15 +475,20 @@ function AuraEngine.registerClassRules(playerClass, customRules, settings)
 
 	local function registerOne(r)
 		if r.trigger ~= "buff" and r.trigger ~= "debuff" and r.trigger ~= "target_debuff" then return end
+		local eff = P.effectiveRule(r, latestSettings.rules and latestSettings.rules[r.id])
 		local autoOuter = r.outerOffset
 		if autoOuter == nil then
-			local isHoriz = (r.position == "TOP" or r.position == "BOTTOM")
-			if isHoriz then
-				autoOuter = (horizCount == 0) and 0 or 0.48
-				horizCount = horizCount + 1
+			if eff.enabled and eff.position ~= "NONE" then
+				local isHoriz = (eff.position == "TOP" or eff.position == "BOTTOM")
+				if isHoriz then
+					autoOuter = (horizCount == 0) and 0 or 0.48
+					horizCount = horizCount + 1
+				else
+					autoOuter = (sideCount == 0) and 0 or (sideCount == 1 and 0.56 or 1.08)
+					sideCount = sideCount + 1
+				end
 			else
-				autoOuter = (sideCount == 0) and 0 or (sideCount == 1 and 0.56 or 1.08)
-				sideCount = sideCount + 1
+				autoOuter = 0
 			end
 		end
 		AuraEngine.registerRule(r, latestSettings, autoOuter)
@@ -439,24 +501,45 @@ function AuraEngine.registerClassRules(playerClass, customRules, settings)
 	end
 	if type(customRules) == "table" then
 		for _, r in ipairs(customRules) do
-			registerOne(r)
+			if r.class == playerClass or r.class == "ALL" or not r.class then
+				registerOne(r)
+			end
 		end
 	end
 end
 
 function AuraEngine.removeRule(ruleId)
+	pendingRegs[ruleId] = nil
 	local entry = entries[ruleId]
 	if not entry then return end
+	if inLockdown() then
+		pendingRemovals[ruleId] = true
+		return
+	end
 	if entry.container and entry.container.SetAuraSlotEnabled then
 		pcall(entry.container.SetAuraSlotEnabled, entry.container, entry.keyA, false)
 		pcall(entry.container.SetAuraSlotEnabled, entry.container, entry.keyB, false)
 	end
+	if entry.container and entry.container.RemoveAuraSlot then
+		pcall(entry.container.RemoveAuraSlot, entry.container, entry.keyA)
+		pcall(entry.container.RemoveAuraSlot, entry.container, entry.keyB)
+	end
 	entries[ruleId] = nil
+	for i = #entryOrder, 1, -1 do
+		if entryOrder[i] == ruleId then table.remove(entryOrder, i) end
+	end
 end
 
 function AuraEngine.applySettings(settings)
 	if not active then return end
 	latestSettings = settings or latestSettings
+	updateContainerAlpha()
+
+	if inLockdown() then
+		pendingApply = true
+		return
+	end
+
 	local ox = latestSettings.overlayOffsetX or 0
 	local oy = latestSettings.overlayOffsetY or 0
 	local spread = latestSettings.overlaySpread or 128
@@ -473,9 +556,44 @@ function AuraEngine.applySettings(settings)
 	updateContainerAlpha()
 	if C_Timer and C_Timer.After then
 		C_Timer.After(0, function()
+			if inLockdown() then return end
 			if playerContainer and playerContainer.UpdateAllAuras then pcall(playerContainer.UpdateAllAuras, playerContainer) end
 			if targetContainer and targetContainer.UpdateAllAuras then pcall(targetContainer.UpdateAllAuras, targetContainer) end
 		end)
+	end
+end
+
+function AuraEngine.onTargetChanged(isValidHostileAlive)
+	targetValidHostile = isValidHostileAlive and true or false
+	if not active then return end
+	updateContainerAlpha()
+	if not inLockdown() then
+		if targetContainer and targetContainer.UpdateAllAuras then
+			pcall(targetContainer.UpdateAllAuras, targetContainer)
+		end
+	else
+		pendingTargetRefresh = true
+	end
+end
+
+function AuraEngine.flushPending()
+	if not active or inLockdown() then return end
+	for rid in pairs(pendingRemovals) do
+		pendingRemovals[rid] = nil
+		AuraEngine.removeRule(rid)
+	end
+	for rid, spec in pairs(pendingRegs) do
+		pendingRegs[rid] = nil
+		AuraEngine.registerRule(spec.rule, spec.settings, spec.autoOuter)
+	end
+	if pendingApply then
+		pendingApply = false
+		AuraEngine.applySettings(latestSettings)
+	elseif pendingTargetRefresh then
+		pendingTargetRefresh = false
+		if targetContainer and targetContainer.UpdateAllAuras then
+			pcall(targetContainer.UpdateAllAuras, targetContainer)
+		end
 	end
 end
 
@@ -484,12 +602,18 @@ function AuraEngine.setPaused(isPaused)
 	local p = isPaused and true or false
 	if paused == p then return end
 	paused = p
-	AuraEngine.applySettings(latestSettings)
+	-- Safe alpha toggle works identically inside and outside combat without mutating Blizzard slots!
+	updateContainerAlpha()
 end
 
 function AuraEngine.setCombatState(inCombat)
 	inCombatNow = inCombat and true or false
-	if active then updateContainerAlpha() end
+	if active then
+		updateContainerAlpha()
+		if not inCombatNow then
+			AuraEngine.flushPending()
+		end
+	end
 end
 
 function AuraEngine.getRegisteredCount()

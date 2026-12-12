@@ -16,6 +16,9 @@ local BUTTON_PREFIXES = {
 	{ prefix = "MultiBarBottomRightButton",  count = 12, bind = "MULTIACTIONBAR2BUTTON" },
 	{ prefix = "MultiBarRightButton",        count = 12, bind = "MULTIACTIONBAR3BUTTON" },
 	{ prefix = "MultiBarLeftButton",         count = 12, bind = "MULTIACTIONBAR4BUTTON" },
+	{ prefix = "MultiBar5Button",            count = 12, bind = "MULTIACTIONBAR5BUTTON" },
+	{ prefix = "MultiBar6Button",            count = 12, bind = "MULTIACTIONBAR6BUTTON" },
+	{ prefix = "MultiBar7Button",            count = 12, bind = "MULTIACTIONBAR7BUTTON" },
 	{ prefix = "BT4Button",                  count = 120 },
 	{ prefix = "DominosActionButton",        count = 120 },
 }
@@ -28,53 +31,62 @@ local animFrame = CreateFrame("Frame")
 local animTime = 0
 local activeCount = 0
 
+local function isSecret(v)
+	if ns.isSecret then return ns.isSecret(v) end
+	if issecretvalue and issecretvalue(v) then return true end
+	if issecrettable and issecrettable(v) then return true end
+	if canaccessvalue and not canaccessvalue(v) then return true end
+	return false
+end
+
 local function ensureGlowRoot()
 	if glowRoot then return glowRoot end
 	glowRoot = CreateFrame("Frame", "SpellForeverGlowRoot", UIParent)
 	glowRoot:SetAllPoints(UIParent)
-	glowRoot:SetFrameStrata("HIGH")
+	glowRoot:SetFrameStrata("MEDIUM")
 	glowRoot:EnableMouse(false)
 	return glowRoot
 end
 
 local function safeSpellName(id)
-	if not id then return nil end
+	if isSecret(id) or not id then return nil end
 	if C_Spell and C_Spell.GetSpellName then
 		local ok, name = pcall(C_Spell.GetSpellName, id)
-		if ok and name and not (issecretvalue and issecretvalue(name)) then return name end
+		if ok and not isSecret(name) and name then return name end
 	end
 	if GetSpellInfo then
 		local ok, name = pcall(GetSpellInfo, id)
-		if ok and name and not (issecretvalue and issecretvalue(name)) then return name end
+		if ok and not isSecret(name) and name then return name end
 	end
 	return nil
 end
 
 local function readActionSlot(btn)
 	if not btn then return nil end
-	local slot = btn.action
-	if type(slot) ~= "number" and btn._state_action and type(btn._state_action) == "number" then
-		slot = btn._state_action
+	-- Prefer _state_action first (LibActionButton / Bartender4 / ElvUI live paged slot)
+	local slot = btn._state_action
+	if isSecret(slot) or type(slot) ~= "number" then
+		slot = btn.action
 	end
-	if type(slot) ~= "number" and btn.GetAttribute then
+	if (isSecret(slot) or type(slot) ~= "number") and btn.GetAttribute then
 		local ok, v = pcall(btn.GetAttribute, btn, "action")
-		if ok and type(v) == "number" then slot = v end
+		if ok and not isSecret(v) and type(v) == "number" then slot = v end
 	end
-	if type(slot) == "number" and slot > 0 then return slot end
+	if not isSecret(slot) and type(slot) == "number" and slot > 0 then return slot end
 	return nil
 end
 
 local function readButtonKeybind(btn, bindPrefix, index)
 	if btn and btn.HotKey and btn.HotKey.GetText then
 		local ok, txt = pcall(btn.HotKey.GetText, btn.HotKey)
-		if ok and type(txt) == "string" and txt ~= "" and not (issecretvalue and issecretvalue(txt)) then
+		if ok and not isSecret(txt) and type(txt) == "string" and txt ~= "" then
 			local short = P.shortenKeybind(txt)
 			if short ~= "" then return short end
 		end
 	end
 	if bindPrefix and index and GetBindingKey then
 		local ok, key = pcall(GetBindingKey, bindPrefix .. index)
-		if ok and type(key) == "string" and key ~= "" then
+		if ok and not isSecret(key) and type(key) == "string" and key ~= "" then
 			return P.shortenKeybind(key)
 		end
 	end
@@ -84,23 +96,36 @@ end
 local function inspectButton(btn, bindPrefix, index)
 	local slot = readActionSlot(btn)
 	if not slot or not GetActionInfo then return nil end
-	local ok, actionType, id = pcall(GetActionInfo, slot)
-	if not ok or not actionType then return nil end
-	if issecretvalue and (issecretvalue(actionType) or issecretvalue(id)) then return nil end
+	local ok, actionType, id, subType = pcall(GetActionInfo, slot)
+	if not ok or isSecret(actionType) or isSecret(id) or isSecret(subType) or not actionType then return nil end
 
 	local spellId, spellName
 	if actionType == "spell" then
 		spellId = id
 		spellName = safeSpellName(id)
-	elseif actionType == "macro" and GetMacroSpell then
-		local mok, mNameOrId, _, mId = pcall(GetMacroSpell, id)
-		if mok and mNameOrId and not (issecretvalue and issecretvalue(mNameOrId)) then
-			if type(mNameOrId) == "number" then
-				spellId = mNameOrId
-				spellName = safeSpellName(mNameOrId)
-			else
-				spellName = mNameOrId
-				spellId = type(mId) == "number" and mId or nil
+	elseif actionType == "macro" then
+		-- Since WoW 10.2 (incl. Forever 1.60.1 & Classic Era 1.15.9), spell macros return ("macro", spellID, "spell")!
+		if subType == "spell" and type(id) == "number" and id > 0 then
+			spellId = id
+			spellName = safeSpellName(id)
+		elseif GetMacroSpell then
+			local macroIdx = id
+			if GetActionText and GetMacroIndexByName then
+				local tok, mText = pcall(GetActionText, slot)
+				if tok and not isSecret(mText) and type(mText) == "string" and mText ~= "" then
+					local iok, idx = pcall(GetMacroIndexByName, mText)
+					if iok and not isSecret(idx) and type(idx) == "number" and idx > 0 then macroIdx = idx end
+				end
+			end
+			local mok, mNameOrId, _, mId = pcall(GetMacroSpell, macroIdx)
+			if mok and not isSecret(mNameOrId) and mNameOrId then
+				if type(mNameOrId) == "number" then
+					spellId = mNameOrId
+					spellName = safeSpellName(mNameOrId)
+				elseif type(mNameOrId) == "string" then
+					spellName = mNameOrId
+					spellId = (not isSecret(mId) and type(mId) == "number") and mId or nil
+				end
 			end
 		end
 	end
@@ -134,7 +159,7 @@ function Glow.scanButtons()
 		end
 	end
 
-	for bar = 1, 10 do
+	for bar = 1, 15 do
 		local base = "ElvUI_Bar" .. bar .. "Button"
 		if _G[base .. "1"] then
 			for i = 1, 12 do addBtn(base .. i) end
@@ -144,13 +169,16 @@ end
 
 function Glow.getKeybindForRule(rule, resolvedGlowNames)
 	if not rule then return "" end
+	local fallback = ""
 	for i = 1, #scannedButtons do
 		local info = scannedButtons[i]
 		if info.keybind ~= "" and P.matchesGlowSpell(rule, info.spellId, info.spellName, resolvedGlowNames) then
-			return info.keybind
+			local okV, vis = pcall(function() return info.btn and info.btn.IsVisible and info.btn:IsVisible() end)
+			if okV and not isSecret(vis) and vis then return info.keybind end
+			if fallback == "" then fallback = info.keybind end
 		end
 	end
-	return ""
+	return fallback
 end
 
 local function ensureGlowFrame(btn)
@@ -234,25 +262,37 @@ local function applyStyleVisibility(gf, style)
 end
 
 local function syncGlowPosition(gf, btn)
-	if not (btn and btn.IsVisible and btn:IsVisible()) then
+	if not (btn and btn.IsVisible) then
 		gf:Hide()
 		return false, 36, 36
 	end
-	local cx, cy = btn.GetCenter and btn:GetCenter()
-	if type(cx) ~= "number" or type(cy) ~= "number" then
+	local okV, vis = pcall(btn.IsVisible, btn)
+	if not okV or isSecret(vis) or not vis then
+		gf:Hide()
+		return false, 36, 36
+	end
+	local okC, cx, cy = pcall(btn.GetCenter, btn)
+	if not okC or isSecret(cx) or isSecret(cy) or type(cx) ~= "number" or type(cy) ~= "number" then
 		gf:Hide()
 		return false, 36, 36
 	end
 	local uiScale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
-	local bScale = (btn.GetEffectiveScale and btn:GetEffectiveScale()) or uiScale
+	local okS, bScale = pcall(function() return btn.GetEffectiveScale and btn:GetEffectiveScale() end)
+	if not okS or isSecret(bScale) or type(bScale) ~= "number" then bScale = uiScale end
 	local ratio = (uiScale > 0) and (bScale / uiScale) or 1
-	local bw = ((btn.GetWidth and btn:GetWidth()) or 36) * ratio
-	local bh = ((btn.GetHeight and btn:GetHeight()) or 36) * ratio
+	local okW, rawW = pcall(function() return btn.GetWidth and btn:GetWidth() end)
+	local okH, rawH = pcall(function() return btn.GetHeight and btn:GetHeight() end)
+	local bw = ((okW and not isSecret(rawW) and type(rawW) == "number" and rawW) or 36) * ratio
+	local bh = ((okH and not isSecret(rawH) and type(rawH) == "number" and rawH) or 36) * ratio
+	local px, py = cx * ratio, cy * ratio
 
-	gf:ClearAllPoints()
-	gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx * ratio, cy * ratio)
-	gf:SetSize(bw + 12, bh + 12)
-	gf:Show()
+	if gf._lastPx ~= px or gf._lastPy ~= py or gf._lastW ~= bw or gf._lastH ~= bh then
+		gf._lastPx, gf._lastPy, gf._lastW, gf._lastH = px, py, bw, bh
+		gf:ClearAllPoints()
+		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", px, py)
+		gf:SetSize(bw + 12, bh + 12)
+	end
+	if not gf:IsShown() then gf:Show() end
 	return true, bw, bh
 end
 

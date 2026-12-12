@@ -68,15 +68,15 @@ Version 0.1.0. Everything runs inside the game. No external desktop app and no i
 
 ---
 
-## Mouse Cursor HUD
+## Mouse Cursor HUD & Comet Sparkle Studio
 
-Keep track of your cursor in raids, dungeons, and PvP with a clean, distraction-free ring:
+Keep track of your cursor in raids, dungeons, and PvP with **14 selectable cursor cores/rings** and **12 shooting-star Comet / Sparkle particle trails**:
 
-- **Combat-First Activation:** Activates immediately on `PLAYER_REGEN_DISABLED` with zero lag (default `Combat Only`, also selectable as `Always Visible` or `Proc Active Only`) and previews live whenever the **Mouse HUD** tab is open.
-- **Automatic Class Themes (`Auto by Class`):** Tailored ring geometry and class color out of the box for all 9 classes.
-- **5 Selectable Geometries:** Switch live anytime between **Arcane Rune Ring**, **Combat Reticle**, **Twin Crescent**, **Luminous Halo**, and **Minimal Ring**.
-- **Dynamic Proc Flare & Inner GCD / Cast Sweep:** Flares into the active proc's color and speeds up rotation on procs, with an optional inner circular GCD and spell cast/channel sweep.
-- **Crisp Pixel Sizing:** `36px`, `48px`, `62px`, or `78px` presets with custom color swatches and opacity control.
+- **Combat-First Activation:** Activates immediately on `PLAYER_REGEN_DISABLED` with zero lag (default `Combat Only`, also selectable as `Always Visible` or `Proc Active Only`) and previews live whenever the **Mouse HUD** tab or style/trail gallery is open.
+- **14 Center Ring & Sparkle Core Styles:** Choose from **Auto (By Class)**, **Comet Starburst**, **Supernova Flare**, **Arcane Rune Ring**, **Combat Reticle**, **Twin Crescent**, **Luminous Halo**, **Minimal Ring**, **Glacial Snowflake**, **Solar Phoenix**, **Cosmic Void Spiral**, **Dalaran Hex Sigil**, **Spectral Orb**, or **Trail Only (No Ring)**.
+- **Twinkling Sparkle Comet Head + 12 Shooting-Star Trails:** Layers a bright white-hot starburst core directly on the cursor tip *(WoW does not allow addons to remove the OS gauntlet cursor itself)* with a zero-GC, distance-interpolated particle trail: **Starlight Comet**, **Fairy Stardust**, **Rainbow Prism**, **Phoenix Flame**, **Frost Crystals**, **Arcane Orbs**, **Storm Lightning**, **Void Rift Wisps**, **Seraphim Gleam**, **Emerald Spirit**, **Crimson Fury**, or **Off** — plus **4 trail lengths** (`Short`, `Medium`, `Long`, `Comet Tail`) and 1-click quick presets.
+- **Dynamic Proc Flare & Inner GCD / Cast Sweep:** Flares into the active proc's color and speeds up rotation on procs (toggleable), with an optional inner circular GCD and spell cast/channel sweep (Midnight secret-safe duration fallback included).
+- **Crisp Pixel Sizing:** `36px`, `48px`, `62px`, or `78px` presets with 9 color swatches and opacity control.
 
 ---
 

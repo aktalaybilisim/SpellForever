@@ -54,6 +54,12 @@ local function frameMethod(k)
 		end
 		self._events = self._events or {}; self._events[ev] = true
 	end end
+	if k == "RegisterUnitEvent" then return function(self, ev)
+		if ev == "COMBAT_LOG_EVENT_UNFILTERED" then
+			error("FORBIDDEN on WoW Forever 1.60: RegisterUnitEvent(COMBAT_LOG_EVENT_UNFILTERED)", 2)
+		end
+		self._events = self._events or {}; self._events[ev] = true
+	end end
 	if k == "UnregisterEvent" then return function(self, ev) if self._events then self._events[ev] = nil end end end
 	if k == "CreateTexture" or k == "CreateFontString" or k == "CreateAnimationGroup" then return function() return frameStub() end end
 	if k == "SetText" then return function(self, s) self._text = s end end
@@ -221,9 +227,11 @@ CombatLogGetCurrentEventInfo = function()
 	return nil
 end
 
--- Secret value simulator for Retail Midnight safety
+-- Secret value simulator for WoW Forever 1.60 / Retail Midnight safety (tests table, string, and number secret primitives!)
 local SECRET_TOKEN = {}
-issecretvalue = function(v) return v == SECRET_TOKEN end
+local SECRET_STR = "__SECRET_AURA_NAME__"
+local SECRET_NUM = 987654321
+issecretvalue = function(v) return v == SECRET_TOKEN or v == SECRET_STR or v == SECRET_NUM end
 
 C_UnitAuras = {
 	GetAuraDataByIndex = function(unit, idx, filter)
@@ -244,8 +252,8 @@ btn2.action = 2
 btn2.HotKey = frameStub(); btn2.HotKey:SetText("F")
 
 GetActionInfo = function(slot)
-	if slot == 1 then return "spell", 11366 end -- Pyroblast
-	if slot == 2 then return "macro", 10 end    -- Macro casting Ice Lance
+	if slot == 1 then return "spell", 11366 end           -- Pyroblast
+	if slot == 2 then return "macro", 30455, "spell" end  -- WoW 10.2+ / Forever 1.60 spell macro -> Ice Lance!
 	return nil
 end
 GetMacroSpell = function(id)
@@ -305,12 +313,14 @@ fakeBuffs = {
 fire("UNIT_AURA", "player", SECRET_TOKEN)
 expect(ns.Overlay.getVisibleSlotCount() == 2, "Hot Streak still renders even when duration/stacks/updateInfo are secret!")
 
--- Case 3b: Completely secret aura ignored, BUT native server SPELL_ACTIVATION_OVERLAY_GLOW_SHOW still fires overlay!
+-- Case 3b: Completely secret aura (including secret primitive string/number!) ignored, BUT native server glow still fires!
+fire("UNIT_SPELLCAST_START", SECRET_TOKEN)
+fire("UNIT_SPELLCAST_SUCCEEDED", SECRET_TOKEN, nil, SECRET_NUM)
 fakeBuffs = {
-	{ spellId = SECRET_TOKEN, name = SECRET_TOKEN, duration = 10, expirationTime = clock + 5 },
+	{ spellId = SECRET_NUM, name = SECRET_STR, duration = SECRET_NUM, expirationTime = SECRET_NUM },
 }
 fire("UNIT_AURA", "player")
-expect(ns.Overlay.getVisibleSlotCount() == 0, "Completely secret aura safely ignored without crash")
+expect(ns.Overlay.getVisibleSlotCount() == 0, "Completely secret primitive string/number aura safely ignored without crash")
 fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 11366) -- Pyroblast server glow!
 expect(ns.Overlay.getVisibleSlotCount() == 2, "Server SPELL_ACTIVATION_OVERLAY_GLOW_SHOW triggers Hot Streak overlay even with secret auras!")
 fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 11366)
@@ -334,6 +344,7 @@ local cdmIcon = frameStub("FakeCdmIcon")
 cdmIcon.cooldownID = 777
 cdmIcon.isActive = true
 BuffIconCooldownViewer = frameStub("BuffIconCooldownViewer")
+BuffIconCooldownViewer._protected = true -- verify ZERO combat-lockdown SetAlpha calls on protected Blizzard CDM!
 BuffIconCooldownViewer.itemFramePool = {
 	EnumerateActive = function()
 		local done = false
@@ -345,8 +356,11 @@ BuffIconCooldownViewer.itemFramePool = {
 fire("UNIT_AURA", "player")
 expect(ns.Overlay.getVisibleSlotCount() == 2, "WoW Forever 1.60 Fingers of Frost (400669) triggers Left+Right Frost arcs via Cooldown Manager even when auras are secret!")
 expect(ns.Glow.getActiveCount() == 1, "Ice Lance macro button glows during CDM Fingers of Frost proc!")
-expect(BuffIconCooldownViewer:GetAlpha() == 0, "Blizzard BuffIconCooldownViewer faded cleanly to alpha=0 when Spell Forever is active")
--- Opening Blizzard Edit Mode restores Blizzard CDM visibility cleanly!
+expectNoCombatViolations("ZERO combat-lockdown violations on protected Blizzard BuffIconCooldownViewer during combat!")
+-- Leave combat briefly to verify out-of-combat Blizzard CDM alpha fade & Edit Mode restore!
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
+expect(BuffIconCooldownViewer:GetAlpha() == 0, "Blizzard BuffIconCooldownViewer fades cleanly to alpha=0 once out of combat lockdown")
 EditModeManagerFrame = frameStub("EditModeManagerFrame")
 EditModeManagerFrame:Show()
 ns.Core.syncBlizzardCdmVisibility()
@@ -355,12 +369,14 @@ EditModeManagerFrame:Hide()
 ns.Core.syncBlizzardCdmVisibility()
 expect(BuffIconCooldownViewer:GetAlpha() == 0, "Blizzard BuffIconCooldownViewer hides again after Edit Mode closes")
 EditModeManagerFrame = nil
+inCombat = true
+fire("PLAYER_REGEN_DISABLED")
 cdmIcon.isActive = false
 fire("UNIT_AURA", "player")
 expect(ns.Overlay.getVisibleSlotCount() == 0, "Fingers of Frost clears immediately when CDM icon deactivates")
 C_Secrets = nil; C_CooldownViewer = nil; BuffIconCooldownViewer = nil
 
--- Case 3e: Secret-safe Fire Mage Hot Streak via castTime ratio (Pyroblast vs Fireball!)
+-- Case 3e: Secret-safe Fire Mage Hot Streak via castTime ratio (Pyroblast vs Fireball — requires knowing Pyroblast!)
 local fakeCastTimes = { Pyroblast = 6000, Fireball = 3000 }
 C_Spell = {
 	GetSpellInfo = function(q)
@@ -370,6 +386,12 @@ C_Spell = {
 	end,
 	GetSpellName = function(id) return (id == 11366 and "Pyroblast") or (id == 133 and "Fireball") or nil end,
 }
+knownSpells[11366] = false
+fakeCastTimes.Pyroblast = 0
+fire("UNIT_AURA", "player")
+expect(ns.Overlay.getVisibleSlotCount() == 0, "Frost/Arcane Mage without Pyroblast NEVER false-triggers Hot Streak via castTimeRatio!")
+knownSpells[11366] = true
+fakeCastTimes.Pyroblast = 6000
 fire("UNIT_AURA", "player") -- establish baseline ratio 6000/3000 = 2.0
 expect(ns.Overlay.getVisibleSlotCount() == 0, "Normal Pyroblast cast time does not trigger Hot Streak")
 fakeCastTimes.Pyroblast = 0 -- Hot Streak makes Pyroblast instant!
@@ -410,13 +432,17 @@ expect(ns.Core.db().rules.mage_fingers_of_frost.position == "TOP", "Picking a cr
 _G.SpellForeverArtPicker.resetBtn._OnClick(_G.SpellForeverArtPicker.resetBtn)
 expect(ns.Core.db().rules.mage_fingers_of_frost.art == nil, "Default button cleanly resets rule art back to built-in default")
 
-ns.Core.db().cursorStyle = "crescent"
+ns.Core.db().cursorStyle = "comet_star"
+ns.Core.db().cursorTrail = "rainbow_comet"
 ns.Core.changed()
-expect(ns.CursorHUD.currentStyle() == "crescent", "Player can switch Mouse HUD style live to crescent")
+expect(ns.CursorHUD.currentStyle() == "comet_star", "Player can switch Mouse HUD core style live to Comet Starburst")
+expect(ns.CursorHUD.currentTrail() == "rainbow_comet", "Player can switch Comet Sparkle trail live to Rainbow Prism")
 ns.Core.setTestMode(true, "WARRIOR")
 expect(ns.Overlay.getVisibleSlotCount() >= 3, "Live preview can preview Warrior skills cleanly from any class")
 ns.Core.setTestMode(false)
--- Test panel auto-hide during preview + NONE (Glow Only) preview preserves natural TOP slot!
+-- Test panel auto-hide during preview + timer-race expiry restoration + combat auto-cancel!
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
 ns.UI.toggle()
 expect(_G.SpellForeverMain:IsShown() == true, "Main window opens cleanly")
 ns.Core.setRuleOverride("mage_clearcasting", "position", "NONE")
@@ -425,17 +451,30 @@ ns.Core.previewRule("mage_clearcasting")
 expect(_G.SpellForeverMain:IsShown() == false, "Main window auto-hides while previewing overlays")
 expect(_G.SpellForeverPreviewBar:IsShown() == true, "Floating top Back-to-Panel bar shows during preview")
 expect(ns.Core.activeActivations()[1].position == "TOP", "TOP rule set to Glow Only still previews cleanly in its natural TOP slot (never mimics FoF sides!)")
-ns.Core.stopPreview()
-expect(_G.SpellForeverMain:IsShown() == true, "Main window automatically restores when preview stops")
-expect(_G.SpellForeverPreviewBar:IsShown() == false, "Floating top preview bar hides when returning to panel")
+-- Simulate the 4.0s-4.1s timer race: Core.evaluate() fires at 4.02s before C_Timer.After -> MUST still restore panel!
+advance(4.02)
+ns.Core.evaluate()
+expect(_G.SpellForeverMain:IsShown() == true, "Main window restores cleanly even when Core.evaluate expires preview before timer")
+expect(_G.SpellForeverPreviewBar:IsShown() == false, "Floating top preview bar hides cleanly on timer-race expiry")
+-- Simulate entering combat during preview -> cancels preview and NEVER pops main window mid-combat!
+ns.UI.hideForPreview("Preview")
+ns.Core.setTestMode(true, "MAGE")
+inCombat = true
+fire("PLAYER_REGEN_DISABLED")
+expect(ns.Core.isTestMode() == false, "Entering combat immediately cancels active preview so real procs are never suppressed")
+expect(_G.SpellForeverPreviewBar:IsShown() == false, "Preview bar hides immediately when entering combat")
+expect(_G.SpellForeverMain:IsShown() == false, "Main window NEVER pops open mid-combat when preview cancels")
 ns.Core.clearRuleOverride("mage_clearcasting", "position")
-ns.UI.toggle()
 
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
 SlashCmdList["SPELLFOREVER"]("test")
 expect(ns.Core.isTestMode() == true, "/sf test enables live preview mode")
 expect(ns.Overlay.getVisibleSlotCount() >= 3, "Live preview renders balanced Mage side + top crown showcase")
 SlashCmdList["SPELLFOREVER"]("test")
 expect(ns.Core.isTestMode() == false, "/sf test again stops preview")
+inCombat = true
+fire("PLAYER_REGEN_DISABLED")
 
 -- Scenario 5: Leave combat -> Mouse HUD hides IMMEDIATELY even if UnitAffectingCombat lags 1 frame on PLAYER_REGEN_ENABLED!
 fakeBuffs = {}

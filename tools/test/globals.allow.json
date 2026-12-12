@@ -5,7 +5,10 @@
   "SpellForever_ToggleLock",
   "SpellForever_OnAddonCompartmentClick",
   "GetActionInfo",
+  "GetActionText",
   "GetMacroSpell",
+  "GetMacroIndexByName",
+  "GetSpellPowerCost",
   "GetBindingKey",
   "GetCursorPosition",
   "GetSpellTexture",
@@ -17,6 +20,7 @@
   "C_Secrets",
   "GetCVarBool",
   "canaccessvalue",
+  "issecrettable",
   "C_UnitAuras",
   "UnitAura",
   "UnitGUID",
@@ -46,6 +50,5 @@
   "Enum",
   "AuraContainerSortMethod",
   "AuraContainerSortDirection",
-  "EditModeManagerFrame",
-  "C_UIFileAsset"
+  "EditModeManagerFrame"
 ]

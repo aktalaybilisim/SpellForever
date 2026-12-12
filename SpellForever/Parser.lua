@@ -48,8 +48,8 @@ end
 -- Formats remaining duration cleanly without Lua 5.3 float formatting quirks.
 function Parser.formatTimer(sec)
 	if type(sec) ~= "number" or sec <= 0 then return "" end
-	if sec < 10 then
-		local tenths = math.floor(sec * 10 + 0.5)
+	local tenths = math.floor(sec * 10 + 0.5)
+	if tenths < 100 then
 		local whole = math.floor(tenths / 10)
 		local frac = tenths - whole * 10
 		return format("%d.%d", whole, frac)
@@ -213,18 +213,23 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 
 	for i = 1, #allRules do
 		local rawRule = allRules[i]
-		if rawRule.class == playerClass or rawRule.class == "ALL" or rawRule.custom then
+		local classOk = (rawRule.class == playerClass or rawRule.class == "ALL" or not rawRule.class)
+		if classOk then
 			local rule = Parser.effectiveRule(rawRule, overrides and overrides[rawRule.id])
 			local allowBurst = (rule.category ~= "burst") or (settings.showBurst ~= false)
 			if rule.enabled and allowBurst then
 				local resolved = state.resolvedNames and state.resolvedNames[rule.id]
 				local fired, remaining, duration, stacks, icon, stanceHint = false, 0, 0, 0, nil, nil
+				local matchedUnknownId = false
 				local triggeredAt = now
 
 				if rule.trigger == "buff" then
 					local aura = findMatchingAura(rule, state.playerBuffs, resolved)
 					if aura then
 						fired = true
+						if type(aura.spellId) == "number" and not listHasId(rule.spellIds, aura.spellId) then
+							matchedUnknownId = true
+						end
 						duration = aura.duration or 0
 						if aura.expirationTime and aura.expirationTime > 0 then
 							remaining = math.max(0, aura.expirationTime - now)
@@ -234,16 +239,20 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					elseif state.cdmActiveRules and state.cdmActiveRules[rule.id] then
 						-- Read-only Blizzard Cooldown Manager active buff (works in combat on WoW Forever 1.60!)
 						local cdm = state.cdmActiveRules[rule.id]
-						fired = true
-						triggeredAt = cdm.triggeredAt or now
-						duration = (cdm.duration and cdm.duration > 0) and cdm.duration or (rule.estDuration or 0)
-						if cdm.expires and cdm.expires > now then
-							remaining = math.max(0, cdm.expires - now)
-						elseif duration > 0 then
-							remaining = math.max(0, (triggeredAt + duration) - now)
+						local st = cdm.stacks or 0
+						if st == 0 then st = 1 end
+						if (rule.minStacks or 0) == 0 or st >= rule.minStacks then
+							fired = true
+							triggeredAt = cdm.triggeredAt or now
+							duration = (cdm.duration and cdm.duration > 0) and cdm.duration or (rule.estDuration or 0)
+							if cdm.expires and cdm.expires > now then
+								remaining = math.max(0, cdm.expires - now)
+							elseif duration > 0 then
+								remaining = math.max(0, (triggeredAt + duration) - now)
+							end
+							stacks = cdm.stacks or 0
+							icon = cdm.icon
 						end
-						stacks = cdm.stacks or 0
-						icon = cdm.icon
 					elseif state.freeInstantRules and state.freeInstantRules[rule.id] then
 						fired = true
 						stacks = rule.maxStacks or 0
@@ -255,6 +264,9 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					local aura = findMatchingAura(rule, state.playerDebuffs, resolved)
 					if aura then
 						fired = true
+						if type(aura.spellId) == "number" and not listHasId(rule.spellIds, aura.spellId) then
+							matchedUnknownId = true
+						end
 						duration = aura.duration or 0
 						if aura.expirationTime and aura.expirationTime > 0 then
 							remaining = math.max(0, aura.expirationTime - now)
@@ -268,6 +280,9 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						local aura = findMatchingAura(rule, state.targetDebuffs, resolved)
 						if aura then
 							fired = true
+							if type(aura.spellId) == "number" and not listHasId(rule.spellIds, aura.spellId) then
+								matchedUnknownId = true
+							end
 							duration = aura.duration or 0
 							if aura.expirationTime and aura.expirationTime > 0 then
 								remaining = math.max(0, aura.expirationTime - now)
@@ -337,7 +352,8 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					local pos = rule.position
 					-- Stack-split rules (e.g. Fingers of Frost): at 1 stack Left stays bright while Right fades/dims!
 					local spentRight = (rule.splitByStacks == true and pos == "BOTH" and stacks == 1)
-					local handledNative = state.auraEngineRules and state.auraEngineRules[rule.id] == true
+					-- Suppress Lua overlay only when AuraEngine registered this rule AND we didn't match an unlisted custom ID!
+					local handledNative = (not matchedUnknownId) and state.auraEngineRules and state.auraEngineRules[rule.id] == true
 					active[#active + 1] = {
 						id = rule.id,
 						rule = rule,
@@ -367,20 +383,23 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 	end
 
 	-- Fallback channel: Blizzard native server spell-activation glows (works even when combat auras are secret!).
-	-- For each active server spell ID not already covered by a buff/reactive rule, pick ONLY the single highest-priority
-	-- matching rule (prevents one Pyroblast glow from firing Hot Streak + PoM + Combustion simultaneously!), or synthesize one!
+	-- Deterministic order (exact buff spellIds before glowSpellIds); respects disabled rules (never overrides user OFF!)
+	-- and updates coveredIds after each match so simultaneous OVERLAY_SHOW + GLOW_SHOW never cross-fire unrelated rules.
 	if type(state.serverOverlaySpells) == "table" then
 		local coveredIds = {}
 		local activeRuleIds = {}
-		for i = 1, #active do
-			local r = active[i].rule
-			activeRuleIds[r.id] = true
+		local function markRuleCovered(r)
 			if type(r.spellIds) == "table" then
 				for j = 1, #r.spellIds do coveredIds[r.spellIds[j]] = true end
 			end
 			if type(r.glowSpellIds) == "table" then
 				for j = 1, #r.glowSpellIds do coveredIds[r.glowSpellIds[j]] = true end
 			end
+		end
+		for i = 1, #active do
+			local r = active[i].rule
+			activeRuleIds[r.id] = true
+			markRuleCovered(r)
 		end
 
 		local classArt = {
@@ -390,19 +409,38 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 		local cInfo = ns.CLASS_BY_ID and ns.CLASS_BY_ID[playerClass]
 		local cColor = (cInfo and cInfo.color) or { 0.45, 0.80, 1.00 }
 
+		-- Collect & deterministically sort server spell IDs (exact rule.spellIds hits first so PoM+Pyroblast picks PoM!)
+		local exactAny = {}
+		for i = 1, #allRules do
+			local rr = allRules[i]
+			if (rr.class == playerClass or rr.class == "ALL" or not rr.class) and type(rr.spellIds) == "table" then
+				for j = 1, #rr.spellIds do exactAny[rr.spellIds[j]] = true end
+			end
+		end
+		local sids = {}
 		for sid, info in pairs(state.serverOverlaySpells) do
+			if info and type(sid) == "number" then sids[#sids + 1] = sid end
+		end
+		table.sort(sids, function(a, b)
+			local ea, eb = exactAny[a] == true, exactAny[b] == true
+			if ea ~= eb then return ea end
+			return a < b
+		end)
+
+		for idx = 1, #sids do
+			local sid = sids[idx]
+			local info = state.serverOverlaySpells[sid]
 			if info and not coveredIds[sid] then
 				local bestRule, bestScore = nil, -1
 				for i = 1, #allRules do
 					local rawRule = allRules[i]
-					if rawRule.class == playerClass or rawRule.class == "ALL" or rawRule.custom then
+					local classOk = (rawRule.class == playerClass or rawRule.class == "ALL" or not rawRule.class)
+					if classOk then
 						local eff = Parser.effectiveRule(rawRule, overrides and overrides[rawRule.id])
-						local allowBurst = (eff.category ~= "burst") or (settings.showBurst ~= false)
-						if eff.enabled and allowBurst and not activeRuleIds[eff.id] then
+						if not activeRuleIds[eff.id] then
 							local exact = listHasId(eff.spellIds, sid)
 							local glowHit = (not exact) and listHasId(eff.glowSpellIds, sid)
 							if exact or glowHit then
-								-- Exact spellId match outranks glowSpellId match; among ties highest priority wins
 								local score = (exact and 1000 or 0) + (eff.priority or 80)
 								if score > bestScore then
 									bestScore = score
@@ -414,28 +452,33 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 				end
 
 				if bestRule then
-					activeRuleIds[bestRule.id] = true
-					local handledNative = state.auraEngineRules and state.auraEngineRules[bestRule.id] == true
-					active[#active + 1] = {
-						id = bestRule.id,
-						rule = bestRule,
-						name = bestRule.name,
-						nameTr = bestRule.nameTr,
-						icon = (type(info) == "table" and info.icon) or bestRule.fallbackIcon,
-						art = bestRule.art,
-						position = bestRule.position,
-						color = bestRule.color,
-						stacks = 0,
-						maxStacks = bestRule.maxStacks or 0,
-						remaining = 0,
-						duration = 0,
-						urgent = false,
-						sound = bestRule.sound,
-						showOverlay = (not handledNative) and bestRule.showOverlay and bestRule.position ~= "NONE",
-						showGlow = bestRule.showGlow,
-						priority = bestRule.priority,
-						triggeredAt = (type(info) == "table" and info.triggeredAt) or now,
-					}
+					-- Respect user disable / showBurst=false: mark covered and do NOT synthesize a bypass overlay!
+					markRuleCovered(bestRule)
+					local allowBurst = (bestRule.category ~= "burst") or (settings.showBurst ~= false)
+					if bestRule.enabled and allowBurst then
+						activeRuleIds[bestRule.id] = true
+						local handledNative = state.auraEngineRules and state.auraEngineRules[bestRule.id] == true
+						active[#active + 1] = {
+							id = bestRule.id,
+							rule = bestRule,
+							name = bestRule.name,
+							nameTr = bestRule.nameTr,
+							icon = (type(info) == "table" and info.icon) or bestRule.fallbackIcon,
+							art = bestRule.art,
+							position = bestRule.position,
+							color = bestRule.color,
+							stacks = 0,
+							maxStacks = bestRule.maxStacks or 0,
+							remaining = 0,
+							duration = 0,
+							urgent = false,
+							sound = bestRule.sound,
+							showOverlay = (not handledNative) and bestRule.showOverlay and bestRule.position ~= "NONE",
+							showGlow = bestRule.showGlow,
+							priority = bestRule.priority,
+							triggeredAt = (type(info) == "table" and info.triggeredAt) or now,
+						}
+					end
 				else
 					local sName = (type(info) == "table" and info.name) or ("Spell #" .. tostring(sid))
 					local sIcon = (type(info) == "table" and info.icon) or "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -656,27 +699,56 @@ function Parser.resolveCursorHUD(settings, playerClass, topActivation, inCombat,
 	end
 
 	local sizePx = CURSOR_SIZE_PX[settings.cursorSize or "medium"] or 48
+	local hideRing = (style == "trail_only")
 	local spinSpeed = 0
-	if settings.cursorSpin ~= false then
+	if settings.cursorSpin ~= false and not hideRing then
 		if procActive and settings.cursorProcReact ~= false then
-			spinSpeed = (style == "crescent" or style == "rune_ring") and 1.85 or 0.90
-		elseif style == "crescent" then
-			spinSpeed = 0.65
-		elseif style == "rune_ring" then
-			spinSpeed = 0.35
+			spinSpeed = (style == "crescent" or style == "rune_ring" or style == "void_vortex" or style == "phoenix_sun") and 1.85 or 1.05
+		elseif style == "crescent" or style == "void_vortex" or style == "phoenix_sun" then
+			spinSpeed = 0.72
+		elseif style == "rune_ring" or style == "hex_sigil" or style == "frost_flake" or style == "dragon_orb" then
+			spinSpeed = 0.38
+		elseif style == "comet_star" or style == "nova_flare" then
+			spinSpeed = 0.55
+		end
+	end
+
+	local trailId = settings.cursorTrail
+	if trailId == nil then trailId = "comet_star" end
+	local trailDef = (ns.CURSOR_TRAIL_BY_ID and ns.CURSOR_TRAIL_BY_ID[trailId]) or nil
+	local trailLenId = settings.cursorTrailLength or "medium"
+	local trailLen = { life = 0.46, step = 6.5, scale = 1.0 }
+	if type(ns.CURSOR_TRAIL_LENGTHS) == "table" then
+		for i = 1, #ns.CURSOR_TRAIL_LENGTHS do
+			if ns.CURSOR_TRAIL_LENGTHS[i].id == trailLenId then
+				trailLen = ns.CURSOR_TRAIL_LENGTHS[i]
+				break
+			end
 		end
 	end
 
 	return {
 		visible = visible,
 		style = style,
-		textureKey = "cursor_" .. style,
+		hideRing = hideRing,
+		textureKey = "cursor_" .. (hideRing and "comet_star" or style),
 		color = color,
 		sizePx = sizePx,
 		alpha = settings.cursorAlpha or 0.85,
 		spinSpeed = spinSpeed,
 		procActive = procActive,
+		procReact = procActive and (settings.cursorProcReact ~= false),
 		urgent = procActive and topActivation.urgent == true or false,
 		showGcd = settings.cursorGcd ~= false,
+		sparkleCore = settings.cursorSparkleCore ~= false,
+		trailId = trailId,
+		trailTex = trailDef and trailDef.tex or nil,
+		trailColor = trailDef and trailDef.color or nil,
+		trailDriftY = trailDef and trailDef.driftY or 0,
+		trailSpread = trailDef and trailDef.spread or 6,
+		trailSpin = trailDef and trailDef.spin or 2.4,
+		trailLife = trailLen.life or 0.46,
+		trailStep = trailLen.step or 6.5,
+		trailScale = trailLen.scale or 1.0,
 	}
 end

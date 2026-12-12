@@ -13,26 +13,30 @@ local lastBlockedSay = -1000
 local lastSoundAt = -1000
 
 local playerClass = "MAGE"
-local playerGUID = nil
 local reactiveWindows = {}   -- [ruleId] = { expires, triggeredAt, targetName }
+local reactiveSuppress = {}  -- [ruleId] = timestamp until re-usable noise is ignored after spend
 local serverOverlaySpells = {} -- [spellId] = { triggeredAt, name, icon } from SPELL_ACTIVATION_OVERLAY_* events
 local cdmActiveRules = {}    -- [ruleId] = { triggeredAt, expires, duration, stacks, icon } from Blizzard Cooldown Manager
 local cdmCache = {}          -- [cooldownID] = ruleId or false
 local cdmHooked = {}         -- [viewer] = true
-local cdmHiddenByUs = {}     -- [viewer] = true when Spell Forever faded Blizzard's viewer alpha to 0
+local cdmHiddenByUs = {}     -- [viewer] = originalAlpha when Spell Forever faded Blizzard's viewer alpha to 0
+local pendingCdmSync = false
+local pendingCdmEval = false
+local pendingGlowScan = false
 local editModeHooked = false
 local castTimePeakRatio = {} -- [spellId] = highest seen castTime/refCastTime ratio (for secret-safe Hot Streak!)
 local cdmTicker = nil
 local lastAuraSecretCount = 0
 local resolvedNames = {}     -- [ruleId] = { [normLocalizedName] = true }
 local resolvedGlowNames = {} -- [ruleId] = { [normLocalizedName] = true }
-local activePrev = {}        -- [ruleId] = { triggeredAt, remaining, name }
+local activePrev = {}        -- [ruleId] = { triggeredAt, expires, name }
 local sessionStats = {}      -- [ruleId] = stat entry
 local recentAuras = {}       -- newest-first list of recently observed buffs/procs for 1-click Catcher!
 local testMode = false
 local previewClass = nil
 local singlePreviewId = nil
 local singlePreviewUntil = 0
+local previewSeq = 0
 local currentActivations = {}
 local combatFlag = false
 
@@ -77,8 +81,10 @@ function Core.activeActivations() return currentActivations end
 -- Cross-client safe API wrappers (WoW Forever 1.60.1, Classic Era 1.15.9, Retail Midnight 12.x)
 
 local function isSecret(v)
+	if ns.isSecret then return ns.isSecret(v) end
 	if issecretvalue and issecretvalue(v) then return true end
-	if canaccessvalue and v ~= nil and not canaccessvalue(v) then return true end
+	if issecrettable and issecrettable(v) then return true end
+	if canaccessvalue and not canaccessvalue(v) then return true end
 	return false
 end
 
@@ -91,39 +97,38 @@ local function aurasAreLocked()
 end
 
 local function hasSecret(...)
-	if not issecretvalue then return false end
 	for i = 1, select("#", ...) do
-		if issecretvalue((select(i, ...))) then return true end
+		if isSecret((select(i, ...))) then return true end
 	end
 	return false
 end
 
 local function safeSpellName(id)
-	if not id then return nil end
+	if isSecret(id) or not id then return nil end
 	if C_Spell and C_Spell.GetSpellName then
 		local ok, name = pcall(C_Spell.GetSpellName, id)
-		if ok and name and not isSecret(name) then return name end
+		if ok and not isSecret(name) and name then return name end
 	end
 	if GetSpellInfo then
 		local ok, name = pcall(GetSpellInfo, id)
-		if ok and name and not isSecret(name) then return name end
+		if ok and not isSecret(name) and name then return name end
 	end
 	return nil
 end
 
 local function safeSpellIcon(id)
-	if not id then return nil end
+	if isSecret(id) or not id then return nil end
 	if C_Spell and C_Spell.GetSpellTexture then
 		local ok, tex = pcall(C_Spell.GetSpellTexture, id)
-		if ok and tex and not isSecret(tex) then return tex end
+		if ok and not isSecret(tex) and tex then return tex end
 	end
 	if GetSpellTexture then
 		local ok, tex = pcall(GetSpellTexture, id)
-		if ok and tex and not isSecret(tex) then return tex end
+		if ok and not isSecret(tex) and tex then return tex end
 	end
 	if GetSpellInfo then
 		local ok, _, _, tex = pcall(GetSpellInfo, id)
-		if ok and tex and not isSecret(tex) then return tex end
+		if ok and not isSecret(tex) and tex then return tex end
 	end
 	return nil
 end
@@ -131,31 +136,52 @@ Core.safeSpellIcon = safeSpellIcon
 Core.safeSpellName = safeSpellName
 
 local function safeIsSpellKnown(id)
-	if not id then return false end
+	if isSecret(id) or not id then return false end
 	if IsSpellKnown then
 		local ok, v = pcall(IsSpellKnown, id)
-		if ok and v then return true end
+		if ok and not isSecret(v) and v then return true end
 	end
 	if IsPlayerSpell then
 		local ok, v = pcall(IsPlayerSpell, id)
-		if ok and v then return true end
+		if ok and not isSecret(v) and v then return true end
 	end
 	if C_SpellBook and C_SpellBook.IsSpellKnown then
 		local ok, v = pcall(C_SpellBook.IsSpellKnown, id)
-		if ok and v then return true end
+		if ok and not isSecret(v) and v then return true end
 	end
 	return false
 end
 
+local function safeIsSpellOffCooldown(idOrName)
+	if isSecret(idOrName) or not idOrName then return true end
+	local dur
+	if C_Spell and C_Spell.GetSpellCooldown then
+		local ok, info = pcall(C_Spell.GetSpellCooldown, idOrName)
+		if ok and not isSecret(info) and type(info) == "table" and not isSecret(info.duration) then
+			dur = info.duration
+		end
+	elseif GetSpellCooldown then
+		local ok, _, d = pcall(GetSpellCooldown, idOrName)
+		if ok and not isSecret(d) then dur = d end
+	end
+	-- Ignore GCD (<= 1.5s) and secret/unavailable cooldowns; only suppress real spell cooldowns (> 1.5s)
+	if type(dur) == "number" and dur > 1.5 then return false end
+	return true
+end
+
 local function safeIsSpellUsable(idOrName)
-	if not idOrName then return false end
+	if isSecret(idOrName) or not idOrName then return false end
 	if C_Spell and C_Spell.IsSpellUsable then
 		local ok, usable, noMana = pcall(C_Spell.IsSpellUsable, idOrName)
-		if ok and not isSecret(usable) and not isSecret(noMana) and (usable or noMana) then return true end
+		if ok and not isSecret(usable) and not isSecret(noMana) then
+			return (usable or noMana) and true or false
+		end
 	end
 	if IsUsableSpell then
 		local ok, usable, noMana = pcall(IsUsableSpell, idOrName)
-		if ok and not isSecret(usable) and not isSecret(noMana) and (usable or noMana) then return true end
+		if ok and not isSecret(usable) and not isSecret(noMana) then
+			return (usable or noMana) and true or false
+		end
 	end
 	return false
 end
@@ -166,27 +192,41 @@ local function scanUnitAuras(unit, filter)
 	if not UnitExists or not UnitExists(unit) then return out, 0 end
 
 	local function pushAura(name, icon, stacks, dur, exp, sid)
-		local okName = (type(name) == "string" and name ~= "" and not isSecret(name))
-		local okSid = (type(sid) == "number" and sid > 0 and not isSecret(sid))
+		-- CRITICAL: ALWAYS check isSecret() BEFORE type(), ~=, or > so WoW Forever 1.60 / Midnight secret primitives never throw!
+		local okName = (not isSecret(name)) and type(name) == "string" and name ~= ""
+		local okSid = (not isSecret(sid)) and type(sid) == "number" and sid > 0
 		if not okName and not okSid then
 			if isSecret(name) or isSecret(sid) then secretSkipped = secretSkipped + 1 end
 			return
 		end
 		out[#out + 1] = {
 			name = okName and name or (okSid and safeSpellName(sid)) or "",
-			icon = (icon and not isSecret(icon)) and icon or nil,
-			stacks = (type(stacks) == "number" and not isSecret(stacks)) and stacks or 0,
-			duration = (type(dur) == "number" and not isSecret(dur)) and dur or 0,
-			expirationTime = (type(exp) == "number" and not isSecret(exp)) and exp or 0,
+			icon = (not isSecret(icon) and icon) or nil,
+			stacks = (not isSecret(stacks) and type(stacks) == "number") and stacks or 0,
+			duration = (not isSecret(dur) and type(dur) == "number") and dur or 0,
+			expirationTime = (not isSecret(exp) and type(exp) == "number") and exp or 0,
 			spellId = okSid and sid or nil,
 		}
+	end
+
+	local function extractSid(data)
+		local s = data.spellId
+		if isSecret(s) then return s end
+		if s == nil then return data.spellID end
+		return s
 	end
 
 	if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
 		for i = 1, 40 do
 			local ok, data = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
-			if not ok or not data then break end
-			pushAura(data.name, data.icon, data.applications, data.duration, data.expirationTime, data.spellId or data.spellID)
+			if not ok then break end
+			if isSecret(data) then
+				secretSkipped = secretSkipped + 1
+			elseif not data then
+				break
+			else
+				pushAura(data.name, data.icon, data.applications, data.duration, data.expirationTime, extractSid(data))
+			end
 		end
 	end
 
@@ -196,18 +236,30 @@ local function scanUnitAuras(unit, filter)
 		if fn then
 			for i = 1, 40 do
 				local ok, data = pcall(fn, unit, i)
-				if not ok or not data then break end
-				pushAura(data.name, data.icon, data.applications, data.duration, data.expirationTime, data.spellId or data.spellID)
+				if not ok then break end
+				if isSecret(data) then
+					secretSkipped = secretSkipped + 1
+				elseif not data then
+					break
+				else
+					pushAura(data.name, data.icon, data.applications, data.duration, data.expirationTime, extractSid(data))
+				end
 			end
 		end
 	end
 
-	-- Classic fallback to UnitAura
-	if #out == 0 and secretSkipped == 0 and UnitAura then
+	-- Classic fallback to UnitAura (only when C_UnitAuras is absent)
+	if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) and #out == 0 and secretSkipped == 0 and UnitAura then
 		for i = 1, 40 do
 			local ok, name, icon, count, _, dur, exp, _, _, _, sid = pcall(UnitAura, unit, i, filter)
-			if not ok or not name then break end
-			pushAura(name, icon, count, dur, exp, sid)
+			if not ok then break end
+			if isSecret(name) then
+				secretSkipped = secretSkipped + 1
+			elseif not name then
+				break
+			else
+				pushAura(name, icon, count, dur, exp, sid)
+			end
 		end
 	end
 
@@ -301,11 +353,11 @@ local function ruleForCooldownID(cooldownID)
 	local matched = nil
 	if C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo then
 		local ok, info = pcall(C_CooldownViewer.GetCooldownViewerCooldownInfo, cooldownID)
-		if ok and type(info) == "table" then
+		if ok and not isSecret(info) and type(info) == "table" then
 			local ids = {}
-			local function add(v) if type(v) == "number" and not isSecret(v) then ids[#ids + 1] = v end end
+			local function add(v) if not isSecret(v) and type(v) == "number" then ids[#ids + 1] = v end end
 			add(info.spellID); add(info.overrideSpellID); add(info.overrideTooltipSpellID)
-			if type(info.linkedSpellIDs) == "table" and not isSecret(info.linkedSpellIDs) then
+			if not isSecret(info.linkedSpellIDs) and type(info.linkedSpellIDs) == "table" then
 				for _, lid in ipairs(info.linkedSpellIDs) do add(lid) end
 			end
 			for _, id in ipairs(ids) do
@@ -321,7 +373,7 @@ end
 local function isCdmItemActive(item)
 	if not item then return false end
 	local act = item.isActive
-	if type(act) == "boolean" and not isSecret(act) then return act end
+	if not isSecret(act) and type(act) == "boolean" then return act end
 	local inst = item.auraInstanceID
 	if isSecret(inst) then return true end
 	if inst ~= nil then return true end
@@ -332,66 +384,80 @@ local function readCdmItemExtras(item)
 	local stacks, icon = 0, nil
 	if type(item.Icon) == "table" and item.Icon.GetTexture then
 		local ok, tex = pcall(item.Icon.GetTexture, item.Icon)
-		if ok and tex and not isSecret(tex) then icon = tex end
+		if ok and not isSecret(tex) and tex then icon = tex end
 	end
 	if type(item.Applications) == "table" and type(item.Applications.Applications) == "table" and item.Applications.Applications.GetText then
 		local ok, txt = pcall(item.Applications.Applications.GetText, item.Applications.Applications)
-		if ok and type(txt) == "string" and not isSecret(txt) then
+		if ok and not isSecret(txt) and type(txt) == "string" then
 			stacks = tonumber(txt) or 0
 		end
 	end
 	return stacks, icon
 end
 
--- Safely hides Blizzard's duplicate Cooldown Manager proc icons via SetAlpha(0) (zero taint, keeps viewer
--- alive in background so isActive still updates for action bar glows, and restores alpha=1 on Edit Mode or disable!).
+-- Safely hides Blizzard's duplicate Cooldown Manager proc icons via SetAlpha(0) ONLY outside combat lockdown
+-- (zero taint, preserves original alpha, restores on Edit Mode or disable, queues safely if triggered in combat!).
 function Core.syncBlizzardCdmVisibility()
 	if not db then return end
+	if InCombatLockdown and InCombatLockdown() then
+		pendingCdmSync = true
+		return
+	end
+	pendingCdmSync = false
 	if EditModeManagerFrame and not editModeHooked and EditModeManagerFrame.HookScript then
 		editModeHooked = true
 		pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnShow", function() Core.syncBlizzardCdmVisibility() end)
 		pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnHide", function() Core.syncBlizzardCdmVisibility() end)
 	end
 	local inEditMode = EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() or false
-	local wantHide = (db.enabled ~= false) and (db.hideBlizzardCdm ~= false) and (not inEditMode)
+	local wantHide = (db.enabled ~= false) and (db.overlayEnabled ~= false) and (db.hideBlizzardCdm ~= false) and (not inEditMode)
 	for _, viewerName in ipairs(CDM_VIEWERS) do
 		local viewer = _G[viewerName]
 		if viewer and viewer.SetAlpha then
 			if wantHide then
-				cdmHiddenByUs[viewer] = true
 				local ok, cur = pcall(viewer.GetAlpha, viewer)
+				if not cdmHiddenByUs[viewer] then
+					cdmHiddenByUs[viewer] = (ok and not isSecret(cur) and type(cur) == "number" and cur > 0) and cur or 1
+				end
 				if (not ok) or isSecret(cur) or cur ~= 0 then
 					pcall(viewer.SetAlpha, viewer, 0)
 				end
 			elseif cdmHiddenByUs[viewer] then
+				local restoreAlpha = cdmHiddenByUs[viewer]
 				cdmHiddenByUs[viewer] = nil
-				pcall(viewer.SetAlpha, viewer, 1)
+				pcall(viewer.SetAlpha, viewer, type(restoreAlpha) == "number" and restoreAlpha or 1)
 			end
 		end
 	end
 end
 
-local function readCooldownManagerProcs()
+local function readCooldownManagerProcs(readOnly)
 	local nextMap = {}
 	local t = now()
-	Core.syncBlizzardCdmVisibility()
+	if not readOnly then
+		Core.syncBlizzardCdmVisibility()
+	end
 	local enabled = C_CooldownViewer and (not GetCVarBool or GetCVarBool("cooldownViewerEnabled"))
 	if not enabled then
-		wipe(cdmActiveRules)
-		return cdmActiveRules
+		if not readOnly then wipe(cdmActiveRules) end
+		return readOnly and nextMap or cdmActiveRules
 	end
 
 	local function visitItem(item)
-		local cid = item and item.cooldownID
-		if type(cid) == "number" and not isSecret(cid) then
+		if not item then return end
+		if item.IsShown and not item:IsShown() then return end
+		local cid = item.cooldownID
+		if not isSecret(cid) and type(cid) == "number" then
 			local ruleId = ruleForCooldownID(cid)
 			if ruleId and isCdmItemActive(item) then
 				local prev = cdmActiveRules[ruleId]
+				local existing = nextMap[ruleId]
 				local stacks, icon = readCdmItemExtras(item)
+				-- Merge across BuffIconCooldownViewer + BuffBarCooldownViewer so bar viewer never wipes icon viewer stacks!
 				nextMap[ruleId] = {
-					triggeredAt = (prev and prev.triggeredAt) or t,
-					stacks = stacks,
-					icon = icon,
+					triggeredAt = (existing and existing.triggeredAt) or (prev and prev.triggeredAt) or t,
+					stacks = math.max((existing and existing.stacks) or 0, stacks or 0),
+					icon = icon or (existing and existing.icon) or nil,
 				}
 			end
 		end
@@ -400,12 +466,20 @@ local function readCooldownManagerProcs()
 	for _, viewerName in ipairs(CDM_VIEWERS) do
 		local viewer = _G[viewerName]
 		if viewer then
-			if viewer.UpdateShownState and not cdmHooked[viewer] and hooksecurefunc then
+			if (not readOnly) and viewer.UpdateShownState and not cdmHooked[viewer] and hooksecurefunc then
 				cdmHooked[viewer] = true
 				pcall(hooksecurefunc, viewer, "UpdateShownState", function()
-					Core.syncBlizzardCdmVisibility()
-					if C_Timer and C_Timer.After then
-						C_Timer.After(0, function() Core.evaluate() end)
+					if not (InCombatLockdown and InCombatLockdown()) then
+						Core.syncBlizzardCdmVisibility()
+					else
+						pendingCdmSync = true
+					end
+					if not pendingCdmEval and C_Timer and C_Timer.After then
+						pendingCdmEval = true
+						C_Timer.After(0, function()
+							pendingCdmEval = false
+							pcall(Core.evaluate)
+						end)
 					end
 				end)
 			end
@@ -420,38 +494,58 @@ local function readCooldownManagerProcs()
 		end
 	end
 
+	if readOnly then return nextMap end
 	cdmActiveRules = nextMap
 	return cdmActiveRules
 end
 
-local function safeCastTime(spellId)
-	if not (spellId and C_Spell and C_Spell.GetSpellInfo) then return nil end
-	local query = safeSpellName(spellId) or spellId
-	local ok, info = pcall(C_Spell.GetSpellInfo, query)
-	if not (ok and type(info) == "table" and not isSecret(info)) and query ~= spellId then
-		ok, info = pcall(C_Spell.GetSpellInfo, spellId)
-	end
-	if ok and type(info) == "table" and type(info.castTime) == "number" and not isSecret(info.castTime) then
-		return info.castTime
+local function safeCastTime(spellId, learnedOnly)
+	if isSecret(spellId) or not spellId then return nil end
+	local name = safeSpellName(spellId)
+	local query = name or (not learnedOnly and spellId) or nil
+	if not query then return nil end
+	if C_Spell and C_Spell.GetSpellInfo then
+		local ok, info = pcall(C_Spell.GetSpellInfo, query)
+		if (not (ok and not isSecret(info) and type(info) == "table")) and (not learnedOnly) and query ~= spellId then
+			ok, info = pcall(C_Spell.GetSpellInfo, spellId)
+		end
+		if ok and not isSecret(info) and type(info) == "table" and not isSecret(info.castTime) and type(info.castTime) == "number" then
+			return info.castTime
+		end
+	elseif GetSpellInfo then
+		local ok, _, _, _, ct = pcall(GetSpellInfo, query)
+		if ok and not isSecret(ct) and type(ct) == "number" then return ct end
 	end
 	return nil
 end
 
 -- Secret-safe cast-time ratio detector (e.g. Fire Mage Hot Streak: Pyroblast castTime drops vs Fireball!).
+-- Requires the player to actually know the spell so Frost/Arcane Mages under Heroism/Icy Veins never false-trigger!
 local function collectCastTimeRules()
 	local map = {}
 	for _, r in ipairs(ns.RULES) do
 		if r.class == playerClass and type(r.castTimeRatio) == "table" then
 			local cfg = r.castTimeRatio
-			local ct = safeCastTime(cfg.spellId)
-			local rt = safeCastTime(cfg.refSpellId)
-			if ct and rt and rt > 0 then
-				local ratio = ct / rt
-				if ratio > (castTimePeakRatio[cfg.spellId] or 0) then
-					castTimePeakRatio[cfg.spellId] = ratio
-				end
-				if ratio < castTimePeakRatio[cfg.spellId] * (cfg.cut or 0.46) then
-					map[r.id] = true
+			local spellKnown = (not IsSpellKnown and not IsPlayerSpell and not (C_SpellBook and C_SpellBook.IsSpellKnown))
+				or safeIsSpellKnown(cfg.spellId)
+			if spellKnown then
+				local ct = safeCastTime(cfg.spellId, true)
+				local rt = safeCastTime(cfg.refSpellId, true)
+				if ct and rt and rt > 0 then
+					if ct == 0 then
+						-- Instant Pyroblast directly triggers Hot Streak even after a mid-proc /reload!
+						map[r.id] = true
+					else
+						local ratio = ct / rt
+						-- Cap recorded peak ratio reasonably so temporary haste glitches can never poison baseline
+						if ratio > (castTimePeakRatio[cfg.spellId] or 0) and ratio <= 3.5 then
+							castTimePeakRatio[cfg.spellId] = ratio
+						end
+						local peak = castTimePeakRatio[cfg.spellId] or 0
+						if peak > 0 and ratio < peak * (cfg.cut or 0.46) then
+							map[r.id] = true
+						end
+					end
 				end
 			end
 		end
@@ -460,15 +554,26 @@ local function collectCastTimeRules()
 end
 
 local function isSpellFreeAndInstant(spellId)
-	if not (spellId and C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellPowerCost) then return false end
-	local ok, info = pcall(C_Spell.GetSpellInfo, spellId)
-	if not (ok and type(info) == "table" and not isSecret(info)) then return false end
-	if type(info.castTime) ~= "number" or isSecret(info.castTime) or info.castTime > 0 then return false end
-	local ok2, costs = pcall(C_Spell.GetSpellPowerCost, spellId)
-	if not (ok2 and type(costs) == "table" and not isSecret(costs)) then return false end
+	if isSecret(spellId) or not spellId then return false end
+	local query = safeSpellName(spellId) or spellId
+	local ct = safeCastTime(spellId, false)
+	if type(ct) ~= "number" or ct > 0 then return false end
+	local costs
+	if C_Spell and C_Spell.GetSpellPowerCost then
+		local ok, c = pcall(C_Spell.GetSpellPowerCost, query)
+		if (not ok or isSecret(c) or type(c) ~= "table") and query ~= spellId then
+			ok, c = pcall(C_Spell.GetSpellPowerCost, spellId)
+		end
+		if ok and not isSecret(c) and type(c) == "table" then costs = c end
+	elseif GetSpellPowerCost then
+		local ok, c = pcall(GetSpellPowerCost, query)
+		if ok and not isSecret(c) and type(c) == "table" then costs = c end
+	end
+	-- Must have at least one cost entry that dropped to 0 (prevents empty {} table false positives!)
+	if type(costs) ~= "table" or #costs == 0 then return false end
 	for _, entry in ipairs(costs) do
-		if type(entry) ~= "table" or isSecret(entry) then return false end
-		if type(entry.cost) ~= "number" or isSecret(entry.cost) or entry.cost > 0 then return false end
+		if isSecret(entry) or type(entry) ~= "table" then return false end
+		if isSecret(entry.cost) or type(entry.cost) ~= "number" or entry.cost > 0 then return false end
 	end
 	return true
 end
@@ -476,8 +581,15 @@ end
 local function collectFreeInstantRules()
 	local map = {}
 	for _, r in ipairs(ns.RULES) do
-		if r.class == playerClass and r.freeInstantSpellId and isSpellFreeAndInstant(r.freeInstantSpellId) then
-			map[r.id] = true
+		if r.class == playerClass and r.freeInstantSpellId then
+			-- For Shaman Maelstrom Weapon, avoid false firing on Elemental/Resto Nature's Swiftness + Clearcasting
+			local okTalent = true
+			if r.id == "sha_maelstrom" and (IsSpellKnown or IsPlayerSpell or (C_SpellBook and C_SpellBook.IsSpellKnown)) then
+				okTalent = safeIsSpellKnown(408498) or safeIsSpellKnown(51530) or safeIsSpellKnown(408505)
+			end
+			if okTalent and isSpellFreeAndInstant(r.freeInstantSpellId) then
+				map[r.id] = true
+			end
 		end
 	end
 	return map
@@ -485,7 +597,11 @@ end
 
 local function setCombatTicker(onCombat)
 	if onCombat and not cdmTicker and C_Timer and C_Timer.NewTicker then
-		cdmTicker = C_Timer.NewTicker(0.25, function() Core.evaluate() end)
+		cdmTicker = C_Timer.NewTicker(0.25, function()
+			if db and db.enabled ~= false then
+				pcall(Core.evaluate)
+			end
+		end)
 	elseif not onCombat and cdmTicker then
 		if cdmTicker.Cancel then cdmTicker:Cancel() end
 		cdmTicker = nil
@@ -568,28 +684,37 @@ local function recordRecentAuras(buffs, debuffs)
 		for i = 1, #list do
 			local a = list[i]
 			if a.name and a.name ~= "" then
-				-- Prioritize proc/short-duration buffs (<= 180s), still allow viewing others if list has room
+				local dur = a.duration or 0
+				local isShortProc = (dur > 0 and dur <= 180)
 				local key = tostring(a.spellId or P.normName(a.name))
 				local foundIdx = nil
 				for j = 1, #recentAuras do
 					if recentAuras[j].key == key then foundIdx = j; break end
 				end
-				local entry = {
-					key = key,
-					spellId = a.spellId,
-					name = a.name,
-					icon = a.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
-					duration = a.duration or 0,
-					stacks = a.stacks or 0,
-					trigger = triggerType,
-					seenAt = t,
-				}
-				if foundIdx then
-					table.remove(recentAuras, foundIdx)
-				end
-				table.insert(recentAuras, 1, entry)
-				while #recentAuras > RECENT_AURA_MAX do
-					table.remove(recentAuras)
+				-- Avoid letting permanent/long buffs (Arcane Intellect, Fortitude) overwrite short combat procs at top!
+				if (not isShortProc) and foundIdx then
+					recentAuras[foundIdx].seenAt = t
+				else
+					local entry = {
+						key = key,
+						spellId = a.spellId,
+						name = a.name,
+						icon = a.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
+						duration = dur,
+						stacks = a.stacks or 0,
+						trigger = triggerType,
+						seenAt = t,
+						shortProc = isShortProc,
+					}
+					if foundIdx then table.remove(recentAuras, foundIdx) end
+					if isShortProc then
+						table.insert(recentAuras, 1, entry)
+					else
+						recentAuras[#recentAuras + 1] = entry
+					end
+					while #recentAuras > RECENT_AURA_MAX do
+						table.remove(recentAuras)
+					end
 				end
 			end
 		end
@@ -601,7 +726,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- State Snapshot & Evaluation
 
-local function buildKnownAndUsable()
+local function buildKnownAndUsable(tNow)
 	local known, usable = {}, {}
 	local function checkRule(r)
 		if r.class ~= playerClass and r.class ~= "ALL" and not r.custom then return end
@@ -617,15 +742,15 @@ local function buildKnownAndUsable()
 		known[r.id] = isKnown
 
 		local isUsable = false
-		if isKnown then
+		if isKnown and (not reactiveSuppress[r.id] or reactiveSuppress[r.id] <= (tNow or 0)) then
 			if type(r.spellIds) == "table" then
 				for _, id in ipairs(r.spellIds) do
-					if safeIsSpellUsable(id) then isUsable = true; break end
+					if safeIsSpellUsable(id) and safeIsSpellOffCooldown(id) then isUsable = true; break end
 				end
 			end
 			if not isUsable and type(r.auraNames) == "table" then
 				for _, n in ipairs(r.auraNames) do
-					if safeIsSpellUsable(n) then isUsable = true; break end
+					if safeIsSpellUsable(n) and safeIsSpellOffCooldown(n) then isUsable = true; break end
 				end
 			end
 		end
@@ -754,20 +879,22 @@ local function updateProcAnalytics(activations)
 	for i = 1, #activations do
 		local act = activations[i]
 		local prev = activePrev[act.id]
+		local displayName = ns.isTr() and (act.nameTr or act.name) or act.name
+		local expAt = (act.remaining and act.remaining > 0) and (t + act.remaining) or nil
 		if not prev then
 			-- Newly triggered proc!
-			P.recordStat(sessionStats, act.id, ns.isTr() and act.nameTr or act.name, "fired")
+			P.recordStat(sessionStats, act.id, displayName, "fired")
 			Core.playSound(act.sound)
-			nextMap[act.id] = { triggeredAt = act.triggeredAt or t, remaining = act.remaining, name = act.name }
+			nextMap[act.id] = { triggeredAt = act.triggeredAt or t, expires = expAt, name = displayName }
 		else
-			nextMap[act.id] = { triggeredAt = prev.triggeredAt, remaining = act.remaining, name = act.name }
+			nextMap[act.id] = { triggeredAt = prev.triggeredAt, expires = expAt or prev.expires, name = displayName }
 		end
 	end
 
-	-- Detect procs that vanished since last evaluation
+	-- Detect procs that vanished since last evaluation (compare against actual expiry wall-clock!)
 	for id, prev in pairs(activePrev) do
 		if not nextMap[id] then
-			if prev.remaining and prev.remaining > 0 and prev.remaining <= 0.45 then
+			if prev.expires and (prev.expires - t) <= 0.45 then
 				P.recordStat(sessionStats, id, prev.name, "expired")
 			else
 				-- Consumed before natural expiry -> counts as used with reaction time!
@@ -827,9 +954,15 @@ end
 function Core.evaluate(forceCombat)
 	if not db then return end
 	local t = now()
-	local isPreview = testMode or (singlePreviewId and singlePreviewUntil > t)
+	local singleExpired = false
 	if singlePreviewId and singlePreviewUntil <= t then
 		singlePreviewId = nil
+		singlePreviewUntil = 0
+		singleExpired = true
+	end
+	local isPreview = testMode or (singlePreviewId and singlePreviewUntil > t)
+	if singleExpired and not testMode and ns.UI and ns.UI.onPreviewEnded then
+		ns.UI.onPreviewEnded()
 	end
 
 	local inCombat
@@ -848,14 +981,20 @@ function Core.evaluate(forceCombat)
 	end
 
 	local activations
-	if isPreview then
+	if db.enabled == false and not isPreview then
+		activations = {}
+		wipe(activePrev)
+	elseif isPreview then
 		activations = buildMockPreview()
 	else
-		-- Prune expired combat-log reactive windows
+		-- Prune expired combat-log reactive windows & spend suppressors
 		for ruleId, win in pairs(reactiveWindows) do
 			if not win.expires or win.expires <= t then
 				reactiveWindows[ruleId] = nil
 			end
+		end
+		for ruleId, untilT in pairs(reactiveSuppress) do
+			if untilT <= t then reactiveSuppress[ruleId] = nil end
 		end
 
 		local buffs, secB = scanUnitAuras("player", "HELPFUL")
@@ -865,10 +1004,13 @@ function Core.evaluate(forceCombat)
 		recordRecentAuras(buffs, debuffs)
 
 		local tExists, tHostile, tDead, tHpPct, tCreature = readTargetState()
+		if ns.AuraEngine and ns.AuraEngine.onTargetChanged then
+			ns.AuraEngine.onTargetChanged(tExists and tHostile and not tDead)
+		end
 		local manaPct, cp, stance = readPlayerResources()
-		local known, usable = buildKnownAndUsable()
+		local known, usable = buildKnownAndUsable(t)
 		local srvOverlays = collectServerOverlaySpells()
-		local cdmMap = readCooldownManagerProcs()
+		local cdmMap = readCooldownManagerProcs(false)
 		local freeMap = collectFreeInstantRules()
 		local castMap = collectCastTimeRules()
 		local nativeHandled = nil
@@ -947,6 +1089,14 @@ end
 
 function Core.changed()
 	if not db then return end
+	if db.enabled == false and (testMode or singlePreviewId) then
+		testMode = false
+		previewClass = nil
+		singlePreviewId = nil
+		singlePreviewUntil = 0
+		previewSeq = previewSeq + 1
+		if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
+	end
 	if ns.Overlay and ns.Overlay.applySettings then
 		ns.Overlay.applySettings(db)
 	end
@@ -958,10 +1108,16 @@ function Core.changed()
 	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
 end
 
+function Core.isPreviewActive()
+	return testMode or (singlePreviewId ~= nil and singlePreviewUntil > now())
+end
+
 function Core.setTestMode(on, cls)
 	testMode = on and true or false
 	previewClass = testMode and cls or nil
 	singlePreviewId = nil
+	singlePreviewUntil = 0
+	previewSeq = previewSeq + 1
 	Core.evaluate()
 	if not testMode and ns.UI and ns.UI.onPreviewEnded then
 		ns.UI.onPreviewEnded()
@@ -970,17 +1126,34 @@ function Core.setTestMode(on, cls)
 end
 
 function Core.stopPreview()
+	local wasActive = testMode or (singlePreviewId ~= nil)
 	testMode = false
 	previewClass = nil
 	singlePreviewId = nil
 	singlePreviewUntil = 0
-	Core.evaluate()
+	previewSeq = previewSeq + 1
+	if wasActive then Core.evaluate() end
 	if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
 	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
 end
 
+function Core.togglePreview(cls)
+	if Core.isPreviewActive() then
+		Core.stopPreview()
+	else
+		if ns.UI and ns.UI.hideForPreview then
+			ns.UI.hideForPreview(L("Canlı Önizleme — Durdur & Panele Dön", "Live Preview — Stop & Back to Panel"))
+		end
+		Core.setTestMode(true, cls)
+	end
+end
+
 function Core.previewRule(ruleId)
 	if not ruleId then return end
+	testMode = false
+	previewClass = nil
+	previewSeq = previewSeq + 1
+	local mySeq = previewSeq
 	singlePreviewId = ruleId
 	singlePreviewUntil = now() + 4.0
 	local raw = ns.RULE_BY_ID[ruleId]
@@ -995,10 +1168,11 @@ function Core.previewRule(ruleId)
 	end
 	Core.evaluate()
 	if C_Timer and C_Timer.After then
-		C_Timer.After(4.1, function()
-			if singlePreviewId == ruleId and singlePreviewUntil <= now() then
+		C_Timer.After(4.05, function()
+			if previewSeq == mySeq and singlePreviewId == ruleId then
 				singlePreviewId = nil
-				Core.evaluate()
+				singlePreviewUntil = 0
+				pcall(Core.evaluate)
 				if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
 			end
 		end)
@@ -1013,7 +1187,17 @@ function Core.setRuleOverride(ruleId, field, value)
 	Core.changed()
 end
 
-function Core.clearRuleOverride(ruleId, field)
+function Core.setRuleOverrides(ruleId, patch, skipChanged)
+	if not db or not ruleId or type(patch) ~= "table" then return end
+	if type(db.rules) ~= "table" then db.rules = {} end
+	if type(db.rules[ruleId]) ~= "table" then db.rules[ruleId] = {} end
+	for k, v in pairs(patch) do
+		db.rules[ruleId][k] = v
+	end
+	if not skipChanged then Core.changed() end
+end
+
+function Core.clearRuleOverride(ruleId, field, skipChanged)
 	if not db or not ruleId or type(db.rules) ~= "table" then return end
 	local r = db.rules[ruleId]
 	if type(r) ~= "table" then return end
@@ -1022,7 +1206,7 @@ function Core.clearRuleOverride(ruleId, field)
 	else
 		db.rules[ruleId] = nil
 	end
-	Core.changed()
+	if not skipChanged then Core.changed() end
 end
 
 -- Applies a 1-click Class & Spec visual theme set (e.g. Mage Frost / Fire / Arcane / Frostfire)
@@ -1046,13 +1230,15 @@ function Core.applySpecSet(classId, specId)
 		if r.class == classId then
 			if type(db.rules[r.id]) ~= "table" then db.rules[r.id] = {} end
 			local pos = db.rules[r.id].position or r.position
-			local isHoriz = (pos == "TOP" or pos == "BOTTOM")
-			if isHoriz then
-				crownIdx = crownIdx + 1
-				db.rules[r.id].art = (crownIdx == 1) and chosen.crown or (chosen.crownAlt or r.art)
-			else
-				sideIdx = sideIdx + 1
-				db.rules[r.id].art = (sideIdx == 1) and chosen.side or (sideIdx == 2 and (chosen.sideAlt or r.art) or r.art)
+			if pos ~= "NONE" then
+				local isHoriz = (pos == "TOP" or pos == "BOTTOM")
+				if isHoriz then
+					crownIdx = crownIdx + 1
+					db.rules[r.id].art = (crownIdx == 1) and chosen.crown or (chosen.crownAlt or r.art)
+				else
+					sideIdx = sideIdx + 1
+					db.rules[r.id].art = (sideIdx == 1) and chosen.side or (sideIdx == 2 and (chosen.sideAlt or r.art) or r.art)
+				end
 			end
 			db.rules[r.id].color = { chosen.color[1], chosen.color[2], chosen.color[3] }
 		end
@@ -1109,6 +1295,7 @@ function Core.addCustomRule(spec)
 		defaultEnabled = true,
 	}
 	db.customRules[#db.customRules + 1] = rule
+	wipe(cdmCache)
 	if ns.AuraEngine and ns.AuraEngine.registerRule then
 		ns.AuraEngine.registerRule(rule, db, 0.56)
 	end
@@ -1124,6 +1311,7 @@ function Core.removeCustomRule(ruleId)
 		if db.customRules[i].id == ruleId then
 			table.remove(db.customRules, i)
 			if db.rules then db.rules[ruleId] = nil end
+			wipe(cdmCache)
 			if ns.AuraEngine and ns.AuraEngine.removeRule then
 				ns.AuraEngine.removeRule(ruleId)
 			end
@@ -1148,6 +1336,7 @@ function Core.resetPositions()
 	db.overlayScale = 1.0
 	db.stripPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = -135 }
 	db.mainPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 40 }
+	if ns.UI and ns.UI.restoreMainPosition then ns.UI.restoreMainPosition() end
 	Core.changed()
 end
 
@@ -1158,20 +1347,24 @@ end
 local function openReactiveRules(eventFlag, destName)
 	local t = now()
 	local opened = false
+	local maxWin = 5.0
 	for _, raw in ipairs(ns.RULES) do
 		if raw.class == playerClass and raw.trigger == "reactive" and raw.combatEvents and raw.combatEvents[eventFlag] then
+			local w = raw.window or 5.0
+			if w > maxWin then maxWin = w end
 			reactiveWindows[raw.id] = {
-				expires = t + (raw.window or 5.0),
+				expires = t + w,
 				triggeredAt = t,
 				targetName = destName,
 			}
+			reactiveSuppress[raw.id] = nil
 			opened = true
 		end
 	end
 	if opened then
 		Core.evaluate()
 		if C_Timer and C_Timer.After then
-			C_Timer.After(5.1, function() Core.evaluate() end)
+			C_Timer.After(maxWin + 0.1, function() pcall(Core.evaluate) end)
 		end
 	end
 end
@@ -1189,14 +1382,19 @@ local function consumeReactiveOnCast(spellId, spellName)
 					if id == spellId then hit = true; break end
 				end
 			end
-			if not hit and norm ~= "" and type(raw.auraNames) == "table" then
-				for _, n in ipairs(raw.auraNames) do
-					if P.normName(n) == norm then hit = true; break end
+			if not hit and norm ~= "" then
+				if resolvedNames[ruleId] and resolvedNames[ruleId][norm] then
+					hit = true
+				elseif type(raw.auraNames) == "table" then
+					for _, n in ipairs(raw.auraNames) do
+						if P.normName(n) == norm then hit = true; break end
+					end
 				end
 			end
 			if hit then
 				P.recordStat(sessionStats, ruleId, ns.isTr() and raw.nameTr or raw.name, "used", t - (win.triggeredAt or t))
 				reactiveWindows[ruleId] = nil
+				reactiveSuppress[ruleId] = t + 0.25
 				activePrev[ruleId] = nil
 				changed = true
 			end
@@ -1206,8 +1404,10 @@ local function consumeReactiveOnCast(spellId, spellName)
 end
 
 local function onUnitCombat(unit, action)
-	if not unit or not action or hasSecret(unit, action) then return end
+	if hasSecret(unit, action) or not unit or not action then return end
 	if unit == "target" and action == "DODGE" then
+		-- Only open Overpower if the dodger is actually a hostile enemy we can attack!
+		if UnitCanAttack and not UnitCanAttack("player", "target") then return end
 		openReactiveRules("targetDodge", "target")
 	elseif unit == "player" then
 		if action == "DODGE" then openReactiveRules("playerDodge", "player")
@@ -1218,7 +1418,8 @@ local function onUnitCombat(unit, action)
 end
 
 local function onSpellcastSucceeded(unit, _, spellId)
-	if unit ~= "player" or not spellId or isSecret(spellId) then return end
+	if isSecret(unit) or isSecret(spellId) then return end
+	if unit ~= "player" or not spellId then return end
 	consumeReactiveOnCast(spellId, safeSpellName(spellId))
 end
 
@@ -1229,6 +1430,14 @@ local frame = CreateFrame("Frame")
 local handlers = {}
 local function on(event, fn)
 	handlers[event] = fn
+	pcall(frame.RegisterEvent, frame, event)
+end
+local function onUnit(event, unit1, unit2, fn)
+	handlers[event] = fn
+	if frame.RegisterUnitEvent then
+		local ok = pcall(frame.RegisterUnitEvent, frame, event, unit1, unit2)
+		if ok then return end
+	end
 	pcall(frame.RegisterEvent, frame, event)
 end
 Core.on = on
@@ -1281,8 +1490,8 @@ local function onSlash(raw)
 	if cmd == "" or cmd == "pencere" or cmd == "window" or cmd == "config" then
 		if ns.UI and ns.UI.toggle then ns.UI.toggle() else Print("v" .. ns.VERSION) end
 	elseif cmd == "test" or cmd == "preview" or cmd == "onizle" then
-		Core.setTestMode(not testMode)
-		Print(testMode
+		Core.togglePreview()
+		Print(Core.isPreviewActive()
 			and L("Canlı önizleme AÇIK (kapatmak için tekrar /sf test).", "Live preview ON (/sf test again to stop).")
 			or L("Canlı önizleme KAPALI.", "Live preview OFF."))
 	elseif cmd == "lock" or cmd == "kilit" then
@@ -1307,6 +1516,7 @@ local function onSlash(raw)
 	elseif cmd == "harf" then
 		db.realLetters = not db.realLetters
 		ns.realLetters = db.realLetters
+		ns.setBindingNames()
 		Core.changed()
 		Print(L("Gerçek Türkçe harfler: ", "Native Turkish letters: ") .. tostring(db.realLetters))
 	elseif cmd == "cursor" or cmd == "mouse" then
@@ -1322,7 +1532,7 @@ local function onSlash(raw)
 		local buffs, secB = scanUnitAuras("player", "HELPFUL")
 		local debuffs, secD = scanUnitAuras("player", "HARMFUL")
 		local srv = collectServerOverlaySpells()
-		local cdm = readCooldownManagerProcs()
+		local cdm = readCooldownManagerProcs(true)
 		local aeCount = (ns.AuraEngine and ns.AuraEngine.isActive and ns.AuraEngine.isActive()) and ns.AuraEngine.getRegisteredCount() or 0
 		Print(format("class=%s enabled=%s auraEngine=%d aurasLocked=%s active=%d secretAuras=%d",
 			tostring(playerClass), tostring(db.enabled), aeCount, tostring(aurasAreLocked()),
@@ -1384,14 +1594,11 @@ on("PLAYER_LOGIN", function()
 
 	if UnitClass then
 		local _, cls = UnitClass("player")
-		if cls and not isSecret(cls) then playerClass = cls end
-	end
-	if UnitGUID then
-		local g = UnitGUID("player")
-		if g and not isSecret(g) then playerGUID = g end
+		if not isSecret(cls) and cls then playerClass = cls end
 	end
 
 	combatFlag = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false
+	setCombatTicker(combatFlag)
 	Core.rebuildNameCache()
 	if ns.AuraEngine and ns.AuraEngine.init then
 		if ns.AuraEngine.init() then
@@ -1414,102 +1621,118 @@ on("PLAYER_LOGIN", function()
 		ns.UI.init()
 	end
 
+	local function scheduleGlowScan()
+		if ns.Glow and ns.Glow.scanButtons then ns.Glow.scanButtons() end
+		Core.evaluate()
+		if not pendingGlowScan and C_Timer and C_Timer.After then
+			pendingGlowScan = true
+			C_Timer.After(0, function()
+				pendingGlowScan = false
+				if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons) end
+				pcall(Core.evaluate)
+			end)
+		end
+	end
+
+	local function onPlayerCastChange(unit)
+		if isSecret(unit) or unit ~= "player" then return end
+		if ns.CursorHUD and ns.CursorHUD.refreshCooldown then ns.CursorHUD.refreshCooldown() end
+	end
+
 	on("ADDON_ACTION_BLOCKED", function(...) onBlocked("BLOCKED", ...) end)
 	on("ADDON_ACTION_FORBIDDEN", function(...) onBlocked("FORBIDDEN", ...) end)
-	on("UNIT_COMBAT", onUnitCombat)
-	on("UNIT_SPELLCAST_SUCCEEDED", onSpellcastSucceeded)
+	onUnit("UNIT_COMBAT", "player", "target", onUnitCombat)
+	onUnit("UNIT_SPELLCAST_SUCCEEDED", "player", nil, onSpellcastSucceeded)
 	on("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", function(spellId)
-		if type(spellId) == "number" and not isSecret(spellId) then
+		if not isSecret(spellId) and type(spellId) == "number" then
 			serverOverlaySpells[spellId] = { triggeredAt = now(), name = safeSpellName(spellId), icon = safeSpellIcon(spellId) }
 			Core.evaluate()
 		end
 	end)
 	on("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", function(spellId)
-		if type(spellId) == "number" and not isSecret(spellId) then
+		if not isSecret(spellId) and type(spellId) == "number" then
 			serverOverlaySpells[spellId] = nil
 			Core.evaluate()
 		end
 	end)
 	on("SPELL_ACTIVATION_OVERLAY_SHOW", function(spellId)
-		if type(spellId) == "number" and not isSecret(spellId) then
+		if not isSecret(spellId) and type(spellId) == "number" then
 			serverOverlaySpells[spellId] = { triggeredAt = now(), name = safeSpellName(spellId), icon = safeSpellIcon(spellId) }
 			Core.evaluate()
 		end
 	end)
 	on("SPELL_ACTIVATION_OVERLAY_HIDE", function(spellId)
+		if isSecret(spellId) then return end
 		if spellId == nil then
 			wipe(serverOverlaySpells)
 			Core.evaluate()
-		elseif type(spellId) == "number" and not isSecret(spellId) then
+		elseif type(spellId) == "number" then
 			serverOverlaySpells[spellId] = nil
 			Core.evaluate()
 		end
 	end)
-	on("UNIT_AURA", function(unit)
+	onUnit("UNIT_AURA", "player", "target", function(unit)
 		if not isSecret(unit) and (unit == "player" or unit == "target") then Core.evaluate() end
 	end)
 	on("PLAYER_TARGET_CHANGED", function() Core.evaluate() end)
-	on("UNIT_HEALTH", function(unit)
+	onUnit("UNIT_HEALTH", "target", nil, function(unit)
 		if not isSecret(unit) and unit == "target" then Core.evaluate() end
 	end)
-	on("UNIT_POWER_UPDATE", function(unit)
+	onUnit("UNIT_POWER_UPDATE", "player", nil, function(unit)
 		if not isSecret(unit) and unit == "player" then Core.evaluate() end
 	end)
-	on("UPDATE_SHAPESHIFT_FORM", function() Core.evaluate() end)
+	on("UPDATE_SHAPESHIFT_FORM", scheduleGlowScan)
 	on("SPELL_UPDATE_USABLE", function() Core.evaluate() end)
 	on("PLAYER_REGEN_DISABLED", function()
 		combatFlag = true
+		-- Immediately cancel any active preview on entering combat so real combat procs are NEVER suppressed!
+		if testMode or singlePreviewId then
+			testMode = false
+			previewClass = nil
+			singlePreviewId = nil
+			singlePreviewUntil = 0
+			previewSeq = previewSeq + 1
+			if ns.UI and ns.UI.cancelPreviewForCombat then ns.UI.cancelPreviewForCombat() end
+		end
 		setCombatTicker(true)
 		Core.evaluate(true)
 	end)
 	on("PLAYER_REGEN_ENABLED", function()
 		combatFlag = false
 		setCombatTicker(false)
+		if pendingCdmSync then Core.syncBlizzardCdmVisibility() end
 		Core.evaluate(false)
 	end)
 	on("SPELLS_CHANGED", function()
 		wipe(cdmCache)
+		wipe(castTimePeakRatio)
 		Core.rebuildNameCache()
-		if ns.Glow then ns.Glow.scanButtons() end
-		Core.evaluate()
+		scheduleGlowScan()
 	end)
-	on("ACTIONBAR_SLOT_CHANGED", function()
-		if ns.Glow then ns.Glow.scanButtons() end
-		Core.evaluate()
-	end)
-	on("ACTIONBAR_PAGE_CHANGED", function()
-		if ns.Glow then ns.Glow.scanButtons() end
-		Core.evaluate()
-	end)
-	on("UPDATE_BONUS_ACTIONBAR", function()
-		if ns.Glow then ns.Glow.scanButtons() end
-		Core.evaluate()
-	end)
-	on("UPDATE_BINDINGS", function()
-		if ns.Glow then ns.Glow.scanButtons() end
-		Core.evaluate()
-	end)
+	on("ACTIONBAR_SLOT_CHANGED", scheduleGlowScan)
+	on("ACTIONBAR_PAGE_CHANGED", scheduleGlowScan)
+	on("UPDATE_BONUS_ACTIONBAR", scheduleGlowScan)
+	on("UPDATE_OVERRIDE_ACTIONBAR", scheduleGlowScan)
+	on("UPDATE_MACROS", scheduleGlowScan)
+	on("UPDATE_BINDINGS", scheduleGlowScan)
 	on("SPELL_UPDATE_COOLDOWN", function()
 		if ns.CursorHUD and ns.CursorHUD.refreshCooldown then ns.CursorHUD.refreshCooldown() end
 	end)
-	on("UNIT_SPELLCAST_START", function(unit)
-		if unit == "player" and ns.CursorHUD and ns.CursorHUD.refreshCooldown then ns.CursorHUD.refreshCooldown() end
-	end)
-	on("UNIT_SPELLCAST_STOP", function(unit)
-		if unit == "player" and ns.CursorHUD and ns.CursorHUD.refreshCooldown then ns.CursorHUD.refreshCooldown() end
-	end)
-	on("UNIT_SPELLCAST_CHANNEL_START", function(unit)
-		if unit == "player" and ns.CursorHUD and ns.CursorHUD.refreshCooldown then ns.CursorHUD.refreshCooldown() end
-	end)
-	on("UNIT_SPELLCAST_CHANNEL_STOP", function(unit)
-		if unit == "player" and ns.CursorHUD and ns.CursorHUD.refreshCooldown then ns.CursorHUD.refreshCooldown() end
-	end)
+	onUnit("UNIT_SPELLCAST_START", "player", nil, onPlayerCastChange)
+	onUnit("UNIT_SPELLCAST_STOP", "player", nil, onPlayerCastChange)
+	onUnit("UNIT_SPELLCAST_DELAYED", "player", nil, onPlayerCastChange)
+	onUnit("UNIT_SPELLCAST_INTERRUPTED", "player", nil, onPlayerCastChange)
+	onUnit("UNIT_SPELLCAST_FAILED", "player", nil, onPlayerCastChange)
+	onUnit("UNIT_SPELLCAST_CHANNEL_START", "player", nil, onPlayerCastChange)
+	onUnit("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, onPlayerCastChange)
+	onUnit("UNIT_SPELLCAST_CHANNEL_UPDATE", "player", nil, onPlayerCastChange)
 	on("PLAYER_ENTERING_WORLD", function()
-		if UnitGUID then
-			local g = UnitGUID("player")
-			if g and not isSecret(g) then playerGUID = g end
-		end
+		wipe(serverOverlaySpells)
+		wipe(reactiveWindows)
+		wipe(reactiveSuppress)
+		wipe(castTimePeakRatio)
 		combatFlag = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false
+		setCombatTicker(combatFlag)
 		Core.rebuildNameCache()
 		if ns.Glow then ns.Glow.scanButtons() end
 		Core.evaluate()
@@ -1528,7 +1751,7 @@ _G.SpellForever_Toggle = function()
 end
 
 _G.SpellForever_ToggleTest = function()
-	Core.setTestMode(not testMode)
+	Core.togglePreview()
 end
 
 _G.SpellForever_ToggleLock = function()

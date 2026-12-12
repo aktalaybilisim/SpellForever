@@ -40,13 +40,30 @@ ns.TEX = {
 	glow_spark = OV .. "Glow_Spark",
 	mask_v     = OV .. "Mask_V",
 	mask_h     = OV .. "Mask_H",
-	-- Mouse Cursor HUD textures
-	cursor_rune_ring = CU .. "Cursor_RuneRing",
-	cursor_reticle   = CU .. "Cursor_Reticle",
-	cursor_halo      = CU .. "Cursor_Halo",
-	cursor_crescent  = CU .. "Cursor_Crescent",
-	cursor_minimal   = CU .. "Cursor_Minimal",
-	cursor_sweep     = CU .. "Cursor_Sweep",
+	-- Mouse Cursor HUD center/ring geometries + sweep mask + 10 comet/sparkle trail particles
+	cursor_rune_ring   = CU .. "Cursor_RuneRing",
+	cursor_reticle     = CU .. "Cursor_Reticle",
+	cursor_halo        = CU .. "Cursor_Halo",
+	cursor_crescent    = CU .. "Cursor_Crescent",
+	cursor_minimal     = CU .. "Cursor_Minimal",
+	cursor_comet_star  = CU .. "Cursor_CometStar",
+	cursor_nova_flare  = CU .. "Cursor_NovaFlare",
+	cursor_frost_flake = CU .. "Cursor_FrostFlake",
+	cursor_phoenix_sun = CU .. "Cursor_PhoenixSun",
+	cursor_void_vortex = CU .. "Cursor_VoidVortex",
+	cursor_hex_sigil   = CU .. "Cursor_HexSigil",
+	cursor_dragon_orb  = CU .. "Cursor_DragonOrb",
+	cursor_sweep       = CU .. "Cursor_Sweep",
+	particle_star      = CU .. "Particle_Star",
+	particle_dust      = CU .. "Particle_Dust",
+	particle_ember     = CU .. "Particle_Ember",
+	particle_crystal   = CU .. "Particle_Crystal",
+	particle_orb       = CU .. "Particle_Orb",
+	particle_bolt      = CU .. "Particle_Bolt",
+	particle_wisp      = CU .. "Particle_Wisp",
+	particle_gleam     = CU .. "Particle_Gleam",
+	particle_petal     = CU .. "Particle_Petal",
+	particle_slash     = CU .. "Particle_Slash",
 }
 
 -- Game fonts (Friz Quadrata, Arial Narrow) lack ş, ğ, ı, Ş, Ğ, İ and render them as boxes.
@@ -66,6 +83,15 @@ function ns.L(tr, en)
 	return en
 end
 function ns.isTr() return ns.lang == "tr" end
+
+-- Shared secret-value guard for WoW Forever 1.60 / Midnight 12.x.
+-- ALWAYS check ns.isSecret(v) BEFORE type(), truthiness, ==, ~=, <, >, or table indexing!
+function ns.isSecret(v)
+	if issecretvalue and issecretvalue(v) then return true end
+	if issecrettable and issecrettable(v) then return true end
+	if canaccessvalue and not canaccessvalue(v) then return true end
+	return false
+end
 
 -- Class catalog (Mage featured first, followed by all Classic/Forever classes + Global/All).
 ns.CLASSES = {
@@ -151,10 +177,6 @@ ns.ART_BY_ID = {}
 for _, st in ipairs(ns.ART_STYLES) do ns.ART_BY_ID[st.id] = st end
 
 function ns.hasNativeBlizzOverlays()
-	if C_UIFileAsset and C_UIFileAsset.IsKnownFile then
-		local ok, known = pcall(C_UIFileAsset.IsKnownFile, 449489)
-		if ok then return known == true end
-	end
 	return (C_Secrets and C_Secrets.GetSpellAuraSecrecy ~= nil) or false
 end
 
@@ -324,14 +346,47 @@ ns.STRIP_SIZES = {
 	{ id = "large",  name = "Large",  nameTr = "Büyük",  icon = 46, font = 15, pad = 6 },
 }
 
--- Mouse Cursor HUD styles, sizes, visibility modes, and per-class default presets.
+-- Mouse Cursor HUD center/ring styles (14 choices!), comet/sparkle trails (12 choices!), sizes, and presets.
 ns.CURSOR_STYLES = {
-	{ id = "class_auto", name = "Auto (By Class)", nameTr = "Otomatik (Sınıfa Göre)" },
-	{ id = "rune_ring",  name = "Arcane Rune Ring", nameTr = "Rün Çemberi" },
-	{ id = "reticle",    name = "Combat Reticle",   nameTr = "Savaş Nişangahı" },
-	{ id = "crescent",   name = "Twin Crescent",    nameTr = "Çift Hilal Yörünge" },
-	{ id = "halo",       name = "Luminous Halo",    nameTr = "Parlayan Hale" },
-	{ id = "minimal",    name = "Minimal Ring",     nameTr = "Minimal Halka" },
+	{ id = "class_auto",  name = "Auto (By Class)",   nameTr = "Otomatik (Sınıf)" },
+	{ id = "comet_star",  name = "Comet Starburst",   nameTr = "Kuyruklu Yıldız" },
+	{ id = "nova_flare",  name = "Supernova Flare",   nameTr = "Süpernova Işıltı" },
+	{ id = "rune_ring",   name = "Arcane Rune Ring",  nameTr = "Rün Çemberi" },
+	{ id = "reticle",     name = "Combat Reticle",    nameTr = "Savaş Nişangahı" },
+	{ id = "crescent",    name = "Twin Crescent",     nameTr = "Çift Hilal" },
+	{ id = "halo",        name = "Luminous Halo",     nameTr = "Parlayan Hale" },
+	{ id = "minimal",     name = "Minimal Ring",      nameTr = "Minimal Halka" },
+	{ id = "frost_flake", name = "Glacial Snowflake", nameTr = "Buz Kristali" },
+	{ id = "phoenix_sun", name = "Solar Phoenix",     nameTr = "Anka Güneşi" },
+	{ id = "void_vortex", name = "Cosmic Void Spiral",nameTr = "Kozmik Girdap" },
+	{ id = "hex_sigil",   name = "Dalaran Hex Sigil", nameTr = "Dalaran Mührü" },
+	{ id = "dragon_orb",  name = "Spectral Orb",      nameTr = "Spektral Küre" },
+	{ id = "trail_only",  name = "Trail Only (No Ring)", nameTr = "Sadece Kuyruk" },
+}
+
+ns.CURSOR_TRAILS = {
+	{ id = "off",              tex = nil,                name = "Off (No Trail)",   nameTr = "Kapalı (İz Yok)",    color = nil,                    driftY = 0,   spread = 0,  spin = 0 },
+	{ id = "comet_star",       tex = "particle_star",    name = "Starlight Comet",  nameTr = "Kuyruklu Yıldız",    color = nil,                    driftY = 0,   spread = 5,  spin = 2.6 },
+	{ id = "sparkle_dust",     tex = "particle_dust",    name = "Fairy Stardust",   nameTr = "Sihirli Parıltı",    color = nil,                    driftY = -6,  spread = 11, spin = 1.8 },
+	{ id = "rainbow_comet",    tex = "particle_star",    name = "Rainbow Prism",    nameTr = "Gökkuşağı Kuyruk",   color = "rainbow",              driftY = 0,   spread = 6,  spin = 3.2 },
+	{ id = "fire_ember",       tex = "particle_ember",   name = "Phoenix Flame",    nameTr = "Anka Ateşi",         color = { 1.00, 0.48, 0.12 },   driftY = 18,  spread = 7,  spin = 1.4 },
+	{ id = "frost_crystals",   tex = "particle_crystal", name = "Frost Crystals",   nameTr = "Buz Kristali",       color = { 0.30, 0.90, 1.00 },   driftY = -8,  spread = 7,  spin = 2.0 },
+	{ id = "arcane_orbs",      tex = "particle_orb",     name = "Arcane Orbs",      nameTr = "Arcane Küreler",     color = { 0.88, 0.46, 1.00 },   driftY = 4,   spread = 6,  spin = 1.2 },
+	{ id = "lightning_sparks", tex = "particle_bolt",    name = "Storm Lightning",  nameTr = "Şimşek Kıvılcımı",   color = { 0.36, 0.84, 1.00 },   driftY = 0,   spread = 10, spin = 4.5 },
+	{ id = "void_wisps",       tex = "particle_wisp",    name = "Void Rift Wisps",  nameTr = "Kozmik Void İzi",    color = { 0.62, 0.24, 0.98 },   driftY = 6,   spread = 8,  spin = 3.4 },
+	{ id = "holy_gleam",       tex = "particle_gleam",   name = "Seraphim Gleam",   nameTr = "Kutsal Işıltı",      color = { 1.00, 0.94, 0.58 },   driftY = 10,  spread = 6,  spin = 1.6 },
+	{ id = "nature_petals",    tex = "particle_petal",   name = "Emerald Spirit",   nameTr = "Zümrüt Yapraklar",   color = { 0.30, 0.96, 0.48 },   driftY = 12,  spread = 9,  spin = 2.2 },
+	{ id = "crimson_slash",    tex = "particle_slash",   name = "Crimson Fury",     nameTr = "Kızıl Kıvılcım",     color = { 1.00, 0.20, 0.18 },   driftY = 0,   spread = 7,  spin = 4.2 },
+}
+
+ns.CURSOR_TRAIL_BY_ID = {}
+for _, tr in ipairs(ns.CURSOR_TRAILS) do ns.CURSOR_TRAIL_BY_ID[tr.id] = tr end
+
+ns.CURSOR_TRAIL_LENGTHS = {
+	{ id = "short",  name = "Short",      nameTr = "Kısa",        life = 0.28, step = 9.0, scale = 0.85 },
+	{ id = "medium", name = "Medium",     nameTr = "Orta",        life = 0.46, step = 6.5, scale = 1.00 },
+	{ id = "long",   name = "Long",       nameTr = "Uzun",        life = 0.68, step = 5.0, scale = 1.15 },
+	{ id = "hyper",  name = "Comet Tail", nameTr = "Uzun Kuyruk", life = 0.94, step = 4.2, scale = 1.28 },
 }
 
 ns.CURSOR_SIZES = {
@@ -435,8 +490,8 @@ ns.RULES = {
 		descTr = "Hedef Frostbite / Frost Nova ile dondu — Shatter penceresi!",
 		spellIds = { 12494, 122, 865, 6131, 10230, 27088, 42917, 33395, 44572, 428739, 55080, 3355, 14308, 14309, 82691, 83301, 83302 },
 		auraNames = { "Frostbite", "Frost Nova", "Freeze", "Deep Freeze", "Shattered Barrier", "Freezing Trap Effect" },
-		glowSpellIds = { 30455, 400640, 120, 8492, 10159, 10160, 10161, 116, 25304, 10181 },
-		glowSpellNames = { "Ice Lance", "Cone of Cold", "Frostbolt" },
+		glowSpellIds = { 30455, 400640, 44572, 120, 8492, 10159, 10160, 10161, 116, 25304, 10181 },
+		glowSpellNames = { "Ice Lance", "Deep Freeze", "Cone of Cold", "Frostbolt" },
 		iconSpellId = 12494,
 		fallbackIcon = "Interface\\Icons\\Spell_Frost_FrostArmor",
 		art = "blizz_top_rime", position = "TOP", color = { 0.42, 0.88, 1.00 },
@@ -623,7 +678,7 @@ ns.RULES = {
 		descTr = "5 Kombo Puanı doldu — bitirici yetenek kullan!",
 		spellIds = { 2098 },
 		auraNames = { "Eviscerate" },
-		glowSpellIds = { 2098, 6760, 6761, 6762, 8623, 8624, 11299, 11300, 31016, 5171, 6774, 408, 8643, 1943, 8639, 8640, 11273, 11274, 11275 },
+		glowSpellIds = { 2098, 6760, 6761, 6762, 8623, 8624, 11299, 11300, 31016, 5171, 6774, 408, 8643, 1943, 8639, 8640, 11273, 11274, 11275, 32645 },
 		glowSpellNames = { "Eviscerate", "Slice and Dice", "Kidney Shot", "Rupture", "Envenom" },
 		minStacks = 5, maxStacks = 5,
 		iconSpellId = 2098,
@@ -635,12 +690,12 @@ ns.RULES = {
 		id = "rog_ghostly_strike",
 		class = "ROGUE", category = "proc", trigger = "buff",
 		name = "Ghostly Strike", nameTr = "Ghostly Strike (Stealth Açılışı)",
-		desc = "WoW Forever Ghostly Strike buff — empowered opener ready!",
-		descTr = "WoW Forever Ghostly Strike aktif — güçlü açılış hazır!",
-		spellIds = { 1329326, 14278 },
-		auraNames = { "Ghostly Strike" },
-		glowSpellIds = { 703, 8631, 8632, 8633, 8676, 8724, 8725, 11267, 11268, 11269, 1833, 14278 },
-		glowSpellNames = { "Garrote", "Ambush", "Cheap Shot", "Ghostly Strike" },
+		desc = "WoW Forever Ghostly Strike buff — empowered Garrote or Ambush ready!",
+		descTr = "WoW Forever Ghostly Strike aktif — güçlü Garrote veya Ambush hazır!",
+		spellIds = { 1329326 },
+		auraNames = {},
+		glowSpellIds = { 703, 8631, 8632, 8633, 8676, 8724, 8725, 11267, 11268, 11269 },
+		glowSpellNames = { "Garrote", "Ambush" },
 		iconSpellId = 14278,
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_Curse",
 		art = "blizz_blood", position = "RIGHT", color = { 0.86, 0.42, 1.00 },
@@ -654,7 +709,7 @@ ns.RULES = {
 		descTr = "Sıradaki Sinister Strike / Backstab / Ambush için +%40 kritik.",
 		spellIds = { 14143, 14149 },
 		auraNames = { "Remorseless" },
-		glowSpellIds = { 1752, 53, 8676 },
+		glowSpellIds = { 1752, 53, 8676, 16511 },
 		glowSpellNames = { "Sinister Strike", "Backstab", "Ambush", "Hemorrhage" },
 		iconSpellId = 14149,
 		fallbackIcon = "Interface\\Icons\\Ability_FiegnDead",
@@ -799,7 +854,7 @@ ns.RULES = {
 		descTr = "Sıradaki büyü veya feral yetenek 0 mana/enerji/rage!",
 		spellIds = { 16870 },
 		auraNames = { "Clearcasting" },
-		glowSpellIds = { 5221, 9830, 22568, 31018, 6807, 9881, 2912, 25298, 5185, 25297 },
+		glowSpellIds = { 5221, 9830, 22568, 31018, 6807, 9881, 2912, 25298, 5176, 9912, 5185, 25297 },
 		glowSpellNames = { "Shred", "Ferocious Bite", "Maul", "Starfire", "Wrath", "Healing Touch" },
 		iconSpellId = 16870,
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_ManaBurn",
@@ -948,6 +1003,7 @@ ns.RULES = {
 		glowSpellIds = { 20271, 879, 20473 },
 		glowSpellNames = { "Judgement", "Exorcism", "Holy Shock" },
 		minStacks = 3, maxStacks = 3,
+		estDuration = 15,
 		iconSpellId = 20271,
 		fallbackIcon = "Interface\\Icons\\Ability_Paladin_ArtofWar",
 		art = "blizz_artofwar", position = "BOTH", color = { 1.00, 0.86, 0.34 },
@@ -1122,7 +1178,10 @@ ns.DEFAULTS = {
 	soundThrottle = 1.2,
 	-- Mouse Cursor HUD settings
 	cursorEnabled = true,
-	cursorStyle = "class_auto", -- "class_auto" | "rune_ring" | "reticle" | "crescent" | "halo" | "minimal"
+	cursorStyle = "class_auto", -- 14 options: "class_auto", "comet_star", "nova_flare", "rune_ring", ..., "trail_only"
+	cursorSparkleCore = true,   -- glowing shooting-star sparkle head right on the cursor tip!
+	cursorTrail = "comet_star", -- 12 options: "off", "comet_star", "sparkle_dust", "rainbow_comet", "fire_ember", ...
+	cursorTrailLength = "medium", -- "short" | "medium" | "long" | "hyper"
 	cursorSize = "medium",      -- "small" | "medium" | "large" | "xlarge"
 	cursorMode = "combat",      -- "combat" | "always" | "proc"
 	cursorColorMode = "class",  -- "class" | "custom"

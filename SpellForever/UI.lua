@@ -12,11 +12,14 @@ local P = ns.Parser
 local T = ns.T
 local L = ns.L
 
-local main, minimapBtn, artPicker, previewBar
+local main, minimapBtn, artPicker, previewBar, cursorStylePicker, cursorTrailPicker
 local restoreMainAfterPreview = false
+local restoreMainAfterPicker = false
+local closingPreviewBarInternal = false
 local selectTab = function() end
 local selectedClass = "MAGE"
 local rulePage = 1
+local customPage = 1
 
 local WIDTH, HEIGHT = 700, 500
 local INSET_X, INSET_TOP, INSET_BOTTOM, PAGE_PAD = 12, 86, 14, 10
@@ -42,13 +45,19 @@ local classBtns = {}
 local specSetBtns = {}
 local specSetLbl
 local cursorStyleCards = {}
+local cursorTrailCards = {}
+local cursorQuickBtns = {}
+local cursorTrailLenBtns = {}
+local cursorStyleCardPrev, cursorStyleCardName, cursorTrailCardPrev, cursorTrailCardName
 local cursorColorBtns = {}
 local glowStyleBtns = {}
 local stripSizeBtns = {}
 local cursorSizeBtns = {}
 local cursorModeBtns = {}
+local langTrBtn, langEnBtn
 local catcherRows = {}
 local customRows = {}
+local customPageText, customPrevBtn, customNextBtn
 local statRows = {}
 
 local pageInfoText, prevPageBtn, nextPageBtn, previewBtn, masterBtn
@@ -391,10 +400,31 @@ end
 
 local function refreshArtPicker()
 	if not (artPicker and pickerCtx) then return end
-	local grp = pickerCtx.group or "native_side"
+	local hasNative = ns.hasNativeBlizzOverlays and ns.hasNativeBlizzOverlays()
+	local grp = pickerCtx.group or (hasNative and "native_side" or "custom_side")
+	if not hasNative and (grp == "native_side" or grp == "native_top") then
+		grp = (grp == "native_top") and "custom_top" or "custom_side"
+		pickerCtx.group = grp
+	end
+
+	-- On Classic Era 1.15.9, resolve blizz_* currentArt to its custom .fallback ID so gold selection highlights cleanly!
+	local matchArt = pickerCtx.currentArt
+	if not hasNative and matchArt and ns.ART_BY_ID and ns.ART_BY_ID[matchArt] and ns.ART_BY_ID[matchArt].fallback then
+		matchArt = ns.ART_BY_ID[matchArt].fallback
+	end
+
 	artPicker.title:SetText(L("Overlay Seç: ", "Pick Overlay: ") .. (pickerCtx.title or ""))
+	local tx = 14
 	for _, tb in ipairs(artPicker.tabBtns) do
-		setLockedHighlight(tb, tb.groupId == grp)
+		local isNativeTab = (tb.groupId == "native_side" or tb.groupId == "native_top")
+		local vis = hasNative or (not isNativeTab)
+		tb:SetShown(vis)
+		if vis then
+			tb:ClearAllPoints()
+			at(tb, artPicker, tx, -52)
+			tx = tx + (tb:GetWidth() or 112) + 6
+			setLockedHighlight(tb, tb.groupId == grp)
+		end
 	end
 	artPicker.resetBtn:SetShown(pickerCtx.canReset == true)
 
@@ -402,7 +432,7 @@ local function refreshArtPicker()
 		local show = (card.groupId == grp)
 		card:SetShown(show)
 		if show and card.SetBackdropBorderColor then
-			local sel = (pickerCtx.currentArt == card.artId)
+			local sel = (matchArt == card.artId)
 			if sel then
 				card:SetBackdropColor(0.16, 0.13, 0.05, 0.96)
 				card:SetBackdropBorderColor(1, 0.84, 0.22, 1)
@@ -426,6 +456,14 @@ local function buildArtPicker()
 	f:RegisterForDrag("LeftButton")
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+	f:SetScript("OnHide", function()
+		if restoreMainAfterPicker and main and not (InCombatLockdown and InCombatLockdown()) then
+			restoreMainAfterPicker = false
+			main:Show()
+		else
+			restoreMainAfterPicker = false
+		end
+	end)
 	if f.SetBackdrop then
 		f:SetBackdrop({
 			bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -438,8 +476,9 @@ local function buildArtPicker()
 
 	f.title = label(f, "", 16, -14, F_HEAD)
 	f.title:SetWidth(540)
-	label(f, L("Organik oyun içi Blizzard efektleri veya Spell Forever özel VFX'leri — tıkla, anında canlı gör!",
+	local sub = label(f, L("Organik oyun içi Blizzard efektleri veya Spell Forever özel VFX'leri — tıkla, anında canlı gör!",
 		"Organic in-game Blizzard overlays or custom Spell Forever VFX — click any card to preview live!"), 16, -32, F_SMALL)
+	sub:SetWidth(576)
 
 	local ok, close = pcall(CreateFrame, "Button", nil, f, "UIPanelCloseButton")
 	if not (ok and close) then close = button(f, "X", 22, 20) end
@@ -452,7 +491,7 @@ local function buildArtPicker()
 	for _, g in ipairs(PICKER_GROUPS) do
 		local tb = button(f, L(g.tr, g.en), g.w, 22, function()
 			if pickerCtx then pickerCtx.group = g.id; refreshArtPicker() end
-		end)
+		end, true)
 		at(tb, f, tx, -52)
 		tb.groupId = g.id
 		f.tabBtns[#f.tabBtns + 1] = tb
@@ -461,7 +500,7 @@ local function buildArtPicker()
 
 	f.resetBtn = button(f, L("Varsayılan", "Default"), 92, 22, function()
 		if pickerCtx and pickerCtx.onReset then pickerCtx.onReset() end
-	end)
+	end, true)
 	at(f.resetBtn, f, 512, -52)
 
 	f.sideCards = {}
@@ -539,12 +578,13 @@ end
 local function openArtPickerWith(ctx)
 	local f = buildArtPicker()
 	pickerCtx = ctx
-	f:ClearAllPoints()
+	-- Hide main window and dock picker to the right edge so the center character area stays 100% clear for live previews!
 	if main and main:IsShown() then
-		f:SetPoint("CENTER", main, "CENTER", 0, 0)
-	else
-		f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+		restoreMainAfterPicker = true
+		main:Hide()
 	end
+	f:ClearAllPoints()
+	f:SetPoint("RIGHT", UIParent, "RIGHT", -18, 0)
 	refreshArtPicker()
 	f:Show()
 end
@@ -567,7 +607,13 @@ local function ensurePreviewBar()
 	end)
 	btn:SetPoint("CENTER", b, "CENTER", 0, 0)
 	b.btn = btn
+	b:SetScript("OnHide", function()
+		if not closingPreviewBarInternal and Core and Core.isPreviewActive and Core.isPreviewActive() then
+			Core.stopPreview()
+		end
+	end)
 	b:Hide()
+	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverPreviewBar") end
 	previewBar = b
 	return b
 end
@@ -578,18 +624,41 @@ function UI.hideForPreview(labelText)
 		main:Hide()
 	end
 	if artPicker and artPicker:IsShown() then
+		restoreMainAfterPicker = false
 		artPicker:Hide()
 	end
+	if cursorStylePicker and cursorStylePicker:IsShown() then cursorStylePicker:Hide() end
+	if cursorTrailPicker and cursorTrailPicker:IsShown() then cursorTrailPicker:Hide() end
 	local bar = ensurePreviewBar()
 	bar.btn:SetText(labelText or L("Önizlemeyi Bitir / Panele Dön", "Stop Preview / Back to Panel"))
 	bar:Show()
 end
 
+function UI.cancelPreviewForCombat()
+	restoreMainAfterPreview = false
+	restoreMainAfterPicker = false
+	if previewBar and previewBar:IsShown() then
+		closingPreviewBarInternal = true
+		previewBar:Hide()
+		closingPreviewBarInternal = false
+	end
+	if artPicker and artPicker:IsShown() then artPicker:Hide() end
+	if cursorStylePicker and cursorStylePicker:IsShown() then cursorStylePicker:Hide() end
+	if cursorTrailPicker and cursorTrailPicker:IsShown() then cursorTrailPicker:Hide() end
+end
+
 function UI.onPreviewEnded()
-	if previewBar then previewBar:Hide() end
-	if restoreMainAfterPreview and main then
+	if previewBar and previewBar:IsShown() then
+		closingPreviewBarInternal = true
+		previewBar:Hide()
+		closingPreviewBarInternal = false
+	end
+	local inCombat = (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+	if restoreMainAfterPreview and main and not inCombat then
 		restoreMainAfterPreview = false
 		main:Show()
+	else
+		restoreMainAfterPreview = false
 	end
 end
 
@@ -692,7 +761,9 @@ local function buildSpellsPage(p)
 	end)
 	previewBtn:SetPoint("LEFT", masterBtn, "RIGHT", 8, 0)
 
-	label(p, L("Sınıfı seçin, Görsel'e tıklayıp 30 oyun içi + 23 özel efektten seçin.", "Pick a class, click Skill Art for 30 native WoW + 23 custom overlays."), 278, -6, F_SMALL)
+	local hintLbl = label(p, L("Sınıfı seçin, Görsel'e tıklayıp 30 oyun içi + 23 özel efektten seçin.", "Pick a class, click Skill Art for 30 native WoW + 23 custom overlays."), 278, -6, F_SMALL)
+	hintLbl:SetWidth(374)
+	if hintLbl.SetWordWrap then hintLbl:SetWordWrap(false) end
 
 	-- 2 rows of 5 native Blizzard buttons for all 9 classes + Global
 	for i, cinfo in ipairs(ns.CLASSES) do
@@ -857,30 +928,253 @@ local function buildSpellsPage(p)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Page 2: Mouse HUD (Per-Class Auto Theme + 5 Selectable Styles + Colors + GCD/Proc Options)
+-- Page 2: Mouse HUD & Comet Sparkle Studio (14 Center Cores + 12 Shooting-Star Trails!)
+
+local function activeCursorColor()
+	local pClass = Core and Core.playerClass() or "MAGE"
+	local preset = ns.CLASS_CURSOR_PRESETS[pClass] or ns.CLASS_CURSOR_PRESETS.MAGE
+	if db and db.cursorColorMode == "custom" and type(db.cursorCustomColor) == "table" then
+		return db.cursorCustomColor
+	end
+	return preset.color
+end
+
+local function refreshCursorStylePicker()
+	if not (cursorStylePicker and db) then return end
+	local pClass = Core.playerClass()
+	local preset = ns.CLASS_CURSOR_PRESETS[pClass] or ns.CLASS_CURSOR_PRESETS.MAGE
+	local c = activeCursorColor()
+	for _, card in ipairs(cursorStyleCards) do
+		local isSel = (db.cursorStyle == card.styleId)
+		if card.SetBackdropBorderColor then
+			if isSel then
+				card:SetBackdropColor(0.16, 0.13, 0.05, 0.96)
+				card:SetBackdropBorderColor(1, 0.84, 0.22, 1)
+			else
+				card:SetBackdropColor(0.05, 0.05, 0.08, 0.86)
+				card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
+			end
+		end
+		local effStyle = (card.styleId == "class_auto") and preset.style
+			or (card.styleId == "trail_only" and "comet_star") or card.styleId
+		card.preview:SetTexture(ns.TEX["cursor_" .. effStyle] or ns.TEX.cursor_rune_ring)
+		if card.styleId == "trail_only" then
+			card.preview:SetVertexColor(c[1], c[2], c[3], 0.45)
+		else
+			card.preview:SetVertexColor(c[1], c[2], c[3], 1)
+		end
+	end
+end
+
+local function buildCursorStylePicker()
+	if cursorStylePicker then return cursorStylePicker end
+	local f = CreateFrame("Frame", "SpellForeverCursorStylePicker", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	f:SetSize(606, 408)
+	f:SetFrameStrata("DIALOG")
+	f:SetToplevel(true)
+	f:EnableMouse(true)
+	f:SetMovable(true)
+	f:SetClampedToScreen(true)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+	if f.SetBackdrop then
+		f:SetBackdrop({
+			bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+			edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+			tile = true, tileSize = 16, edgeSize = 24,
+			insets = { left = 6, right = 6, top = 6, bottom = 6 },
+		})
+		f:SetBackdropColor(0.04, 0.04, 0.07, 0.96)
+	end
+
+	label(f, L("İmleç Halkası & Çekirdek Seç (14 Stil)", "Pick Cursor Ring & Core (14 Styles)"), 16, -14, F_HEAD)
+	label(f, L("Herhangi bir karta tıkla — anında imlecinde canlı uygulanır!", "Click any card — applies live on your mouse cursor immediately!"), 16, -32, F_SMALL)
+	local ok, close = pcall(CreateFrame, "Button", nil, f, "UIPanelCloseButton")
+	if not (ok and close) then close = button(f, "X", 22, 20) end
+	close:SetSize(22, 22)
+	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
+	close:SetScript("OnClick", function() f:Hide() end)
+
+	for i, st in ipairs(ns.CURSOR_STYLES) do
+		local col = (i - 1) % 4
+		local rowIdx = math.floor((i - 1) / 4)
+		local card = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		card:SetSize(138, 78)
+		at(card, f, 14 + col * 146, -58 - rowIdx * 84)
+		if card.SetBackdrop then
+			card:SetBackdrop(BACKDROP_THIN)
+			card:SetBackdropColor(0.05, 0.05, 0.08, 0.86)
+			card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
+		end
+		local prev = card:CreateTexture(nil, "ARTWORK")
+		prev:SetSize(46, 46)
+		prev:SetPoint("TOP", card, "TOP", 0, -6)
+		prev:SetBlendMode("ADD")
+		card.preview = prev
+
+		local lbl = text(card, F_SMALL, "CENTER")
+		lbl:SetPoint("BOTTOM", card, "BOTTOM", 0, 5)
+		lbl:SetSize(130, 14)
+		if lbl.SetWordWrap then lbl:SetWordWrap(false) end
+		if lbl.SetMaxLines then lbl:SetMaxLines(1) end
+		lbl:SetText(ns.isTr() and st.nameTr or st.name)
+
+		card.styleId = st.id
+		card:SetScript("OnClick", function()
+			db.cursorStyle = st.id
+			Core.changed()
+			refreshCursorStylePicker()
+		end)
+		cursorStyleCards[#cursorStyleCards + 1] = card
+	end
+
+	f:SetScript("OnHide", function() if Core and Core.evaluate then Core.evaluate() end end)
+	f:Hide()
+	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverCursorStylePicker") end
+	cursorStylePicker = f
+	return f
+end
+
+local function refreshCursorTrailPicker()
+	if not (cursorTrailPicker and db) then return end
+	local c = activeCursorColor()
+	for _, card in ipairs(cursorTrailCards) do
+		local isSel = (db.cursorTrail == card.trailId)
+		if card.SetBackdropBorderColor then
+			if isSel then
+				card:SetBackdropColor(0.16, 0.13, 0.05, 0.96)
+				card:SetBackdropBorderColor(1, 0.84, 0.22, 1)
+			else
+				card:SetBackdropColor(0.05, 0.05, 0.08, 0.86)
+				card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
+			end
+		end
+		local tr = ns.CURSOR_TRAIL_BY_ID and ns.CURSOR_TRAIL_BY_ID[card.trailId]
+		if tr and tr.tex and ns.TEX[tr.tex] then
+			card.preview:SetTexture(ns.TEX[tr.tex])
+			if tr.color == "rainbow" then
+				card.preview:SetVertexColor(1.0, 0.48, 0.88, 1)
+			elseif type(tr.color) == "table" then
+				card.preview:SetVertexColor(tr.color[1], tr.color[2], tr.color[3], 1)
+			else
+				card.preview:SetVertexColor(c[1], c[2], c[3], 1)
+			end
+			card.preview:Show()
+		else
+			card.preview:Hide()
+		end
+	end
+end
+
+local function buildCursorTrailPicker()
+	if cursorTrailPicker then return cursorTrailPicker end
+	local f = CreateFrame("Frame", "SpellForeverCursorTrailPicker", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	f:SetSize(606, 326)
+	f:SetFrameStrata("DIALOG")
+	f:SetToplevel(true)
+	f:EnableMouse(true)
+	f:SetMovable(true)
+	f:SetClampedToScreen(true)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+	if f.SetBackdrop then
+		f:SetBackdrop({
+			bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+			edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+			tile = true, tileSize = 16, edgeSize = 24,
+			insets = { left = 6, right = 6, top = 6, bottom = 6 },
+		})
+		f:SetBackdropColor(0.04, 0.04, 0.07, 0.96)
+	end
+
+	label(f, L("Kuyruklu Yıldız & Parıltı İzi Seç (12 Efekt)", "Pick Comet & Sparkle Trail (12 Effects)"), 16, -14, F_HEAD)
+	label(f, L("Tıklayıp fareni oynat — kuyruklu yıldız izi anında canlı görünür!", "Click and wave your mouse — comet sparkle trail updates live!"), 16, -32, F_SMALL)
+	local ok, close = pcall(CreateFrame, "Button", nil, f, "UIPanelCloseButton")
+	if not (ok and close) then close = button(f, "X", 22, 20) end
+	close:SetSize(22, 22)
+	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
+	close:SetScript("OnClick", function() f:Hide() end)
+
+	for i, tr in ipairs(ns.CURSOR_TRAILS) do
+		local col = (i - 1) % 4
+		local rowIdx = math.floor((i - 1) / 4)
+		local card = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		card:SetSize(138, 78)
+		at(card, f, 14 + col * 146, -58 - rowIdx * 84)
+		if card.SetBackdrop then
+			card:SetBackdrop(BACKDROP_THIN)
+			card:SetBackdropColor(0.05, 0.05, 0.08, 0.86)
+			card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
+		end
+		local prev = card:CreateTexture(nil, "ARTWORK")
+		prev:SetSize(44, 44)
+		prev:SetPoint("TOP", card, "TOP", 0, -8)
+		prev:SetBlendMode("ADD")
+		card.preview = prev
+
+		local lbl = text(card, F_SMALL, "CENTER")
+		lbl:SetPoint("BOTTOM", card, "BOTTOM", 0, 5)
+		lbl:SetSize(130, 14)
+		if lbl.SetWordWrap then lbl:SetWordWrap(false) end
+		if lbl.SetMaxLines then lbl:SetMaxLines(1) end
+		lbl:SetText(ns.isTr() and tr.nameTr or tr.name)
+
+		card.trailId = tr.id
+		card:SetScript("OnClick", function()
+			db.cursorTrail = tr.id
+			Core.changed()
+			refreshCursorTrailPicker()
+		end)
+		cursorTrailCards[#cursorTrailCards + 1] = card
+	end
+
+	f:SetScript("OnHide", function() if Core and Core.evaluate then Core.evaluate() end end)
+	f:Hide()
+	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverCursorTrailPicker") end
+	cursorTrailPicker = f
+	return f
+end
 
 local function refreshMousePage()
 	if not db then return end
 	local pClass = Core.playerClass()
 	local preset = ns.CLASS_CURSOR_PRESETS[pClass] or ns.CLASS_CURSOR_PRESETS.MAGE
-	local activeColor = (db.cursorColorMode == "custom" and db.cursorCustomColor) or preset.color
+	local c = activeCursorColor()
 
-	for _, card in ipairs(cursorStyleCards) do
-		local isSel = (db.cursorStyle == card.styleId)
-		if card.SetBackdropBorderColor then
-			if isSel then
-				card:SetBackdropColor(0.14, 0.12, 0.06, 0.92)
-				card:SetBackdropBorderColor(1, 0.82, 0.25, 1)
-			else
-				card:SetBackdropColor(0.05, 0.05, 0.08, 0.78)
-				card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
-			end
-		end
-		local texKey = (card.styleId == "class_auto") and ("cursor_" .. preset.style) or ("cursor_" .. card.styleId)
-		card.preview:SetTexture(ns.TEX[texKey] or ns.TEX.cursor_rune_ring)
-		card.preview:SetVertexColor(activeColor[1], activeColor[2], activeColor[3], 1)
+	if cursorStyleCardPrev then
+		local effStyle = (db.cursorStyle == "class_auto") and preset.style
+			or (db.cursorStyle == "trail_only" and "comet_star") or (db.cursorStyle or "rune_ring")
+		cursorStyleCardPrev:SetTexture(ns.TEX["cursor_" .. effStyle] or ns.TEX.cursor_rune_ring)
+		cursorStyleCardPrev:SetVertexColor(c[1], c[2], c[3], db.cursorStyle == "trail_only" and 0.45 or 1)
+	end
+	if cursorStyleCardName then
+		cursorStyleCardName:SetText(catalogName(ns.CURSOR_STYLES, db.cursorStyle or "class_auto"))
 	end
 
+	local trDef = ns.CURSOR_TRAIL_BY_ID and ns.CURSOR_TRAIL_BY_ID[db.cursorTrail or "comet_star"]
+	if cursorTrailCardPrev then
+		if trDef and trDef.tex and ns.TEX[trDef.tex] then
+			cursorTrailCardPrev:SetTexture(ns.TEX[trDef.tex])
+			if trDef.color == "rainbow" then
+				cursorTrailCardPrev:SetVertexColor(1.0, 0.48, 0.88, 1)
+			elseif type(trDef.color) == "table" then
+				cursorTrailCardPrev:SetVertexColor(trDef.color[1], trDef.color[2], trDef.color[3], 1)
+			else
+				cursorTrailCardPrev:SetVertexColor(c[1], c[2], c[3], 1)
+			end
+			cursorTrailCardPrev:Show()
+		else
+			cursorTrailCardPrev:Hide()
+		end
+	end
+	if cursorTrailCardName then
+		cursorTrailCardName:SetText(catalogName(ns.CURSOR_TRAILS, db.cursorTrail or "comet_star"))
+	end
+
+	for _, b in ipairs(cursorQuickBtns) do setLockedHighlight(b, db.cursorTrail == b.valId) end
+	for _, b in ipairs(cursorTrailLenBtns) do setLockedHighlight(b, (db.cursorTrailLength or "medium") == b.valId) end
 	for _, b in ipairs(cursorSizeBtns) do setLockedHighlight(b, db.cursorSize == b.valId) end
 	for _, b in ipairs(cursorModeBtns) do setLockedHighlight(b, db.cursorMode == b.valId) end
 	for _, b in ipairs(cursorColorBtns) do
@@ -888,61 +1182,107 @@ local function refreshMousePage()
 		if b.mode == "class" then
 			isSel = (db.cursorColorMode ~= "custom")
 		elseif db.cursorColorMode == "custom" and type(db.cursorCustomColor) == "table" then
-			local c = b.color
-			isSel = math.abs(db.cursorCustomColor[1] - c[1]) < 0.02
-				and math.abs(db.cursorCustomColor[2] - c[2]) < 0.02
-				and math.abs(db.cursorCustomColor[3] - c[3]) < 0.02
+			local col = b.color
+			isSel = math.abs(db.cursorCustomColor[1] - col[1]) < 0.02
+				and math.abs(db.cursorCustomColor[2] - col[2]) < 0.02
+				and math.abs(db.cursorCustomColor[3] - col[3]) < 0.02
 		end
 		setLockedHighlight(b, isSel)
 	end
+	if cursorStylePicker and cursorStylePicker:IsShown() then refreshCursorStylePicker() end
+	if cursorTrailPicker and cursorTrailPicker:IsShown() then refreshCursorTrailPicker() end
 end
 
 local function buildMousePage(p)
-	label(p, L("İmleç etrafında sınıfınıza özel veya seçtiğiniz stilde canlı büyü halkası.",
-		"Live spell ring around your mouse cursor — automatic by class or choose your own style."), 0, -2, F_SMALL)
-	check(p, L("Mouse HUD Aktif", "Enable Mouse HUD"), 0, -22, "cursorEnabled")
+	check(p, L("Mouse HUD Aktif", "Enable Mouse HUD"), 0, -2, "cursorEnabled")
+	check(p, L("İmleç Ucunda Parıltı Çekirdeği (Kuyruklu Yıldız Başı)", "Sparkle Comet Head on cursor tip"), 186, -2, "cursorSparkleCore")
 
-	label(p, L("HUD Stili (tıklayınca anında imlecinizde değişir)", "HUD Style (applies live to your cursor)"), 0, -50, F_HEAD)
-	for i, st in ipairs(ns.CURSOR_STYLES) do
-		local col = (i - 1) % 3
-		local rowIdx = math.floor((i - 1) / 3)
-		local card = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
-		card:SetSize(212, 54)
-		at(card, p, col * 222, -70 - rowIdx * 60)
-		if card.SetBackdrop then
-			card:SetBackdrop(BACKDROP_THIN)
-			card:SetBackdropColor(0.05, 0.05, 0.08, 0.78)
-			card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
-		end
-		local prev = card:CreateTexture(nil, "ARTWORK")
-		prev:SetSize(38, 38)
-		prev:SetPoint("LEFT", card, "LEFT", 8, 0)
-		prev:SetBlendMode("ADD")
-		card.preview = prev
+	-- Two visual gallery cards side-by-side: 14 Center Ring/Core Styles + 12 Comet/Sparkle Trails!
+	local styleCard = rowFrame(p, 0, -30, 322, 60)
+	local sPrev = styleCard:CreateTexture(nil, "ARTWORK")
+	sPrev:SetSize(44, 44)
+	sPrev:SetPoint("LEFT", styleCard, "LEFT", 8, 0)
+	sPrev:SetBlendMode("ADD")
+	cursorStyleCardPrev = sPrev
 
-		local lbl = text(card, F_GOLD)
-		lbl:SetPoint("LEFT", prev, "RIGHT", 8, 6)
-		lbl:SetWidth(148)
-		lbl:SetText(ns.isTr() and st.nameTr or st.name)
+	local sHdr = label(styleCard, L("İmleç Halkası / Çekirdek", "Cursor Ring / Core"), 60, -8, F_SMALL)
+	sHdr:SetWidth(140)
+	cursorStyleCardName = text(styleCard, F_GOLD)
+	cursorStyleCardName:SetPoint("TOPLEFT", sHdr, "BOTTOMLEFT", 0, -4)
+	cursorStyleCardName:SetSize(142, 16)
+	if cursorStyleCardName.SetWordWrap then cursorStyleCardName:SetWordWrap(false) end
 
-		local sub = text(card, F_SMALL)
-		sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -2)
-		sub:SetText(st.id == "class_auto" and L("Sınıfa göre otomatik", "Auto class preset") or L("Özel stil", "Custom style"))
+	local pickStyleBtn = button(styleCard, L("14 Stil Seç...", "14 Styles..."), 104, 24, function()
+		if cursorTrailPicker then cursorTrailPicker:Hide() end
+		local f = buildCursorStylePicker()
+		f:ClearAllPoints()
+		f:SetPoint("CENTER", main, "CENTER", 0, 0)
+		refreshCursorStylePicker()
+		f:Show()
+	end, true)
+	pickStyleBtn:SetPoint("RIGHT", styleCard, "RIGHT", -8, 0)
 
-		card.styleId = st.id
-		card:SetScript("OnClick", function()
-			db.cursorStyle = st.id
+	local trailCard = rowFrame(p, 334, -30, 322, 60)
+	local tPrev = trailCard:CreateTexture(nil, "ARTWORK")
+	tPrev:SetSize(42, 42)
+	tPrev:SetPoint("LEFT", trailCard, "LEFT", 8, 0)
+	tPrev:SetBlendMode("ADD")
+	cursorTrailCardPrev = tPrev
+
+	local tHdr = label(trailCard, L("Kuyruklu Yıldız / Parıltı İzi", "Comet / Sparkle Trail"), 60, -8, F_SMALL)
+	tHdr:SetWidth(144)
+	cursorTrailCardName = text(trailCard, F_GOLD)
+	cursorTrailCardName:SetPoint("TOPLEFT", tHdr, "BOTTOMLEFT", 0, -4)
+	cursorTrailCardName:SetSize(144, 16)
+	if cursorTrailCardName.SetWordWrap then cursorTrailCardName:SetWordWrap(false) end
+
+	local pickTrailBtn = button(trailCard, L("12 İz Seç...", "12 Trails..."), 104, 24, function()
+		if cursorStylePicker then cursorStylePicker:Hide() end
+		local f = buildCursorTrailPicker()
+		f:ClearAllPoints()
+		f:SetPoint("CENTER", main, "CENTER", 0, 0)
+		refreshCursorTrailPicker()
+		f:Show()
+	end, true)
+	pickTrailBtn:SetPoint("RIGHT", trailCard, "RIGHT", -8, 0)
+
+	-- Quick 1-click Comet Trail presets right on the tab
+	label(p, L("Hızlı İz", "Quick Trail"), 4, -104, F_SMALL)
+	local quickList = {
+		{ id = "comet_star",     tr = "Kuyruklu",  en = "Starlight" },
+		{ id = "rainbow_comet",  tr = "Gökkuşağı", en = "Rainbow" },
+		{ id = "fire_ember",     tr = "Anka Ateşi",en = "Phoenix" },
+		{ id = "frost_crystals", tr = "Buz İzi",   en = "Frost" },
+		{ id = "sparkle_dust",   tr = "Parıltı",   en = "Stardust" },
+		{ id = "off",            tr = "Kapalı",    en = "Off" },
+	}
+	for i, q in ipairs(quickList) do
+		local qb = button(p, L(q.tr, q.en), 92, 22, function()
+			db.cursorTrail = q.id
 			Core.changed()
-		end)
-		cursorStyleCards[#cursorStyleCards + 1] = card
+		end, true)
+		at(qb, p, 72 + (i - 1) * 97, -100)
+		qb.valId = q.id
+		cursorQuickBtns[#cursorQuickBtns + 1] = qb
 	end
 
-	label(p, L("Renk", "Color"), 4, -198)
+	label(p, L("Kuyruk", "Length"), 4, -134, F_SMALL)
+	for i, tl in ipairs(ns.CURSOR_TRAIL_LENGTHS) do
+		local lb = button(p, ns.isTr() and tl.nameTr or tl.name, 114, 22, function()
+			db.cursorTrailLength = tl.id
+			Core.changed()
+		end, true)
+		at(lb, p, 72 + (i - 1) * 120, -130)
+		lb.valId = tl.id
+		cursorTrailLenBtns[#cursorTrailLenBtns + 1] = lb
+	end
+
+	label(p, L("Renk", "Color"), 4, -164, F_SMALL)
 	local clsBtn = button(p, L("Sınıf", "Class"), 62, 22, function()
 		db.cursorColorMode = "class"
 		Core.changed()
-	end)
-	at(clsBtn, p, 72, -195)
+	end, true)
+	at(clsBtn, p, 72, -160)
 	clsBtn.mode = "class"
 	cursorColorBtns[#cursorColorBtns + 1] = clsBtn
 
@@ -951,8 +1291,8 @@ local function buildMousePage(p)
 			db.cursorColorMode = "custom"
 			db.cursorCustomColor = { cp.color[1], cp.color[2], cp.color[3] }
 			Core.changed()
-		end)
-		at(sb, p, 140 + (i - 1) * 64, -195)
+		end, true)
+		at(sb, p, 140 + (i - 1) * 64, -160)
 		local bar = sb:CreateTexture(nil, "OVERLAY")
 		bar:SetPoint("BOTTOMLEFT", sb, "BOTTOMLEFT", 4, 2)
 		bar:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", -4, 2)
@@ -964,38 +1304,48 @@ local function buildMousePage(p)
 		cursorColorBtns[#cursorColorBtns + 1] = sb
 	end
 
-	label(p, L("Boyut", "Size"), 4, -228)
+	label(p, L("Boyut", "Size"), 4, -194, F_SMALL)
 	for i, sz in ipairs(ns.CURSOR_SIZES) do
 		local b = button(p, ns.isTr() and sz.nameTr or sz.name, 114, 22, function()
 			db.cursorSize = sz.id
 			Core.changed()
-		end)
-		at(b, p, 96 + (i - 1) * 120, -225)
+		end, true)
+		at(b, p, 72 + (i - 1) * 120, -190)
 		b.valId = sz.id
 		cursorSizeBtns[#cursorSizeBtns + 1] = b
 	end
 
-	label(p, L("Görünüm", "Show"), 4, -258)
+	label(p, L("Görünüm", "Show"), 4, -224, F_SMALL)
 	for i, md in ipairs(ns.CURSOR_MODES) do
 		local b = button(p, ns.isTr() and md.nameTr or md.name, 146, 22, function()
 			db.cursorMode = md.id
 			Core.changed()
-		end)
-		at(b, p, 96 + (i - 1) * 152, -255)
+		end, true)
+		at(b, p, 72 + (i - 1) * 152, -220)
 		b.valId = md.id
 		cursorModeBtns[#cursorModeBtns + 1] = b
 	end
 
-	check(p, L("Proc tetiklenince renk & parlama tepkisi", "Flare into active proc color & pulse"), 0, -288, "cursorProcReact")
-	check(p, L("Yumuşak dönüş animasyonu", "Smooth spin animation"), 334, -288, "cursorSpin")
-	check(p, L("İç GCD / Cast ilerleme halkası", "Inner circular GCD / Cast sweep"), 0, -314, "cursorGcd")
+	check(p, L("Proc tetiklenince renk & parlama tepkisi", "Flare into active proc color & pulse"), 0, -252, "cursorProcReact")
+	check(p, L("Yumuşak dönüş animasyonu", "Smooth spin animation"), 334, -252, "cursorSpin")
+	check(p, L("İç GCD / Cast ilerleme halkası", "Inner circular GCD / Cast sweep"), 0, -278, "cursorGcd")
 
-	p:HookScript("OnShow", function() if Core and Core.evaluate then Core.evaluate() end end)
-	p:HookScript("OnHide", function() if Core and Core.evaluate then Core.evaluate() end end)
-
-	stepper(p, L("Saydamlık", "Opacity"), 4, -346, "cursorAlpha", 0.05, 0.25, 1.0, function(v)
+	stepper(p, L("Saydamlık", "Opacity"), 334, -280, "cursorAlpha", 0.05, 0.25, 1.0, function(v)
 		return format("%d%%", math.floor(v * 100 + 0.5))
 	end, 92)
+
+	local hwNote = label(p, L(
+		"Not: WoW eklentilerin eldiven imlecini tamamen silmesine izin vermez; Parıltı Çekirdeği + Kuyruklu Yıldız İzi eldiven üzerine canlı efekt ekler.",
+		"Note: WoW prevents addons from hiding the OS gauntlet cursor; Sparkle Head + Comet Trail layers a bright shooting star over it."), 2, -314, F_SMALL)
+	hwNote:SetWidth(PAGE_W - 4)
+	hwNote:SetJustifyH("LEFT")
+
+	p:HookScript("OnShow", function() if Core and Core.evaluate then Core.evaluate() end end)
+	p:HookScript("OnHide", function()
+		if cursorStylePicker then cursorStylePicker:Hide() end
+		if cursorTrailPicker then cursorTrailPicker:Hide() end
+		if Core and Core.evaluate then Core.evaluate() end
+	end)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1021,18 +1371,30 @@ local function refreshCustomPage()
 	end
 
 	local customs = db.customRules or {}
+	local totalPages = math.max(1, math.ceil(#customs / CUSTOM_ROWS))
+	if customPage > totalPages then customPage = totalPages end
+	if customPage < 1 then customPage = 1 end
+	local startIdx = (customPage - 1) * CUSTOM_ROWS
 	for i = 1, CUSTOM_ROWS do
 		local row = customRows[i]
-		local r = customs[i]
+		local r = customs[startIdx + i]
 		if r then
+			local eff = P.effectiveRule(r, db.rules and db.rules[r.id])
 			row.ruleId = r.id
-			row.icon:SetTexture(Core.getRuleIcon(r))
-			row.text:SetText(r.name .. " [" .. catalogName(ns.POSITIONS, r.position) .. "]")
+			row.icon:SetTexture(Core.getRuleIcon(eff))
+			row.text:SetText(eff.name .. " [" .. catalogName(ns.POSITIONS, eff.position) .. "]")
 			row:Show()
 		else
 			row.ruleId = nil
 			row:Hide()
 		end
+	end
+	if customPageText then
+		customPageText:SetText(format(L("%d / %d (%d)", "%d / %d (%d)"), customPage, totalPages, #customs))
+		local multi = #customs > CUSTOM_ROWS
+		if customPrevBtn then customPrevBtn:SetShown(multi); setEnabled(customPrevBtn, customPage > 1) end
+		if customNextBtn then customNextBtn:SetShown(multi); setEnabled(customNextBtn, customPage < totalPages) end
+		customPageText:SetShown(multi)
 	end
 end
 
@@ -1050,7 +1412,9 @@ local function buildCustomPage(p)
 
 		local fs = text(r, F_WHITE)
 		fs:SetPoint("LEFT", icon, "RIGHT", 6, 0)
-		fs:SetWidth(212)
+		fs:SetSize(212, 16)
+		if fs.SetWordWrap then fs:SetWordWrap(false) end
+		if fs.SetMaxLines then fs:SetMaxLines(1) end
 		r.text = fs
 
 		local addBtn = button(r, L("+ Ekle", "+ Add"), 62, 20, function()
@@ -1067,7 +1431,7 @@ local function buildCustomPage(p)
 				position = ns.POSITIONS[customPosIdx].id,
 			})
 			ns.Print(L("Özel kural eklendi: ", "Custom rule added: ") .. e.name)
-		end)
+		end, true)
 		addBtn:SetPoint("RIGHT", r, "RIGHT", -5, 0)
 		catcherRows[i] = r
 	end
@@ -1094,6 +1458,38 @@ local function buildCustomPage(p)
 	customGlowEdit:SetAutoFocus(false)
 	customGlowEdit:SetFontObject(F_WHITE)
 
+	local function doSaveCustom()
+		local auraRaw = strtrim(customAuraEdit:GetText() or "")
+		if auraRaw == "" then
+			ns.Print(L("Lütfen bir buff adı veya Spell ID girin.", "Please enter a buff name or Spell ID."))
+			return
+		end
+		Core.addCustomRule({
+			name = strtrim(customNameEdit:GetText() or ""),
+			auraInput = auraRaw,
+			glowInput = strtrim(customGlowEdit:GetText() or ""),
+			art = ns.ART_STYLES[customArtIdx].id,
+			position = ns.POSITIONS[customPosIdx].id,
+			class = "ALL",
+		})
+		customNameEdit:SetText("")
+		customAuraEdit:SetText("")
+		customGlowEdit:SetText("")
+		customNameEdit:ClearFocus()
+		customAuraEdit:ClearFocus()
+		customGlowEdit:ClearFocus()
+	end
+
+	customNameEdit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	customNameEdit:SetScript("OnEnterPressed", function() customAuraEdit:SetFocus() end)
+	customNameEdit:SetScript("OnTabPressed", function() customAuraEdit:SetFocus() end)
+	customAuraEdit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	customAuraEdit:SetScript("OnEnterPressed", function() customGlowEdit:SetFocus() end)
+	customAuraEdit:SetScript("OnTabPressed", function() customGlowEdit:SetFocus() end)
+	customGlowEdit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	customGlowEdit:SetScript("OnEnterPressed", doSaveCustom)
+	customGlowEdit:SetScript("OnTabPressed", function() customNameEdit:SetFocus() end)
+
 	customArtBtn = button(p, L("Görsel: ", "Art: ") .. catalogName(ns.ART_STYLES, ns.ART_STYLES[customArtIdx].id), 154, 22, function()
 		local curArt = ns.ART_STYLES[customArtIdx].id
 		openArtPickerWith({
@@ -1118,34 +1514,40 @@ local function buildCustomPage(p)
 
 	customPosBtn = button(p, L("Yer: ", "Slot: ") .. catalogName(ns.POSITIONS, ns.POSITIONS[customPosIdx].id), 158, 22, function()
 		customPosIdx = (customPosIdx % #ns.POSITIONS) + 1
-		customPosBtn:SetText(L("Yer: ", "Slot: ") .. catalogName(ns.POSITIONS, ns.POSITIONS[customPosIdx].id))
+		local nextPos = ns.POSITIONS[customPosIdx].id
+		local curArt = ns.ART_STYLES[customArtIdx].id
+		local curKind = artKindOf(curArt)
+		if (nextPos == "TOP" or nextPos == "BOTTOM") and curKind ~= "crown" then
+			local mapped = (ns.CROWN_FOR_ART and ns.CROWN_FOR_ART[curArt]) or "blizz_top_rime"
+			customArtIdx = indexOfId(ns.ART_STYLES, mapped)
+		elseif nextPos ~= "TOP" and nextPos ~= "BOTTOM" and nextPos ~= "NONE" and curKind == "crown" then
+			local mapped = (ns.SIDE_FOR_CROWN and ns.SIDE_FOR_CROWN[curArt]) or "blizz_arcane"
+			customArtIdx = indexOfId(ns.ART_STYLES, mapped)
+		end
+		customArtBtn:SetText(L("Görsel: ", "Art: ") .. catalogName(ns.ART_STYLES, ns.ART_STYLES[customArtIdx].id))
+		customPosBtn:SetText(L("Yer: ", "Slot: ") .. catalogName(ns.POSITIONS, nextPos))
 	end, true)
 	customPosBtn:SetPoint("LEFT", customArtBtn, "RIGHT", 6, 0)
 
-	local saveBtn = button(p, L("Özel Kuralı Kaydet", "Save Custom Rule"), 318, 24, function()
-		local auraRaw = strtrim(customAuraEdit:GetText() or "")
-		if auraRaw == "" then
-			ns.Print(L("Lütfen bir buff adı veya Spell ID girin.", "Please enter a buff name or Spell ID."))
-			return
-		end
-		Core.addCustomRule({
-			name = strtrim(customNameEdit:GetText() or ""),
-			auraInput = auraRaw,
-			glowInput = strtrim(customGlowEdit:GetText() or ""),
-			art = ns.ART_STYLES[customArtIdx].id,
-			position = ns.POSITIONS[customPosIdx].id,
-			class = "ALL",
-		})
-		customNameEdit:SetText("")
-		customAuraEdit:SetText("")
-		customGlowEdit:SetText("")
-		customNameEdit:ClearFocus()
-		customAuraEdit:ClearFocus()
-		customGlowEdit:ClearFocus()
-	end)
+	local saveBtn = button(p, L("Özel Kuralı Kaydet", "Save Custom Rule"), 318, 24, doSaveCustom)
 	at(saveBtn, p, 336, -182)
 
 	label(p, L("Ekli Özel Kurallar", "Saved Custom Rules"), 0, -216, F_HEAD)
+	customPrevBtn = button(p, "<", 24, 18, function()
+		if customPage > 1 then customPage = customPage - 1; refreshCustomPage() end
+	end, true)
+	at(customPrevBtn, p, 176, -214)
+	customPrevBtn:Hide()
+	customPageText = text(p, F_SMALL)
+	customPageText:SetPoint("LEFT", customPrevBtn, "RIGHT", 6, 0)
+	customPageText:Hide()
+	customNextBtn = button(p, ">", 24, 18, function()
+		customPage = customPage + 1
+		refreshCustomPage()
+	end, true)
+	customNextBtn:SetPoint("LEFT", customPrevBtn, "RIGHT", 68, 0)
+	customNextBtn:Hide()
+
 	for i = 1, CUSTOM_ROWS do
 		local r = rowFrame(p, 0, -236 - (i - 1) * 34, PAGE_W, 30)
 		local icon = r:CreateTexture(nil, "ARTWORK")
@@ -1156,7 +1558,9 @@ local function buildCustomPage(p)
 
 		local fs = text(r, F_WHITE)
 		fs:SetPoint("LEFT", icon, "RIGHT", 8, 0)
-		fs:SetWidth(490)
+		fs:SetSize(490, 16)
+		if fs.SetWordWrap then fs:SetWordWrap(false) end
+		if fs.SetMaxLines then fs:SetMaxLines(1) end
 		r.text = fs
 
 		local tBtn = button(r, L("Test", "Test"), 54, 20, function()
@@ -1164,12 +1568,12 @@ local function buildCustomPage(p)
 				UI.hideForPreview(L("Önizleme — Panele Dön", "Preview — Back to Panel"))
 				Core.previewRule(r.ruleId)
 			end
-		end)
+		end, true)
 		tBtn:SetPoint("RIGHT", r, "RIGHT", -66, 0)
 
 		local delBtn = button(r, L("Sil", "Del"), 54, 20, function()
 			if r.ruleId then Core.removeCustomRule(r.ruleId) end
-		end)
+		end, true)
 		delBtn:SetPoint("RIGHT", r, "RIGHT", -6, 0)
 		customRows[i] = r
 	end
@@ -1274,6 +1678,9 @@ local function buildStatsPage(p)
 	for i = 1, STAT_ROWS do
 		local r = rowFrame(p, 0, -44 - (i - 1) * 29, PAGE_W, 25)
 		r.name  = label(r, "", 8, -5, F_WHITE)
+		r.name:SetSize(274, 15)
+		if r.name.SetWordWrap then r.name:SetWordWrap(false) end
+		if r.name.SetMaxLines then r.name:SetMaxLines(1) end
 		r.fired = label(r, "", 288, -5, F_WHITE)
 		r.used  = label(r, "", 356, -5, F_GREEN)
 		r.exp   = label(r, "", 426, -5, F_GRAY)
@@ -1296,7 +1703,7 @@ local function buildSettingsPage(p)
 	label(p, L("Genel Ayarlar", "General Settings"), 0, -2, F_HEAD)
 	check(p, L("Spell Forever Aktif", "Enable Spell Forever"), 0, -24, "enabled")
 	check(p, L("Sadece Savaşta Göster (Combat Only)", "Show Only in Combat"), 0, -50, "combatOnly")
-	check(p, L("Burst Auralarını da Göster (Arcane Power, Combustion vb.)", "Also Track Active Burst Windows (Arcane Power, Combustion, etc.)"), 0, -76, "showBurst")
+	check(p, L("Grup / Raid Burst Auralarını da Göster (Bloodlust, Heroism vb.)", "Also Track Party/Raid Burst Buffs (Bloodlust, Heroism, custom)"), 0, -76, "showBurst")
 	check(p, L("Sesli Uyarılar Aktif", "Enable Proc Sound Alerts"), 0, -102, "soundEnabled")
 	stepper(p, L("Ses Bekleme Süresi", "Sound Throttle"), 4, -132, "soundThrottle", 0.2, 0.2, 5.0, function(v)
 		return format("%.1fs", v)
@@ -1306,21 +1713,22 @@ local function buildSettingsPage(p)
 	end)
 	check(p, L("Gerçek Türkçe Harfler (ş ğ ı — özel yazı tipleri için)", "Native Turkish Letters (for custom fonts)"), 0, -188, "realLetters", function(v)
 		ns.realLetters = v
+		ns.setBindingNames()
 	end)
 
 	label(p, L("Dil / Language", "Language / Dil"), 0, -224, F_HEAD)
-	local trBtn = button(p, "Türkçe", 104, 22, function()
+	langTrBtn = button(p, "Türkçe", 104, 22, function()
 		db.lang, ns.lang = "tr", "tr"
 		ns.setBindingNames()
 		Core.showReloadPopup()
 	end)
-	at(trBtn, p, 0, -246)
-	local enBtn = button(p, "English", 104, 22, function()
+	at(langTrBtn, p, 0, -246)
+	langEnBtn = button(p, "English", 104, 22, function()
 		db.lang, ns.lang = "en", "en"
 		ns.setBindingNames()
 		Core.showReloadPopup()
 	end)
-	enBtn:SetPoint("LEFT", trBtn, "RIGHT", 8, 0)
+	langEnBtn:SetPoint("LEFT", langTrBtn, "RIGHT", 8, 0)
 
 	label(p, L("Komutlar & Tuş Atama", "Commands & Key Bindings"), 0, -284, F_HEAD)
 	local note = label(p, L("Komutlar: /sf (pencere), /sf test (önizleme), /sf mouse (mouse HUD), /sf lock (çubuk), /sf harf, /sf log\nTuş Atama: Esc > Key Bindings > Spell Forever. Sıfır-taint tasarım: savaşta kilitlenmez.",
@@ -1402,7 +1810,9 @@ local function buildMainWindow()
 		UI.refresh()
 	end)
 	main:SetScript("OnHide", function()
-		if artPicker then artPicker:Hide() end
+		if not restoreMainAfterPicker and artPicker then artPicker:Hide() end
+		if cursorStylePicker then cursorStylePicker:Hide() end
+		if cursorTrailPicker then cursorTrailPicker:Hide() end
 		if Core and Core.evaluate then Core.evaluate() end
 	end)
 	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverMain") end
@@ -1414,7 +1824,8 @@ end
 local function positionMinimapButton()
 	if not (minimapBtn and Minimap) then return end
 	local angle = math.rad((db and db.minimapAngle) or 215)
-	local r = 80
+	local mw = (Minimap.GetWidth and Minimap:GetWidth()) or 144
+	local r = math.max(76, mw * 0.5 + 8)
 	minimapBtn:ClearAllPoints()
 	minimapBtn:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * r, math.sin(angle) * r)
 end
@@ -1439,7 +1850,7 @@ local function buildMinimapButton()
 
 	minimapBtn:SetScript("OnClick", function(_, btn)
 		if btn == "RightButton" then
-			Core.setTestMode(not Core.isTestMode())
+			Core.togglePreview()
 		else
 			UI.toggle()
 		end
@@ -1458,6 +1869,7 @@ local function buildMinimapButton()
 		end)
 	end)
 	minimapBtn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+	minimapBtn:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
 	minimapBtn:SetScript("OnEnter", function(self)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -1497,11 +1909,11 @@ local function buildOptionsPanel()
 		.. L("Bütün ayarlar addonun kendi penceresinde.", "All settings are in the addon's own window."))
 
 	local function open(tabIdx)
-		if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then pcall(HideUIPanel, SettingsPanel) end
-		if InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() and HideUIPanel then pcall(HideUIPanel, InterfaceOptionsFrame) end
-		if not main then return end
-		main:Show()
-		selectTab(tabIdx)
+		if not (InCombatLockdown and InCombatLockdown()) then
+			if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then pcall(HideUIPanel, SettingsPanel) end
+			if InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() and HideUIPanel then pcall(HideUIPanel, InterfaceOptionsFrame) end
+		end
+		UI.openTab(tabIdx)
 	end
 	local tabs = {
 		{ L("Büyüler", "Spells"), 1 },
@@ -1549,6 +1961,13 @@ function UI.loadControls()
 	for _, s in ipairs(steppers) do s.load() end
 end
 
+function UI.restoreMainPosition()
+	if not main then return end
+	local pos = (db and db.mainPos) or ns.DEFAULTS.mainPos
+	main:ClearAllPoints()
+	main:SetPoint(pos.point or "CENTER", UIParent, pos.relPoint or "CENTER", pos.x or 0, pos.y or 40)
+end
+
 function UI.refresh()
 	if not (main and main:IsShown() and db) then return end
 	UI.loadControls()
@@ -1558,6 +1977,9 @@ function UI.refresh()
 	elseif p[3]:IsShown() then refreshCustomPage()
 	elseif p[4]:IsShown() then refreshDisplayPage()
 	elseif p[5]:IsShown() then refreshStatsPage()
+	elseif p[6]:IsShown() then
+		setLockedHighlight(langTrBtn, db.lang == "tr")
+		setLockedHighlight(langEnBtn, db.lang ~= "tr")
 	end
 end
 
@@ -1567,7 +1989,14 @@ function UI.toggle()
 		main:Hide()
 	else
 		restoreMainAfterPreview = false
-		if previewBar then previewBar:Hide() end
+		restoreMainAfterPicker = false
+		if Core and Core.isPreviewActive and Core.isPreviewActive() then
+			Core.stopPreview()
+		elseif previewBar and previewBar:IsShown() then
+			closingPreviewBarInternal = true
+			previewBar:Hide()
+			closingPreviewBarInternal = false
+		end
 		main:Show()
 	end
 end
@@ -1584,17 +2013,20 @@ function UI.openRuleArtPicker(ruleId)
 		canReset = not raw.custom,
 		onPick = function(artId, kind)
 			local cur = P.effectiveRule(raw, db.rules and db.rules[ruleId])
+			local patch = { art = artId }
 			if kind == "crown" and cur.position ~= "TOP" and cur.position ~= "BOTTOM" then
-				Core.setRuleOverride(ruleId, "position", "TOP")
+				patch.position = "TOP"
 			elseif kind == "side" and (cur.position == "TOP" or cur.position == "BOTTOM" or cur.position == "NONE") then
-				Core.setRuleOverride(ruleId, "position", "BOTH")
+				patch.position = "BOTH"
 			end
-			Core.setRuleOverride(ruleId, "art", artId)
+			Core.setRuleOverrides(ruleId, patch, true)
+			Core.changed()
 			Core.previewRule(ruleId)
 		end,
 		onReset = function()
-			Core.clearRuleOverride(ruleId, "art")
-			Core.clearRuleOverride(ruleId, "position")
+			Core.clearRuleOverride(ruleId, "art", true)
+			Core.clearRuleOverride(ruleId, "position", true)
+			Core.changed()
 			if pickerCtx then
 				pickerCtx.currentArt = raw.art
 				pickerCtx.group = artGroupOf(raw.art, raw.position == "TOP" or raw.position == "BOTTOM")
@@ -1606,11 +2038,18 @@ function UI.openRuleArtPicker(ruleId)
 end
 
 function UI.isMouseTabOpen()
+	if cursorStylePicker and cursorStylePicker:IsShown() then return true end
+	if cursorTrailPicker and cursorTrailPicker:IsShown() then return true end
 	return main and main:IsShown() and main.pages and main.pages[2] and main.pages[2]:IsShown() or false
 end
 
 function UI.openTab(idx)
 	if not main then return end
+	restoreMainAfterPreview = false
+	restoreMainAfterPicker = false
+	if Core and Core.isPreviewActive and Core.isPreviewActive() then
+		Core.stopPreview()
+	end
 	main:Show()
 	selectTab(idx or 1)
 end

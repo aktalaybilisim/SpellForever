@@ -7,7 +7,7 @@ Advanced Spell Activation Overlay, reactive/overpower spell tracker, zero-taint 
 - **Auto-Hide Blizzard Duplicate Proc Icons:** Safely fades Blizzard's `BuffIconCooldownViewer` (`SetAlpha(0)`, restores in Edit Mode or when disabled).
 - **42 Verified WoW Forever / Classic Era Procs Across All 9 Classes** — Mage (8 verified procs incl. *Hot Streak*, *Fingers of Frost*, *Missile Barrage*, *Wake of Fire*, *Frozen Target*, *Clearcasting*, *Wit's End*, *Presence of Mind*) + all 8 other classes, 1-click Spec Sets, racials & unlimited Live Buff Catcher custom rules, with zero dead expansion bloat.
 - **Auto-Hide Preview Mode:** Clicking *Test*, *Live Preview*, or any *Spec Set* automatically hides the settings window with a clean top *Back to Panel* bar so overlays appear unobstructed on screen.
-- **Combat-Immediate Clean Mouse Cursor HUD:** 5 selectable geometries + 9-class auto themes + proc color flare + circular GCD/Cast sweep.
+- **Mouse Cursor HUD & Comet Sparkle Studio:** 14 selectable cursor ring/core geometries + twinkling Sparkle Comet Head + 12 shooting-star particle trails (including *Starlight Comet*, *Rainbow Prism*, *Phoenix Flame*, *Frost Crystals*, *Arcane Orbs*, *Storm Lightning*, *Void Wisps*) + 4 trail lengths + proc flare + circular GCD/Cast sweep.
 - **Zero-Taint Action Bar Glows** (Blizzard, Bartender4, ElvUI, Dominos, Macros) + Session Proc Reaction Analytics.
 - **English & Turkish interface** (`/sf lang tr` | `/sf lang en`).
 
@@ -22,5 +22,5 @@ Advanced Spell Activation Overlay, reactive/overpower spell tracker, zero-taint 
 - **Blizzard Kopya İkon Gizleme:** Eklenti aktifken Blizzard Cooldown Manager ikonlarını güvenli şekilde gizler (Edit Mode'da otomatik geri gelir).
 - **Tüm 9 Sınıfta 42 Doğrulanmış WoW Forever / Classic Era Proc'u:** Mage (8 gerçek proc) + tüm diğer sınıflar, tek tıkla Spec Setleri ve tek tıkla Canlı Buff Yakalayıcı (boş genişleme paketi kalabalığı olmadan).
 - **Önizlemede Otomatik Panel Gizleme:** *Test*, *Canlı Önizle* veya *Spec Seti* tıklandığında ayar penceresi otomatik gizlenir, üstte tek tıkla *Panele Dön* çubuğu açılır.
-- **Savaşta Anında Devreye Giren Sade Mouse HUD:** 5 stil + sınıfa özel otomatik tema + proc parlaması + dairesel GCD/Cast halkası.
+- **Mouse HUD & Kuyruklu Yıldız Stüdyosu:** 14 seçilebilir imleç halkası/çekirdeği + Parıltı Çekirdeği + 12 kuyruklu yıldız / parıltı izi (*Kuyruklu Yıldız*, *Gökkuşağı*, *Anka Ateşi*, *Buz Kristali*, *Arcane Küre*, *Şimşek*, *Void* vb.) + 4 kuyruk uzunluğu + proc parlaması + dairesel GCD/Cast halkası.
 - **Sıfır-Taint Aksiyon Butonu Parlatma** (Blizzard, Bartender4, ElvUI, Dominos, Makro) + Oturum Proc İstatistikleri.

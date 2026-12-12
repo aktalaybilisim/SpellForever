@@ -47,6 +47,7 @@ case(P.shortenKeybind("CTRL-BUTTON4"), "C-M4", "shorten CTRL-BUTTON4")
 case(P.shortenKeybind("MOUSEWHEELDOWN"), "MWD", "shorten MOUSEWHEELDOWN")
 case(P.shortenKeybind("●"), "", "ignore WoW range dot")
 case(P.formatTimer(4.24), "4.2", "formatTimer under 10s uses 1 decimal")
+case(P.formatTimer(9.96), "10", "formatTimer rounds 9.96 cleanly to 10 (not 10.0)")
 case(P.formatTimer(12.6), "13", "formatTimer >=10s rounds whole seconds")
 case(P.formatTimer(0), "", "formatTimer 0 returns empty")
 
@@ -169,11 +170,15 @@ case(warActs[1].id, "war_overpower", "Overpower highest priority")
 case(warActs[1].stanceHint, "Battle Stance", "Overpower warns Battle Stance when in Berserker")
 case(warActs[2].id, "war_execute", "Execute fires at 16% target HP")
 
--- 6. Mouse Cursor HUD resolution (combat-first default, class auto, custom override, proc flare, clean ring without badge)
+-- 6. Mouse Cursor HUD & Comet Sparkle Studio resolution
 local curMageIdle = P.resolveCursorHUD(ns.DEFAULTS, "MAGE", nil, false, false)
 case(curMageIdle.visible, false, "Mouse HUD stays hidden out of combat by default (combat mode)")
 case(curMageIdle.style, "rune_ring", "Mage auto Mouse HUD style is rune_ring")
 case(curMageIdle.sizePx, 48, "Default medium Mouse HUD size is 48px")
+case(curMageIdle.sparkleCore, true, "Sparkle Comet Head enabled by default")
+case(curMageIdle.trailId, "comet_star", "Default Mouse HUD comet trail is Starlight Comet")
+case(#ns.CURSOR_STYLES, 14, "Mouse HUD offers 14 selectable center styles")
+case(#ns.CURSOR_TRAILS, 12, "Mouse HUD offers 12 selectable comet/sparkle trails")
 
 local curMageCombat = P.resolveCursorHUD(ns.DEFAULTS, "MAGE", nil, true, false)
 case(curMageCombat.visible, true, "Mouse HUD activates immediately on combat with zero procs")
@@ -181,7 +186,16 @@ case(curMageCombat.visible, true, "Mouse HUD activates immediately on combat wit
 local curWar = P.resolveCursorHUD(ns.DEFAULTS, "WARRIOR", warActs[1], true, false)
 case(curWar.style, "reticle", "Warrior auto Mouse HUD style is reticle")
 case(curWar.procActive, true, "Mouse HUD detects active Overpower proc")
+case(curWar.procReact, true, "Mouse HUD enables proc flare when cursorProcReact is true")
 case(curWar.showProcBadge, nil, "Mouse HUD has no floating spell badge beside cursor")
+
+local curNoReact = P.resolveCursorHUD({ cursorEnabled = true, cursorMode = "combat", cursorProcReact = false }, "WARRIOR", warActs[1], true, false)
+case(curNoReact.procReact, false, "Mouse HUD disables flare/pulse cleanly when cursorProcReact is false")
+
+local curTrailOnly = P.resolveCursorHUD({ cursorEnabled = true, cursorMode = "always", cursorStyle = "trail_only", cursorTrail = "rainbow_comet", cursorTrailLength = "hyper" }, "MAGE", nil, false, false)
+case(curTrailOnly.hideRing, true, "Trail-only mode hides ring while keeping Comet Trail active")
+case(curTrailOnly.trailColor, "rainbow", "Rainbow Prism trail sets rainbow color mode")
+case(curTrailOnly.trailLife > 0.9, true, "Comet Tail length increases particle lifetime")
 
 local curProcOnlyIdle = P.resolveCursorHUD({ cursorMode = "proc", cursorEnabled = true }, "MAGE", nil, true, false)
 case(curProcOnlyIdle.visible, false, "Mouse HUD hides when mode=proc and no proc active")
@@ -190,6 +204,39 @@ local curCustom = P.resolveCursorHUD({ cursorStyle = "crescent", cursorSize = "x
 case(curCustom.visible, true, "Mouse HUD shows out of combat when user explicitly picks always")
 case(curCustom.style, "crescent", "User can override Mouse HUD style to crescent")
 case(curCustom.sizePx, 78, "XLarge Mouse HUD size is 78px")
+
+-- 6b. Server overlay fallback: no cross-firing PoM on Hot Streak+Pyroblast, and disabled rules cannot be bypassed!
+local srvActs = P.evaluateRules(ns.RULES, {}, {
+	now = 1000, inCombat = true, playerClass = "MAGE",
+	playerBuffs = {}, playerDebuffs = {}, targetDebuffs = {},
+	serverOverlaySpells = {
+		[48108] = { triggeredAt = 1000, name = "Hot Streak" },
+		[11366] = { triggeredAt = 1000, name = "Pyroblast" },
+	},
+}, ns.DEFAULTS)
+case(#srvActs, 1, "Simultaneous Hot Streak + Pyroblast server glows fire ONLY Hot Streak (never cross-fire PoM!)")
+case(srvActs[1].id, "mage_hot_streak", "Winning server-glow rule is mage_hot_streak")
+
+local srvDisabled = P.evaluateRules(ns.RULES, { mage_hot_streak = { enabled = false } }, {
+	now = 1000, inCombat = true, playerClass = "MAGE",
+	playerBuffs = {}, playerDebuffs = {}, targetDebuffs = {},
+	serverOverlaySpells = { [48108] = { triggeredAt = 1000, name = "Hot Streak" } },
+}, ns.DEFAULTS)
+case(#srvDisabled, 0, "Disabling a rule blocks server-glow fallback (never synthesizes bypass overlay!)")
+
+-- 6c. CDM respects minStacks (e.g. Shaman Maelstrom Weapon 5 stacks does NOT fire at 1 stack!)
+local cdmLow = P.evaluateRules(ns.RULES, {}, {
+	now = 1000, inCombat = true, playerClass = "SHAMAN",
+	playerBuffs = {}, playerDebuffs = {}, targetDebuffs = {},
+	cdmActiveRules = { sha_maelstrom = { triggeredAt = 1000, stacks = 1 } },
+}, ns.DEFAULTS)
+case(#cdmLow, 0, "CDM fallback respects minStacks=5 (Maelstrom Weapon does not fire at 1 stack)")
+local cdmFull = P.evaluateRules(ns.RULES, {}, {
+	now = 1000, inCombat = true, playerClass = "SHAMAN",
+	playerBuffs = {}, playerDebuffs = {}, targetDebuffs = {},
+	cdmActiveRules = { sha_maelstrom = { triggeredAt = 1000, stacks = 5 } },
+}, ns.DEFAULTS)
+case(#cdmFull, 1, "CDM fallback fires Maelstrom Weapon cleanly at 5 stacks")
 
 -- 7. Session Proc Analytics
 local st = {}

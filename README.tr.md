@@ -68,15 +68,15 @@ Sürüm 0.1.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 ---
 
-## Mouse İmleç HUD Sistemi
+## Mouse İmleç HUD & Kuyruklu Yıldız Stüdyosu
 
-Kalabalık raid'lerde, zindanlarda ve PvP'de sade ve net bir imleç halkasıyla farenizi asla kaybetmeyin:
+Kalabalık raid'lerde, zindanlarda ve PvP'de **14 seçilebilir imleç halkası/çekirdeği** ve **12 kuyruklu yıldız / parıltı parçacık iziyle** farenizi asla kaybetmeyin:
 
-- **Savaş Başlar Başlamaz Devreye Girer:** `PLAYER_REGEN_DISABLED` anında gecikmesiz açılır (varsayılan `Sadece Savaşta`; isteğe bağlı `Her Zaman Görünür` veya `Sadece Proc Aktifken`) ve **Mouse HUD** sekmesi açıkken savaş dışında da canlı önizlenir.
-- **Sınıfa Göre Otomatik Tema (`Otomatik (Sınıfa Göre)`):** Tüm 9 sınıf için hazır stil ve sınıf rengi.
-- **5 Seçilebilir Geometri:** **Rün Çemberi**, **Savaş Nişangahı**, **Çift Hilal Yörünge**, **Parlayan Hale** ve **Minimal Halka**.
-- **Dinamik Proc Parlaması & İç GCD / Cast Halkası:** Proc geldiğinde halka o büyünün rengine parlayıp dönüşünü hızlandırır; isteğe bağlı iç dairesel GCD ve cast ilerleme halkası içerir.
-- **Net Piksel Boyutları:** `36px`, `48px`, `62px`, `78px` boyutları, özel renk paleti ve saydamlık kontrolü.
+- **Savaş Başlar Başlamaz Devreye Girer:** `PLAYER_REGEN_DISABLED` anında gecikmesiz açılır (varsayılan `Sadece Savaşta`; isteğe bağlı `Her Zaman Görünür` veya `Sadece Proc Aktifken`) ve **Mouse HUD** sekmesi ya da stil galerisi açıkken anında canlı önizlenir.
+- **14 İmleç Halkası ve Çekirdek Stili:** **Otomatik (Sınıf)**, **Kuyruklu Yıldız**, **Süpernova Işıltı**, **Rün Çemberi**, **Savaş Nişangahı**, **Çift Hilal**, **Parlayan Hale**, **Minimal Halka**, **Buz Kristali**, **Anka Güneşi**, **Kozmik Girdap**, **Dalaran Mührü**, **Spektral Küre** ve **Sadece Kuyruk (Halkasız)**.
+- **Parıltı Çekirdeği + 12 Kuyruklu Yıldız İzi:** *(WoW motoru eklentilerin işletim sistemi eldiven imlecini tamamen silmesine izin vermez; Parıltı Çekirdeği + Kuyruklu Yıldız İzi doğrudan imlecin üzerine parlak efekt bindirir.)* Sıfır-GC parçacık havuzuyla 12 farklı iz: **Kuyruklu Yıldız**, **Sihirli Parıltı**, **Gökkuşağı Kuyruk**, **Anka Ateşi**, **Buz Kristali**, **Arcane Küreler**, **Şimşek Kıvılcımı**, **Kozmik Void İzi**, **Kutsal Işıltı**, **Zümrüt Yapraklar**, **Kızıl Kıvılcım** veya **Kapalı** + **4 kuyruk uzunluğu** (`Kısa`, `Orta`, `Uzun`, `Uzun Kuyruk`) ve tek tıkla hızlı ön ayarlar.
+- **Dinamik Proc Parlaması & İç GCD / Cast Halkası:** Proc geldiğinde halka o büyünün rengine parlayıp dönüşünü hızlandırır (açılıp kapatılabilir); isteğe bağlı iç dairesel GCD ve cast ilerleme halkası içerir.
+- **Net Piksel Boyutları:** `36px`, `48px`, `62px`, `78px` boyutları, 9 renk paleti ve saydamlık kontrolü.
 
 ---
 

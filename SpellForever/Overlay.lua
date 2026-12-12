@@ -201,8 +201,8 @@ local function positionSlots(settings)
 		rf:SetPoint("LEFT", root, "CENTER", dist, 0)
 	end
 
-	-- Stacked Top & Bottom crowns: Layer 1 (inner), Layer 2 (+58px outward)
-	local horizGap = math.floor(58 * scale + 0.5)
+	-- Stacked Top & Bottom crowns: Layer 1 (inner), Layer 2 (+74px outward so Layer-1 badges never collide)
+	local horizGap = math.floor(74 * scale + 0.5)
 	for k = 1, 2 do
 		local mult = 1.0 + (k - 1) * 0.10
 		local wHoriz = math.floor(240 * scale * mult + 0.5)
@@ -338,11 +338,10 @@ function Overlay.layoutStrip(settings)
 	end
 
 	local locked = s.stripLocked == true
-	strip:EnableMouse(not locked)
+	strip:EnableMouse(false) -- click-through outside live preview drag-guide mode (prevents combat click-swallowing!)
 	if stripHeader then
 		stripHeader:SetText(T(L("Spell Forever Çubuk (sürükle)", "Spell Forever Strip (drag)")))
 		if not locked and (not s.stripEnabled or #activeList == 0) then
-			-- Show subtle anchor bar only when explicitly unlocked during setup/test!
 			stripHeader:Hide()
 		end
 	end
@@ -514,6 +513,7 @@ function Overlay.init()
 	end)
 	strip:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
+		if self.SetUserPlaced then self:SetUserPlaced(false) end
 		saveStripPos()
 	end)
 
@@ -611,11 +611,27 @@ function Overlay.render(activations, settings, keybindFn, isTestMode)
 					f.badge.stack:SetText(stStr)
 
 					local kb = (currentSettings.showKeybind ~= false and keybindFn) and keybindFn(act) or ""
-					f.badge.key:SetText(kb ~= "" and ("[" .. kb .. "]") or "")
+					local kbStr = kb ~= "" and ("[" .. kb .. "]") or ""
+					f.badge.key:SetText(kbStr)
 
 					local hint = act.stanceHint and T(ns.isTr() and (act.stanceHintTr or act.stanceHint) or act.stanceHint) or ""
-					f.badge.hint:SetText(hint ~= "" and ("(" .. hint .. ")") or "")
-					f.badge:SetShown(tStr ~= "" or stStr ~= "" or kb ~= "" or hint ~= "")
+					local hintStr = hint ~= "" and ("(" .. hint .. ")") or ""
+					f.badge.hint:SetText(hintStr)
+
+					-- Re-anchor badge sub-labels cleanly when timer is hidden or has no duration (Execute, Combo Points, etc.)
+					f.badge.stack:ClearAllPoints()
+					f.badge.key:ClearAllPoints()
+					f.badge.hint:ClearAllPoints()
+					if tStr ~= "" then
+						f.badge.stack:SetPoint("BOTTOM", f.badge.timer, "TOP", 0, 1)
+						f.badge.key:SetPoint("LEFT", f.badge.timer, "RIGHT", 4, 0)
+						f.badge.hint:SetPoint("TOP", f.badge.timer, "BOTTOM", 0, -1)
+					else
+						f.badge.stack:SetPoint("BOTTOM", f.badge, "CENTER", 0, 2)
+						f.badge.key:SetPoint("CENTER", f.badge, "CENTER", 0, 0)
+						f.badge.hint:SetPoint("TOP", f.badge, "CENTER", 0, -8)
+					end
+					f.badge:SetShown(tStr ~= "" or stStr ~= "" or kbStr ~= "" or hintStr ~= "")
 				else
 					f.badge:Hide()
 				end
@@ -632,18 +648,24 @@ function Overlay.render(activations, settings, keybindFn, isTestMode)
 		end
 	end
 
-	-- 2. Active Proc Strip
+	-- 2. Active Proc Strip (click-through in combat; draggable ONLY in unlocked Live Preview mode!)
 	local showStrip = currentSettings.stripEnabled ~= false and (#activeList > 0 or isTestMode)
 	local showDragGuide = (not currentSettings.stripLocked) and isTestMode
+	strip:EnableMouse(showDragGuide and true or false)
 	if showStrip then
 		local count = math.min(#activeList, STRIP_MAX)
 		local preset = stripPreset(currentSettings.stripSize)
 		local innerW = math.max(4, preset.icon - 4)
+		local stripW = strip:GetWidth() or (STRIP_MAX * preset.icon + (STRIP_MAX - 1) * preset.pad + 10)
+		local activeW = count > 0 and (count * preset.icon + (count - 1) * preset.pad) or 0
+		local startX = math.max(5, math.floor((stripW - activeW) * 0.5))
 		for i = 1, STRIP_MAX do
 			local slot = stripSlots[i]
 			local act = activeList[i]
 			if i <= count and act then
 				anyVisual = true
+				slot:ClearAllPoints()
+				slot:SetPoint("LEFT", strip, "LEFT", startX + (i - 1) * (preset.icon + preset.pad), 0)
 				slot.icon:SetTexture(act.icon)
 				local c = act.color
 				for k = 1, 4 do slot.rim[k]:SetVertexColor(c[1], c[2], c[3], 0.95) end
