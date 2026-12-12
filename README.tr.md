@@ -64,19 +64,20 @@ Sürüm 0.1.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 - **Duruş Farkındalıklı Reaktif ve Execute Pencereleri:** Kısıtlı `COMBAT_LOG_EVENT_UNFILTERED` olmadan `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) ve `UNIT_SPELLCAST_SUCCEEDED` üzerinden *Overpower*, *Revenge*, *Riposte*, *Counterattack* ve *Mongoose Bite* için tam 5 sn pencere + *Battle Stance / Defensive Stance* ipucu verir.
 - **Sıfır-Taint Aksiyon Barı Parlatma:** Blizzard barları, **Bartender4**, **ElvUI**, **Dominos** ve **Makro** (`#showtooltip`) butonları için 4 animasyonlu parlama stili (`Klasik Parlama`, `Piksel Çerçeve`, `Yıldız Parıltısı`, `Yumuşak Nabız`).
 - **Sürüklenebilir Aktif Proc Çubuğu, Canlı Buff Yakalayıcı ve Oturum İstatistikleri:** Net piksel boyutlu Proc Çubuğu (`Küçük` / `Orta` / `Büyük`), tek tıkla özel proc/trinket ekleyen Canlı Buff Yakalayıcı ve tepki süresi / kullanım verimi analizi.
+- **Yumuşak & Yavaş Animasyonlar + %100 Sabit Önizleme (`/sf ss`):** Tüm yaylar, Mouse HUD, kuyruk izi ve buton parlamaları göz yormayan akıcı hızdadır; erime maskeleri (`Mask_V` / `Mask_H`) yumuşak kenarlıdır. Tüm önizlemeler (*Canlı Önizle*, *Spec Seti*, tekil *Test*, *Görsel Seçici*, `/sf test`, `/sf ss`) siz kapatana kadar %100 dolu ve sabit kalır.
 - **Forever Ailesi Arayüz & Türkçe / İngilizce Destek:** `PortalForever` çizgisinde Blizzard portre pencereli 6 sekmeli ayar ekranı (`Büyüler`, `Mouse HUD`, `Özel / Yakala`, `Görünüm`, `İstatistik`, `Ayarlar`), sürüklenebilir Minimap madalyonu, Addon Compartment, `Esc > Options > AddOns` sayfası ve oyun fontlarına uyumlu Türkçe harf desteği (`/sf harf`).
 
 ---
 
 ## Mouse İmleç HUD & Kuyruklu Yıldız Stüdyosu
 
-Kalabalık raid'lerde, zindanlarda ve PvP'de **14 seçilebilir imleç halkası/çekirdeği** ve **12 kuyruklu yıldız / parıltı parçacık iziyle** farenizi asla kaybetmeyin:
+Kalabalık raid'lerde, zindanlarda ve PvP'de **14 seçilebilir imleç halkası/çekirdeği** ve **12 kuyruklu yıldız / parıltı parçacık iziyle** farenizi asla kaybetmeyin — tüm sınıflarda tutarlı ve yumuşak animasyonlu:
 
-- **Savaş Başlar Başlamaz Devreye Girer:** `PLAYER_REGEN_DISABLED` anında gecikmesiz açılır (varsayılan `Sadece Savaşta`; isteğe bağlı `Her Zaman Görünür` veya `Sadece Proc Aktifken`) ve **Mouse HUD** sekmesi ya da stil galerisi açıkken anında canlı önizlenir.
-- **14 İmleç Halkası ve Çekirdek Stili:** **Otomatik (Sınıf)**, **Kuyruklu Yıldız**, **Süpernova Işıltı**, **Rün Çemberi**, **Savaş Nişangahı**, **Çift Hilal**, **Parlayan Hale**, **Minimal Halka**, **Buz Kristali**, **Anka Güneşi**, **Kozmik Girdap**, **Dalaran Mührü**, **Spektral Küre** ve **Sadece Kuyruk (Halkasız)**.
-- **Parıltı Çekirdeği + 12 Kuyruklu Yıldız İzi:** *(WoW motoru eklentilerin işletim sistemi eldiven imlecini tamamen silmesine izin vermez; Parıltı Çekirdeği + Kuyruklu Yıldız İzi doğrudan imlecin üzerine parlak efekt bindirir.)* Sıfır-GC parçacık havuzuyla 12 farklı iz: **Kuyruklu Yıldız**, **Sihirli Parıltı**, **Gökkuşağı Kuyruk**, **Anka Ateşi**, **Buz Kristali**, **Arcane Küreler**, **Şimşek Kıvılcımı**, **Kozmik Void İzi**, **Kutsal Işıltı**, **Zümrüt Yapraklar**, **Kızıl Kıvılcım** veya **Kapalı** + **4 kuyruk uzunluğu** (`Kısa`, `Orta`, `Uzun`, `Uzun Kuyruk`) ve tek tıkla hızlı ön ayarlar.
-- **Dinamik Proc Parlaması & İç GCD / Cast Halkası:** Proc geldiğinde halka o büyünün rengine parlayıp dönüşünü hızlandırır (açılıp kapatılabilir); isteğe bağlı iç dairesel GCD ve cast ilerleme halkası içerir.
-- **Net Piksel Boyutları:** `36px`, `48px`, `62px`, `78px` boyutları, 9 renk paleti ve saydamlık kontrolü.
+- **Anlık Savaşa Giriş / Çıkış Göstergesi:** Savaşa girdiğiniz anda (`PLAYER_REGEN_DISABLED`) gecikmesiz açılır, savaştan çıktığınız anda (`PLAYER_REGEN_ENABLED`) kaybolur (varsayılan `Sadece Savaşta`; isteğe bağlı `Her Zaman Görünür` veya `Sadece Proc Aktifken`). Gözünüzü portreye çevirmeden, doğrudan imlecinizden hâlâ savaşta mısınız yoksa su içip bineğe binebilir / gizlenebilir misiniz anında anlarsınız.
+- **İmleç İçinde Canlı Büyü Cast, Channel ve GCD Halkası:** Aşağıdaki cast bar'a bakmadan, doğrudan farenizin içindeki dairesel dolum halkasıyla cast ettiğiniz büyünün (*Fireball*, *Frostbolt*, *Pyroblast*, heal vb.) **tam ne zaman elinizden çıkacağını** canlı görün. Kanalize büyülerde (*Arcane Missiles*, *Evocation*, *Mind Flay*) geriye doğru süzülür; anlık büyüler arasında ise **Global Cooldown (GCD)** süresini tam imlecinizin ucunda takip edersiniz (WoW Forever 1.60 / Midnight gizli süre desteği dahil).
+- **14 İmleç Halkası ve Çekirdek Stili (Tüm Sınıflarda Tek Tutarlı Stil):** Seçtiğiniz stil, renk ve iz tüm karakter ve sınıflarda aynı kalır (Spec Setleri seçiminizi ezmez): **Kuyruklu Yıldız** (varsayılan), **Süpernova Işıltı**, **Rün Çemberi**, **Savaş Nişangahı**, **Çift Hilal**, **Parlayan Hale**, **Minimal Halka**, **Buz Kristali**, **Anka Güneşi**, **Kozmik Girdap**, **Dalaran Mührü**, **Spektral Küre**, **Sadece Kuyruk (Halkasız)** veya isteğe bağlı **Otomatik (Sınıf)**.
+- **Parıltı Çekirdeği + 12 Kuyruklu Yıldız İzi:** *(WoW motoru eklentilerin işletim sistemi eldiven imlecini tamamen silmesine izin vermez; Parıltı Çekirdeği + Kuyruklu Yıldız İzi doğrudan imlecin üzerine yumuşakça biner.)* Sıfır-GC parçacık havuzuyla 12 farklı iz: **Kuyruklu Yıldız**, **Sihirli Parıltı**, **Gökkuşağı Kuyruk**, **Anka Ateşi**, **Buz Kristali**, **Arcane Küreler**, **Şimşek Kıvılcımı**, **Kozmik Void İzi**, **Kutsal Işıltı**, **Zümrüt Yapraklar**, **Kızıl Kıvılcım** veya **Kapalı** + **4 kuyruk uzunluğu** (`Kısa`, `Orta`, `Uzun`, `Uzun Kuyruk`) ve tek tıkla hızlı ön ayarlar.
+- **Dinamik Proc Parlaması & Net Piksel Boyutları:** Proc geldiğinde halka o büyünün rengine yumuşakça geçiş yapar (açılıp kapatılabilir); `36px`, `48px`, `62px`, `78px` boyutları, 9 renk paleti ve saydamlık kontrolü.
 
 ---
 
@@ -114,7 +115,8 @@ Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.1
 | Komut | İşlev |
 |---|---|
 | `/sf` veya `/spellforever` | Ana ayar penceresini aç / kapat |
-| `/sf test` | Canlı önizlemeyi aç / kapat (yaylar + çubuk + Mouse HUD) |
+| `/sf test` | %100 sabit canlı önizlemeyi aç / kapat (üstte Sabit/Akış ve Çubuğu Taşı barı ile) |
+| `/sf ss` | Tamamen temiz, barsız ekran görüntüsü modunu aç / kapat |
 | `/sf mouse` | Mouse HUD'u aç / kapat |
 | `/sf lock` | Sürüklenebilir Aktif Proc Çubuğu kilidini aç / kapat |
 | `/sf on` / `/sf off` | Spell Forever'ı aç / kapat |

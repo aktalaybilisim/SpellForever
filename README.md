@@ -64,19 +64,20 @@ Version 0.1.0. Everything runs inside the game. No external desktop app and no i
 - **Stance-Aware Reactive & Execute Windows:** Tracks `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) and `UNIT_SPELLCAST_SUCCEEDED` (never registers restricted `COMBAT_LOG_EVENT_UNFILTERED`) for exact 5-second windows on *Overpower*, *Revenge*, *Riposte*, *Counterattack*, and *Mongoose Bite* — including *Battle Stance* / *Defensive Stance* hints.
 - **Zero-Taint Action Bar Glow Engine:** 4 selectable animated glow styles (`Blizzard Glow`, `Pixel Chase`, `Autocast Sparkle`, `Soft Pulse`) supporting Blizzard bars, **Bartender4**, **ElvUI**, **Dominos**, and **Macros** (`#showtooltip`). Uses screen-coordinate overlays parented to `UIParent` and never touches Blizzard's secure buttons.
 - **Draggable Active Proc Strip, Live Buff Catcher & Session Analytics:** Crisp pixel-preset Active Proc Strip (`Small` / `Medium` / `Large`), 1-click Live Buff Catcher for custom WoW Forever procs/trinkets, and Session Proc Reaction Analytics (fired, used, expired, efficiency %, avg reaction time).
+- **Soft, Silky Animations & 100% Frozen Previews (`/sf ss`):** Smooth, slow-breathing animations across overlays, Mouse HUD, comet trails, and button glows, plus soft-feathered drain masks (`Mask_V` / `Mask_H`). Every preview mode (*Live Preview*, *Spec Set*, single-spell *Test*, *Visual Picker*, `/sf test`, `/sf ss`) stays 100% full and frozen until you stop it or enter combat, with a 1-click toggle for looping drain preview and strip dragging.
 - **Forever Family UI + Bilingual EN/TR:** Native Blizzard portrait-framed 6-tab window (`Spells`, `Mouse HUD`, `Custom`, `Display`, `Stats`, `Settings`), draggable Minimap medallion, Addon Compartment, `Esc > Options > AddOns` entry, and full English & Turkish interface (`/sf lang tr` | `/sf lang en`, `/sf harf` for custom fonts).
 
 ---
 
 ## Mouse Cursor HUD & Comet Sparkle Studio
 
-Keep track of your cursor in raids, dungeons, and PvP with **14 selectable cursor cores/rings** and **12 shooting-star Comet / Sparkle particle trails**:
+Keep track of your cursor in raids, dungeons, and PvP with **14 selectable cursor cores/rings** and **12 shooting-star Comet / Sparkle particle trails** — unified across all classes with silky, slow-breathing animations:
 
-- **Combat-First Activation:** Activates immediately on `PLAYER_REGEN_DISABLED` with zero lag (default `Combat Only`, also selectable as `Always Visible` or `Proc Active Only`) and previews live whenever the **Mouse HUD** tab or style/trail gallery is open.
-- **14 Center Ring & Sparkle Core Styles:** Choose from **Auto (By Class)**, **Comet Starburst**, **Supernova Flare**, **Arcane Rune Ring**, **Combat Reticle**, **Twin Crescent**, **Luminous Halo**, **Minimal Ring**, **Glacial Snowflake**, **Solar Phoenix**, **Cosmic Void Spiral**, **Dalaran Hex Sigil**, **Spectral Orb**, or **Trail Only (No Ring)**.
-- **Twinkling Sparkle Comet Head + 12 Shooting-Star Trails:** Layers a bright white-hot starburst core directly on the cursor tip *(WoW does not allow addons to remove the OS gauntlet cursor itself)* with a zero-GC, distance-interpolated particle trail: **Starlight Comet**, **Fairy Stardust**, **Rainbow Prism**, **Phoenix Flame**, **Frost Crystals**, **Arcane Orbs**, **Storm Lightning**, **Void Rift Wisps**, **Seraphim Gleam**, **Emerald Spirit**, **Crimson Fury**, or **Off** — plus **4 trail lengths** (`Short`, `Medium`, `Long`, `Comet Tail`) and 1-click quick presets.
-- **Dynamic Proc Flare & Inner GCD / Cast Sweep:** Flares into the active proc's color and speeds up rotation on procs (toggleable), with an optional inner circular GCD and spell cast/channel sweep (Midnight secret-safe duration fallback included).
-- **Crisp Pixel Sizing:** `36px`, `48px`, `62px`, or `78px` presets with 9 color swatches and opacity control.
+- **Instant Combat Enter / Leave Indicator:** Activates on the exact frame you enter combat (`PLAYER_REGEN_DISABLED`) and disappears the exact frame combat drops (`PLAYER_REGEN_ENABLED`, default `Combat Only`; also selectable as `Always Visible` or `Proc Active Only`). You always know immediately at your cursor whether you are still in combat or safe to drink, eat, mount, or stealth — without glancing away at your portrait.
+- **Live Spell Cast, Channel & GCD Ring Inside Your Cursor:** Watch the circular ring inside your Mouse HUD fill smoothly while casting (*Fireball*, *Frostbolt*, *Pyroblast*, heals, etc.) so you see the **exact moment your spell is about to leave your hand** without looking down at your cast bar. Channels (*Arcane Missiles*, *Evocation*, *Mind Flay*) sweep cleanly in reverse, and instant casts display your live **Global Cooldown (GCD)** right around your cursor (with Midnight / Forever 1.60 secret-safe duration fallback).
+- **14 Center Ring & Sparkle Core Styles (Unified Across All Classes):** Your chosen style, color, and trail stay identical across every character and class (Spec Sets never overwrite them), choosing from **Comet Starburst** (default), **Supernova Flare**, **Arcane Rune Ring**, **Combat Reticle**, **Twin Crescent**, **Luminous Halo**, **Minimal Ring**, **Glacial Snowflake**, **Solar Phoenix**, **Cosmic Void Spiral**, **Dalaran Hex Sigil**, **Spectral Orb**, **Trail Only (No Ring)**, or optional **Auto (By Class)**.
+- **Twinkling Sparkle Comet Head + 12 Shooting-Star Trails:** Layers a soft luminous starburst core directly on the cursor tip *(WoW does not allow addons to remove the OS gauntlet cursor itself)* with a zero-GC, smooth-gliding particle trail: **Starlight Comet**, **Fairy Stardust**, **Rainbow Prism**, **Phoenix Flame**, **Frost Crystals**, **Arcane Orbs**, **Storm Lightning**, **Void Rift Wisps**, **Seraphim Gleam**, **Emerald Spirit**, **Crimson Fury**, or **Off** — plus **4 trail lengths** (`Short`, `Medium`, `Long`, `Comet Tail`) and 1-click quick presets.
+- **Dynamic Proc Flare & Crisp Pixel Sizing:** Gently shifts into the active proc's color on procs (toggleable), with crisp `36px`, `48px`, `62px`, or `78px` sizes, 9 color swatches, and opacity control.
 
 ---
 
@@ -114,7 +115,8 @@ Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic E
 | Command | Action |
 |---|---|
 | `/sf` or `/spellforever` | Open / close the main configuration window |
-| `/sf test` | Toggle live preview mode (overlays + proc strip + Mouse HUD) |
+| `/sf test` | Toggle 100% frozen live preview mode (with Freeze/Loop & Move Strip top bar) |
+| `/sf ss` | Toggle spotless full-screen screenshot showcase mode (100% frozen, top bar hidden) |
 | `/sf mouse` | Toggle Mouse Cursor HUD on / off |
 | `/sf lock` | Lock / unlock the draggable Active Proc Strip |
 | `/sf on` / `/sf off` | Enable / disable Spell Forever |
