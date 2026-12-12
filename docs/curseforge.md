@@ -37,6 +37,13 @@ Built from the ground up for **Mage** and **all 9 Classic/Forever classes**, Spe
 - **Active Proc Strip, Live Buff Catcher & Session Reaction Analytics:** Crisp pixel-preset floating proc strip (`Small` / `Medium` / `Large`, click-through in combat), 1-click **Live Buff Catcher** to turn any buff/trinket/custom proc into a rule, and per-session analytics (fired, used, expired, use %, average reaction time).
 - **Silky Animations & 100% Frozen Previews (`/sf ss`):** Smooth, slow-breathing animations across overlays, Mouse HUD, comet trails, and button glows. Every preview mode (*Live Preview*, *Spec Set*, single-spell *Test*, *Visual Picker*, `/sf test`, `/sf ss`) stays **100% full and frozen** until you stop it or enter combat, with a 1-click toggle for looping drain preview and strip positioning.
 
+## Screenshot Gallery Walkthrough (see the Images tab)
+
+- **Class & Spec Sets Live In-Game (Mage, Warrior, Paladin):** See **Mage Frost, Fire, Arcane, and Frostfire Sets**, **Warrior Arms & Fury Sets** (complete with live *Battle Stance* / *Defensive Stance* reminders under the arcs), and **Paladin Retribution & Protection Sets** (with `3/3` stack counters, concentric inner + outer rings, and glowing top crowns) running natively inside WoW Forever 1.60 alongside the floating Active Proc Strip and Mouse HUD.
+- **4-Tab Live Visual Overlay Picker:** Click **Skill Art** on any spell and the picker automatically hides the main window and docks to the right edge so the center of your screen stays completely clear — browse **WoW Side (16)**, **WoW Top (14)**, **Custom Side (13)**, and **Custom Top (10)** and watch every click preview live around your character.
+- **Mouse HUD & Comet Sparkle Studio (14 Cores + 12 Trails):** Pick any of the 14 cursor rings/cores (*Comet Starburst*, *Supernova Flare*, *Arcane Rune Ring*, *Combat Reticle*, *Twin Crescent*, *Luminous Halo*, *Glacial Snowflake*, *Solar Phoenix*, *Cosmic Void Spiral*, *Dalaran Hex Sigil*, *Spectral Orb*, *Trail Only*, etc.) and 12 comet/sparkle trails (*Starlight Comet*, *Fairy Stardust*, *Rainbow Prism*, *Phoenix Flame*, *Frost Crystals*, *Arcane Orbs*, *Storm Lightning*, *Void Rift Wisps*, *Seraphim Gleam*, *Emerald Spirit*, *Crimson Fury*) and test them live on your cursor immediately.
+- **Display, Action Bar Glow & Settings Tabs:** Adjust overlay scale, opacity, arc spread, X/Y offset, draining arc mask, 4 zero-taint action bar glow styles (*Blizzard Glow*, *Pixel Chase*, *Autocast Sparkle*, *Soft Pulse*), crisp `Small / Medium / Large` proc strip presets, Blizzard Cooldown Manager auto-hide, and 1-click **English / Turkish** language switching.
+
 ## Combat safety & zero-taint design
 
 - Never registers restricted `COMBAT_LOG_EVENT_UNFILTERED`, never calls `ActionButton_ShowOverlayGlow`, and never parents frames to or writes fields onto Blizzard's secure action buttons.
@@ -96,6 +103,13 @@ Bugs and ideas: https://github.com/aktalaybilisim/SpellForever/issues. If the ga
 - **Sıfır-Taint Aksiyon Barı Parlatma:** Blizzard barları (Bar 6–8 dahil), **Bartender4**, **ElvUI** (Bar 1–15), **Dominos** ve **Makro** (`#showtooltip`) butonları için 4 akıcı parlama stili (*Klasik Parlama*, *Piksel Çerçeve*, *Yıldız Parıltısı*, *Yumuşak Nabız*).
 - **Aktif Proc Çubuğu, Canlı Buff Yakalayıcı ve Oturum İstatistikleri:** Net piksel boyutlu sürüklenebilir Proc Çubuğu (`Küçük` / `Orta` / `Büyük`, savaşta tıklama geçirgen), gördüğünüz herhangi bir buff/trinket'i tek tıkla kurala çeviren **Canlı Buff Yakalayıcı** ve tepki süresi / kullanım verimi analizi.
 - **Yumuşak & Yavaş Animasyonlar + %100 Sabit Önizleme (`/sf ss`):** Tüm yaylar, Mouse HUD, kuyruk izi ve aksiyon parlamaları göz yormayan yumuşak tempodadır. Her önizleme modu (*Canlı Önizle*, *Spec Seti*, tekil *Test*, *Görsel Seçici*, `/sf test`, `/sf ss`) siz kapatana kadar **%100 dolu ve sabit** kalır; isterseniz tek tıkla döngülü erime akışına geçebilirsiniz.
+
+### Ekran Görüntüleri Rehberi (Images sekmesine göz atın)
+
+- **Sınıf & Spec Setleri Oyun İçinde Canlı (Mage, Warrior, Paladin):** **Mage Frost, Fire, Arcane ve Frostfire Setleri**, yayların altında canlı *Battle Stance / Defensive Stance* uyarılarıyla **Warrior Arms & Fury Setleri** ve `3/3` yük sayaçlı, iç içe çift katmanlı **Paladin Retribution & Protection Setleri** WoW Forever 1.60 içinde Aktif Proc Çubuğu ve Mouse HUD ile birlikte canlı olarak görülür.
+- **4 Sekmeli Canlı Görsel Overlay Seçici:** Herhangi bir büyüde **Görsel (Skill)** butonuna bastığınızda ana pencere otomatik gizlenir ve seçici sağ kenara yaslanır — **Oyun İçi Yan (16)**, **Oyun İçi Üst (14)**, **Özel Yan (13)** ve **Özel Üst (10)** sekmelerinden tıkladığınız her efekt karakterinizin etrafında anında canlı önizlenir.
+- **Mouse HUD & Kuyruklu Yıldız Stüdyosu (14 Çekirdek + 12 İz):** 14 imleç halkası/çekirdeği ve 12 kuyruklu yıldız/parıltı izini (*Kuyruklu Yıldız*, *Sihirli Parıltı*, *Gökkuşağı*, *Anka Ateşi*, *Buz Kristali*, *Arcane Küreler*, *Şimşek*, *Void*, *Kutsal Işıltı*, *Zümrüt Yapraklar*, *Kızıl Kıvılcım*) kartlara tıklayarak farenizin üzerinde anında deneyin.
+- **Görünüm, Aksiyon Barı Parlatma ve Ayarlar Sekmeleri:** Overlay ölçeği, saydamlık, yay açıklığı, X/Y konumu, eriyen süre maskesi, 4 sıfır-taint aksiyon barı parlama stili (*Klasik Parlama*, *Piksel Çerçeve*, *Yıldız Parıltısı*, *Yumuşak Nabız*), `Küçük / Orta / Büyük` proc çubuğu, Blizzard Cooldown Manager gizleme ve tek tıkla **Türkçe / İngilizce** dil değişimi.
 
 ### Savaş güvenliği ve sıfır-taint tasarım
 
