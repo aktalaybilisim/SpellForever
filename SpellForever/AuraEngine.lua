@@ -65,7 +65,7 @@ local function texForArt(art, side)
 	return ns.TEX[sk] or ns.TEX.arcane
 end
 
-local function configureButtonVisuals(btn, eff, side, outerOffset, settings, showTimerText, minApps)
+local function configureButtonVisuals(btn, eff, side, outerOffset, settings, showTimerText, minApps, showSpentGhost)
 	if not btn then return end
 	local pi = btn.pulsableItem
 	local appBar = pi and pi.applicationBar
@@ -103,16 +103,31 @@ local function configureButtonVisuals(btn, eff, side, outerOffset, settings, sho
 
 	local ctex = appBar.customTexture
 	local gtex = appBar.ghostTexture
+	local sghost = pi.spentGhost
 	if ctex then
 		ctex:SetTexture(texPath)
 		ctex:SetTexCoord(u0, u1, v0, v1)
 		ctex:SetVertexColor(1, 1, 1, alpha)
 	end
+	if sghost then
+		if showSpentGhost then
+			-- Sits outside applicationBar: when stacks drop 2 -> 1, Blizzard hides applicationBar
+			-- and reveals this faded/desaturated silhouette until the last stack is spent!
+			sghost:SetTexture(texPath)
+			sghost:SetTexCoord(u0, u1, v0, v1)
+			if sghost.SetDesaturated then sghost:SetDesaturated(true) end
+			sghost:SetVertexColor(0.72, 0.86, 1.0, alpha * 0.28)
+			sghost:Show()
+		else
+			sghost:Hide()
+		end
+	end
 	if gtex then
 		gtex:SetTexture(texPath)
 		gtex:SetTexCoord(u0, u1, v0, v1)
-		gtex:SetVertexColor(1, 1, 1, useDrain and (alpha * 0.22) or 0)
-		gtex:SetShown(useDrain)
+		local showInnerGhost = useDrain and (not showSpentGhost)
+		gtex:SetVertexColor(1, 1, 1, showInnerGhost and (alpha * 0.22) or 0)
+		gtex:SetShown(showInnerGhost)
 	end
 
 	-- Duration StatusBar + MaskTexture real-time drain (works natively even with secret durations!)
@@ -209,6 +224,19 @@ local function initSlotFrame(btn, entry, isSecondary)
 	else
 		entry.btnA = btn
 	end
+	-- Configure immediately in case Blizzard lazily initialized or recycled this pooled frame!
+	if entry.raw and latestSettings then
+		local eff = P.effectiveRule(entry.raw, latestSettings.rules and latestSettings.rules[entry.id])
+		local outer = eff.outerOffset or entry.autoOuter or 0
+		if isSecondary then
+			local appsB = (eff.position == "BOTH" and eff.splitByStacks) and 2 or (eff.minStacks or 0)
+			configureButtonVisuals(btn, eff, "RIGHT", outer, latestSettings, false, appsB, eff.position == "BOTH" and eff.splitByStacks)
+		else
+			local sideA = (eff.position == "BOTH" or eff.position == "NONE") and "LEFT" or eff.position
+			local appsA = (eff.position == "BOTH" and eff.splitByStacks) and 1 or (eff.minStacks or 0)
+			configureButtonVisuals(btn, eff, sideA, outer, latestSettings, true, appsA, false)
+		end
+	end
 end
 
 local function buildIncludeSpellIDs(rule)
@@ -287,11 +315,12 @@ local function applyEntry(entry, settings)
 		end
 	end
 
+	local spentGhostB = (wantOn and pos == "BOTH" and eff.splitByStacks == true)
 	if entry.btnA then
-		configureButtonVisuals(entry.btnA, eff, sideA, outer, settings, true, appsA)
+		configureButtonVisuals(entry.btnA, eff, sideA, outer, settings, true, appsA, false)
 	end
 	if entry.btnB then
-		configureButtonVisuals(entry.btnB, eff, sideB, outer, settings, false, appsB)
+		configureButtonVisuals(entry.btnB, eff, sideB, outer, settings, false, appsB, spentGhostB)
 	end
 
 	if c and c.SetAuraSlotEnabled then

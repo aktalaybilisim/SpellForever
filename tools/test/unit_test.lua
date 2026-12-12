@@ -105,7 +105,8 @@ case(#fof1Acts, 2, "Forever FoF 400670 + secret-safe Hot Streak castTimeRatio bo
 case(fof1Acts[1].id, "mage_hot_streak", "Hot Streak fires via castTimeRatio")
 case(fof1Acts[1].showOverlay, false, "AuraEngine-handled rule suppresses duplicate Lua overlay")
 case(fof1Acts[1].showGlow, true, "AuraEngine-handled rule still keeps action bar glow active")
-case(fof1Acts[2].position, "LEFT", "Fingers of Frost at 1 stack shows LEFT arc only")
+case(fof1Acts[2].position, "BOTH", "Fingers of Frost at 1 stack keeps BOTH slots for dimmed spent ghost")
+case(fof1Acts[2].spentRight, true, "Fingers of Frost at 1 stack flags RIGHT arc as dimmed/faded spent stack")
 
 -- 4b. Verify every built-in rule uses a canonical ART_STYLES entry matching its slot orientation
 local artById = {}

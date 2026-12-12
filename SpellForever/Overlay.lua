@@ -422,24 +422,32 @@ local function onOverlayUpdate(_, elapsed)
 				frac = rem / act.duration
 			end
 
-			applyDrainClip(f, frac, useDrain)
+			local isSpentDim = (act.spentRight == true and f.side == "RIGHT")
+			applyDrainClip(f, isSpentDim and nil or frac, (not isSpentDim) and useDrain)
 
-			-- Crisp pop-in alpha + vibrant breathing pulse (stays vivid over bright terrain!)
-			local speed = act.urgent and 9.5 or 3.6
-			local pulse = 0.84 + 0.16 * math.sin(animTime * speed)
-			local fadeIn = math.max(0.45, math.min(1.0, age / 0.12))
-			local stackBoost = (act.stacks and act.stacks > 1) and math.min(0.16, (act.stacks - 1) * 0.06) or 0
-			local alpha = math.min(1.0, (baseAlpha + stackBoost) * pulse * fadeIn)
-			-- Preserve full multi-color hand-painted art (1, 1, 1); apply gentle tint only if user recolored customly!
-			if act.rule and act.rule.customTint then
-				local c = act.color
-				f.tex:SetVertexColor(c[1], c[2], c[3], alpha)
-				f.ghostTex:SetVertexColor(c[1], c[2], c[3], alpha * 0.22)
+			-- Crisp pop-in alpha + vibrant breathing pulse (spent stack dims softly into desaturated ghost!)
+			if isSpentDim then
+				if f.tex.SetDesaturated then f.tex:SetDesaturated(true) end
+				f.tex:SetVertexColor(0.72, 0.86, 1.0, baseAlpha * 0.28)
+				f.pulseTex:SetVertexColor(1, 1, 1, 0)
 			else
-				f.tex:SetVertexColor(1, 1, 1, alpha)
-				f.ghostTex:SetVertexColor(1, 1, 1, alpha * 0.22)
+				if f.tex.SetDesaturated then f.tex:SetDesaturated(false) end
+				local speed = act.urgent and 9.5 or 3.6
+				local pulse = 0.84 + 0.16 * math.sin(animTime * speed)
+				local fadeIn = math.max(0.45, math.min(1.0, age / 0.12))
+				local stackBoost = (act.stacks and act.stacks > 1) and math.min(0.16, (act.stacks - 1) * 0.06) or 0
+				local alpha = math.min(1.0, (baseAlpha + stackBoost) * pulse * fadeIn)
+				-- Preserve full multi-color hand-painted art (1, 1, 1); apply gentle tint only if user recolored customly!
+				if act.rule and act.rule.customTint then
+					local c = act.color
+					f.tex:SetVertexColor(c[1], c[2], c[3], alpha)
+					f.ghostTex:SetVertexColor(c[1], c[2], c[3], alpha * 0.22)
+				else
+					f.tex:SetVertexColor(1, 1, 1, alpha)
+					f.ghostTex:SetVertexColor(1, 1, 1, alpha * 0.22)
+				end
+				f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.78) * 0.65 * fadeIn))
 			end
-			f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.78) * 0.65 * fadeIn))
 
 			-- Live countdown tick between events
 			if f.badge:IsShown() and act.duration and act.duration > 0 and act._expires then

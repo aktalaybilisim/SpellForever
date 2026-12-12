@@ -463,7 +463,8 @@ do
 				appBar.ghostTexture = frameStub()
 				appBar.durationMask = frameStub()
 				appBar.durationText = frameStub()
-				btn.pulsableItem = { applicationBar = appBar }
+				btn.pulsableItem = { applicationBar = appBar, spentGhost = frameStub() }
+				btn.pulsableItem.spentGhost:Hide()
 				btn.SetApplicationBar = function(b, _, cfg) b._appCfg = cfg end
 				btn.SetDurationBar = function(b, _, cfg) b._durCfg = cfg end
 				btn.SetDurationText = function(b) b._hasDurText = true end
@@ -492,6 +493,7 @@ do
 	expect(fofA ~= nil and fofB ~= nil, "Fingers of Frost registers Left (A) and Right (B) native AuraSlots")
 	expect(fofA.opts.candidateFilters.includeSpellIDs[400670] == true, "Fingers of Frost includes WoW Forever spell ID 400670")
 	expect(fofA.btn._appCfg.minApplications == 1 and fofB.btn._appCfg.minApplications == 2, "Fingers of Frost splits stacks natively: 1 stack = Left, 2 stacks = Right")
+	expect(fofA.btn.pulsableItem.spentGhost:IsShown() == false and fofB.btn.pulsableItem.spentGhost:IsShown() == true, "Fingers of Frost 2nd stack fades into dimmed spentGhost silhouette when 1 charge is cast")
 
 	local frzA = tCont._slots["sf_mage_shatter_frozen_A"]
 	expect(frzA ~= nil and frzA.filter == "HARMFUL", "Frozen Target (Frostbite/Nova) registers on TARGET HARMFUL AuraContainer")

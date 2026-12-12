@@ -335,10 +335,8 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 				if fired then
 					local urgent = remaining > 0 and remaining <= urgency
 					local pos = rule.position
-					-- Stack-split rules (e.g. Fingers of Frost): 1 stack shows Left arc, 2+ stacks show Left + Right!
-					if rule.splitByStacks and pos == "BOTH" and stacks == 1 then
-						pos = "LEFT"
-					end
+					-- Stack-split rules (e.g. Fingers of Frost): at 1 stack Left stays bright while Right fades/dims!
+					local spentRight = (rule.splitByStacks == true and pos == "BOTH" and stacks == 1)
 					local handledNative = state.auraEngineRules and state.auraEngineRules[rule.id] == true
 					active[#active + 1] = {
 						id = rule.id,
@@ -348,6 +346,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						icon = icon or rule.fallbackIcon,
 						art = rule.art,
 						position = pos,
+						spentRight = spentRight,
 						color = rule.color,
 						stacks = stacks,
 						maxStacks = rule.maxStacks or 0,
