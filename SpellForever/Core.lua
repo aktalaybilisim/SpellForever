@@ -31,6 +31,7 @@ local previewClass = nil
 local singlePreviewId = nil
 local singlePreviewUntil = 0
 local currentActivations = {}
+local combatFlag = false
 
 local function now() return GetTime() end
 
@@ -732,12 +733,22 @@ local function readPlayerResources()
 	return manaPct, cp, stance
 end
 
-function Core.evaluate()
+function Core.evaluate(forceCombat)
 	if not db then return end
 	local t = now()
 	local isPreview = testMode or (singlePreviewId and singlePreviewUntil > t)
 	if singlePreviewId and singlePreviewUntil <= t then
 		singlePreviewId = nil
+	end
+
+	local inCombat
+	if forceCombat ~= nil then
+		inCombat = forceCombat and true or false
+	else
+		inCombat = combatFlag
+			or (UnitAffectingCombat and UnitAffectingCombat("player"))
+			or (InCombatLockdown and InCombatLockdown())
+			or false
 	end
 
 	local activations
@@ -766,7 +777,7 @@ function Core.evaluate()
 
 		local state = {
 			now = t,
-			inCombat = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false,
+			inCombat = inCombat,
 			playerClass = playerClass,
 			stance = stance,
 			manaPct = manaPct,
@@ -812,8 +823,8 @@ function Core.evaluate()
 		ns.Overlay.render(activations, db, keybindOf, isPreview)
 	end
 	if ns.CursorHUD and ns.CursorHUD.render then
-		local inCombat = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false
-		ns.CursorHUD.render(activations, db, playerClass, inCombat, keybindOf, isPreview)
+		local mousePreview = isPreview or (ns.UI and ns.UI.isMouseTabOpen and ns.UI.isMouseTabOpen()) or false
+		ns.CursorHUD.render(activations, db, playerClass, inCombat, mousePreview)
 	end
 	if ns.Glow and ns.Glow.apply then
 		ns.Glow.apply(activations, db, resolvedGlowNames)
@@ -1217,6 +1228,11 @@ on("PLAYER_LOGIN", function()
 	if type(_G.SpellForeverDB) ~= "table" then _G.SpellForeverDB = {} end
 	db = _G.SpellForeverDB
 	copyDefaults(db, ns.DEFAULTS)
+	if not db.cursorCombatDefaultV2 then
+		db.cursorMode = "combat"
+		db.cursorProcIcon = nil
+		db.cursorCombatDefaultV2 = true
+	end
 	ns.lang = db.lang
 	ns.realLetters = db.realLetters
 	ns.setBindingNames()
@@ -1230,6 +1246,7 @@ on("PLAYER_LOGIN", function()
 		if g and not isSecret(g) then playerGUID = g end
 	end
 
+	combatFlag = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false
 	Core.rebuildNameCache()
 	if ns.Overlay and ns.Overlay.init then
 		ns.Overlay.init()
@@ -1286,12 +1303,14 @@ on("PLAYER_LOGIN", function()
 	on("UPDATE_SHAPESHIFT_FORM", function() Core.evaluate() end)
 	on("SPELL_UPDATE_USABLE", function() Core.evaluate() end)
 	on("PLAYER_REGEN_DISABLED", function()
+		combatFlag = true
 		setCombatTicker(true)
-		Core.evaluate()
+		Core.evaluate(true)
 	end)
 	on("PLAYER_REGEN_ENABLED", function()
+		combatFlag = false
 		setCombatTicker(false)
-		Core.evaluate()
+		Core.evaluate(false)
 	end)
 	on("SPELLS_CHANGED", function()
 		wipe(cdmCache)
@@ -1335,6 +1354,7 @@ on("PLAYER_LOGIN", function()
 			local g = UnitGUID("player")
 			if g and not isSecret(g) then playerGUID = g end
 		end
+		combatFlag = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false
 		Core.rebuildNameCache()
 		if ns.Glow then ns.Glow.scanButtons() end
 		Core.evaluate()

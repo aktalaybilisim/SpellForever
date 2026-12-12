@@ -617,7 +617,7 @@ function Parser.resolveCursorHUD(settings, playerClass, topActivation, inCombat,
 		return { visible = false }
 	end
 
-	local mode = settings.cursorMode or "always"
+	local mode = settings.cursorMode or "combat"
 	local procActive = topActivation ~= nil
 	local visible = false
 	if isPreview then
@@ -666,7 +666,6 @@ function Parser.resolveCursorHUD(settings, playerClass, topActivation, inCombat,
 		spinSpeed = spinSpeed,
 		procActive = procActive,
 		urgent = procActive and topActivation.urgent == true or false,
-		showProcBadge = procActive and (settings.cursorProcIcon ~= false),
 		showGcd = settings.cursorGcd ~= false,
 	}
 end

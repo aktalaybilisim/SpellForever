@@ -233,8 +233,8 @@ ns.CURSOR_SIZES = {
 }
 
 ns.CURSOR_MODES = {
-	{ id = "always", name = "Always Visible",  nameTr = "Her Zaman Görünür" },
-	{ id = "combat", name = "Combat Only",     nameTr = "Sadece Savaşta" },
+	{ id = "combat", name = "Combat Only",      nameTr = "Sadece Savaşta" },
+	{ id = "always", name = "Always Visible",   nameTr = "Her Zaman Görünür" },
 	{ id = "proc",   name = "Proc Active Only", nameTr = "Sadece Proc Aktifken" },
 }
 
@@ -1286,13 +1286,12 @@ ns.DEFAULTS = {
 	cursorEnabled = true,
 	cursorStyle = "class_auto", -- "class_auto" | "rune_ring" | "reticle" | "crescent" | "halo" | "minimal"
 	cursorSize = "medium",      -- "small" | "medium" | "large" | "xlarge"
-	cursorMode = "always",      -- "always" | "combat" | "proc"
+	cursorMode = "combat",      -- "combat" | "always" | "proc"
 	cursorColorMode = "class",  -- "class" | "custom"
 	cursorCustomColor = { 0.45, 0.80, 1.00 },
 	cursorAlpha = 0.85,
 	cursorSpin = true,
 	cursorProcReact = true,     -- flare into active proc color & boost pulse on proc!
-	cursorProcIcon = true,      -- show compact active proc icon + countdown beside mouse
 	cursorGcd = true,           -- circular GCD / Cast progress sweep inside ring
 	-- UI / Minimap
 	minimapShown = true,

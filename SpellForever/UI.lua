@@ -880,9 +880,11 @@ local function buildMousePage(p)
 	end
 
 	check(p, L("Proc tetiklenince renk & parlama tepkisi", "Flare into active proc color & pulse"), 0, -288, "cursorProcReact")
-	check(p, L("İmleç yanında aktif proc ikonu ve sayaç", "Mini proc icon + timer beside cursor"), 334, -288, "cursorProcIcon")
+	check(p, L("Yumuşak dönüş animasyonu", "Smooth spin animation"), 334, -288, "cursorSpin")
 	check(p, L("İç GCD / Cast ilerleme halkası", "Inner circular GCD / Cast sweep"), 0, -314, "cursorGcd")
-	check(p, L("Yumuşak dönüş animasyonu", "Smooth spin animation"), 334, -314, "cursorSpin")
+
+	p:HookScript("OnShow", function() if Core and Core.evaluate then Core.evaluate() end end)
+	p:HookScript("OnHide", function() if Core and Core.evaluate then Core.evaluate() end end)
 
 	stepper(p, L("Saydamlık", "Opacity"), 4, -346, "cursorAlpha", 0.05, 0.25, 1.0, function(v)
 		return format("%d%%", math.floor(v * 100 + 0.5))
@@ -1289,6 +1291,7 @@ local function buildMainWindow()
 	end)
 	main:SetScript("OnHide", function()
 		if artPicker then artPicker:Hide() end
+		if Core and Core.evaluate then Core.evaluate() end
 	end)
 	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverMain") end
 end
@@ -1482,6 +1485,10 @@ function UI.openRuleArtPicker(ruleId)
 			Core.previewRule(ruleId)
 		end,
 	})
+end
+
+function UI.isMouseTabOpen()
+	return main and main:IsShown() and main.pages and main.pages[2] and main.pages[2]:IsShown() or false
 end
 
 function UI.openTab(idx)

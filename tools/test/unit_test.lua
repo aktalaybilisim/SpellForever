@@ -141,21 +141,25 @@ case(warActs[1].id, "war_overpower", "Overpower highest priority")
 case(warActs[1].stanceHint, "Battle Stance", "Overpower warns Battle Stance when in Berserker")
 case(warActs[2].id, "war_execute", "Execute fires at 16% target HP")
 
--- 6. Mouse Cursor HUD resolution (class auto, custom override, proc flare, combat/proc modes)
-local curMage = P.resolveCursorHUD(ns.DEFAULTS, "MAGE", nil, false, false)
-case(curMage.visible, true, "Mouse HUD visible by default in always mode")
-case(curMage.style, "rune_ring", "Mage auto Mouse HUD style is rune_ring")
-case(curMage.sizePx, 48, "Default medium Mouse HUD size is 48px")
+-- 6. Mouse Cursor HUD resolution (combat-first default, class auto, custom override, proc flare, clean ring without badge)
+local curMageIdle = P.resolveCursorHUD(ns.DEFAULTS, "MAGE", nil, false, false)
+case(curMageIdle.visible, false, "Mouse HUD stays hidden out of combat by default (combat mode)")
+case(curMageIdle.style, "rune_ring", "Mage auto Mouse HUD style is rune_ring")
+case(curMageIdle.sizePx, 48, "Default medium Mouse HUD size is 48px")
+
+local curMageCombat = P.resolveCursorHUD(ns.DEFAULTS, "MAGE", nil, true, false)
+case(curMageCombat.visible, true, "Mouse HUD activates immediately on combat with zero procs")
 
 local curWar = P.resolveCursorHUD(ns.DEFAULTS, "WARRIOR", warActs[1], true, false)
 case(curWar.style, "reticle", "Warrior auto Mouse HUD style is reticle")
 case(curWar.procActive, true, "Mouse HUD detects active Overpower proc")
-case(curWar.showProcBadge, true, "Mouse HUD shows mini proc badge beside cursor")
+case(curWar.showProcBadge, nil, "Mouse HUD has no floating spell badge beside cursor")
 
 local curProcOnlyIdle = P.resolveCursorHUD({ cursorMode = "proc", cursorEnabled = true }, "MAGE", nil, true, false)
 case(curProcOnlyIdle.visible, false, "Mouse HUD hides when mode=proc and no proc active")
 
-local curCustom = P.resolveCursorHUD({ cursorStyle = "crescent", cursorSize = "xlarge", cursorEnabled = true }, "MAGE", nil, false, false)
+local curCustom = P.resolveCursorHUD({ cursorStyle = "crescent", cursorSize = "xlarge", cursorMode = "always", cursorEnabled = true }, "MAGE", nil, false, false)
+case(curCustom.visible, true, "Mouse HUD shows out of combat when user explicitly picks always")
 case(curCustom.style, "crescent", "User can override Mouse HUD style to crescent")
 case(curCustom.sizePx, 78, "XLarge Mouse HUD size is 78px")
 

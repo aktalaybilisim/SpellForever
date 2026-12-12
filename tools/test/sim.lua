@@ -269,13 +269,15 @@ runTimers()
 
 expect(ns.Core.db() ~= nil, "SpellForeverDB initialized on PLAYER_LOGIN")
 expect(ns.Glow.getScannedCount() == 2, "Scanned both spell button and macro button")
-expect(ns.CursorHUD.isVisible() == true, "Mouse HUD starts visible for Mage")
+expect(ns.CursorHUD.isVisible() == false, "Mouse HUD starts hidden out of combat by default (combat mode)")
 expect(ns.CursorHUD.currentStyle() == "rune_ring", "Mage auto Mouse HUD is rune_ring")
 expectNoCombatViolations("clean login with no protected combat calls")
 
--- Scenario 1: Enter combat -> Mage procs Hot Streak + Fingers of Frost -> overlays + glows + Mouse HUD flare!
-inCombat = true
+-- Scenario 1: Enter combat -> Mouse HUD activates IMMEDIATELY even if UnitAffectingCombat lags 1 frame on PLAYER_REGEN_DISABLED!
+inCombat = false -- intentionally false on the event frame to simulate real WoW engine timing!
 fire("PLAYER_REGEN_DISABLED")
+expect(ns.CursorHUD.isVisible() == true, "Mouse HUD activates immediately on PLAYER_REGEN_DISABLED even with 0 procs and 1-frame API lag")
+inCombat = true
 fakeBuffs = {
 	{ spellId = 48108, name = "Hot Streak", icon = "tex_hs", applications = 0, duration = 10, expirationTime = clock + 8 },
 	{ spellId = 44544, name = "Fingers of Frost", icon = "tex_fof", applications = 2, duration = 15, expirationTime = clock + 12 },
@@ -387,10 +389,13 @@ expect(ns.Overlay.getVisibleSlotCount() >= 2, "Live preview renders Mage showcas
 SlashCmdList["SPELLFOREVER"]("test")
 expect(ns.Core.isTestMode() == false, "/sf test again stops preview")
 
--- Scenario 5: Warrior Overpower triggered via Combat Log DODGE even in Berserker Stance
-inCombat = false
+-- Scenario 5: Leave combat -> Mouse HUD hides IMMEDIATELY even if UnitAffectingCombat lags 1 frame on PLAYER_REGEN_ENABLED!
+fakeBuffs = {}
+fire("UNIT_AURA", "player")
+inCombat = true -- intentionally true on the event frame to simulate real WoW engine lag!
 fire("PLAYER_REGEN_ENABLED")
--- Simulate Warrior Overpower combat log path directly via new session check
+expect(ns.CursorHUD.isVisible() == false, "Mouse HUD hides immediately on PLAYER_REGEN_ENABLED even with 1-frame API lag")
+inCombat = false
 ns.Core.resetStats()
 expectNoCombatViolations("all scenarios finished with ZERO combat violations")
 print("SIM DONE")
