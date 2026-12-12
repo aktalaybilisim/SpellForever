@@ -42,49 +42,37 @@ local F_STRIP_K   = makeFont("SpellForeverStripKey", 11, 0.90, 0.96, 1, "OUTLINE
 local F_STRIP_S   = makeFont("SpellForeverStripStack", 13, 1, 0.86, 0.22, "OUTLINE")
 local F_STRIP_HDR = makeFont("SpellForeverStripHdr", 11, 1, 0.86, 0.35, "OUTLINE")
 
--- Strict aspect-ratio safety across all 20 textures:
+-- Strict aspect-ratio safety across all 20 textures (shared with Data.lua):
 -- LEFT / RIGHT (1:2 vertical slots) ONLY use vertical Arc_*.tga textures (never squish a 2:1 crown sideways!).
 -- TOP / BOTTOM (2:1 horizontal slots) ONLY use horizontal Crown_*.tga textures.
-local CROWN_FOR_ART = {
-	crown_frost     = "crown_frost",
-	crown_fire      = "crown_fire",
-	crown_arcane    = "crown_arcane",
-	crown_frostfire = "crown_frostfire",
-	crown_execute   = "crown_execute",
-	crown_holy      = "crown_holy",
-	crown_nature    = "crown_nature",
-	frost           = "crown_frost",
-	fire            = "crown_fire",
-	felfire         = "crown_fire",
-	arcane          = "crown_arcane",
-	shadow          = "crown_arcane",
-	solarlunar      = "crown_arcane",
-	frostfire       = "crown_frostfire",
-	crown           = "crown_frostfire",
-	lightning       = "crown_frostfire",
-	execute         = "crown_execute",
-	blade           = "crown_execute",
-	blood           = "crown_execute",
-	dagger          = "crown_execute",
-	holy            = "crown_holy",
-	nature          = "crown_nature",
-	feral           = "crown_nature",
+local CROWN_FOR_ART = ns.CROWN_FOR_ART or {}
+local SIDE_FOR_CROWN = ns.SIDE_FOR_CROWN or {}
+
+local SLOT_KEYS = {
+	"LEFT_1", "RIGHT_1",
+	"LEFT_2", "RIGHT_2",
+	"LEFT_3", "RIGHT_3",
+	"TOP_1", "TOP_2",
+	"BOTTOM_1", "BOTTOM_2",
 }
-local SIDE_FOR_CROWN = {
-	crown_frost     = "frost",
-	crown_fire      = "fire",
-	crown_arcane    = "arcane",
-	crown_frostfire = "frost",
-	frostfire       = "frost",
-	crown           = "arcane",
-	crown_execute   = "blade",
-	execute         = "blade",
-	crown_holy      = "holy",
-	crown_nature    = "nature",
+-- Badge attachment order: LEFT side gets badge for BOTH pairs; TOP/BOTTOM get theirs cleanly.
+local RENDER_ORDER = {
+	"LEFT_1", "LEFT_2", "LEFT_3",
+	"TOP_1", "TOP_2",
+	"BOTTOM_1", "BOTTOM_2",
+	"RIGHT_1", "RIGHT_2", "RIGHT_3",
 }
 
+local function slotKind(slotKey)
+	if slotKey:sub(1, 4) == "LEFT" then return "LEFT", tonumber(slotKey:sub(6)) or 1 end
+	if slotKey:sub(1, 5) == "RIGHT" then return "RIGHT", tonumber(slotKey:sub(7)) or 1 end
+	if slotKey:sub(1, 3) == "TOP" then return "TOP", tonumber(slotKey:sub(5)) or 1 end
+	return "BOTTOM", tonumber(slotKey:sub(8)) or 1
+end
+
 local function texForArt(art, slotKey)
-	if slotKey == "TOP" or slotKey == "BOTTOM" then
+	local side = slotKind(slotKey)
+	if side == "TOP" or side == "BOTTOM" then
 		local ck = CROWN_FOR_ART[art] or "crown_frostfire"
 		return ns.TEX[ck] or ns.TEX.crown_frostfire
 	end
@@ -93,20 +81,23 @@ local function texForArt(art, slotKey)
 end
 
 local function createSlotFrame(slotKey)
+	local side, layer = slotKind(slotKey)
 	local f = CreateFrame("Frame", nil, root)
 	f:EnableMouse(false)
-	local isHoriz = (slotKey == "TOP" or slotKey == "BOTTOM")
+	local isHoriz = (side == "TOP" or side == "BOTTOM")
 	f.isHoriz = isHoriz
 	f.slotKey = slotKey
+	f.side = side
+	f.layer = layer
 	f:SetSize(isHoriz and 244 or 122, isHoriz and 122 or 244)
 
 	-- Faint full-length silhouette behind the draining active energy arc (visible during timed drain)
 	local ghostTex = f:CreateTexture(nil, "BACKGROUND")
 	ghostTex:SetAllPoints(f)
 	ghostTex:SetBlendMode("BLEND")
-	if slotKey == "RIGHT" then
+	if side == "RIGHT" then
 		ghostTex:SetTexCoord(1, 0, 0, 1)
-	elseif slotKey == "BOTTOM" then
+	elseif side == "BOTTOM" then
 		ghostTex:SetTexCoord(0, 1, 1, 0)
 	end
 	ghostTex:Hide()
@@ -116,9 +107,9 @@ local function createSlotFrame(slotKey)
 	local tex = f:CreateTexture(nil, "ARTWORK")
 	tex:SetAllPoints(f)
 	tex:SetBlendMode("BLEND")
-	if slotKey == "RIGHT" then
+	if side == "RIGHT" then
 		tex:SetTexCoord(1, 0, 0, 1)
-	elseif slotKey == "BOTTOM" then
+	elseif side == "BOTTOM" then
 		tex:SetTexCoord(0, 1, 1, 0)
 	end
 	f.tex = tex
@@ -127,9 +118,9 @@ local function createSlotFrame(slotKey)
 	local pulseTex = f:CreateTexture(nil, "OVERLAY")
 	pulseTex:SetAllPoints(tex)
 	pulseTex:SetBlendMode("ADD")
-	if slotKey == "RIGHT" then
+	if side == "RIGHT" then
 		pulseTex:SetTexCoord(1, 0, 0, 1)
-	elseif slotKey == "BOTTOM" then
+	elseif side == "BOTTOM" then
 		pulseTex:SetTexCoord(0, 1, 1, 0)
 	end
 	f.pulseTex = pulseTex
@@ -137,12 +128,14 @@ local function createSlotFrame(slotKey)
 	-- Compact floating info badge (icon + timer + stack + keybind + stance hint)
 	local badge = CreateFrame("Frame", nil, f)
 	badge:EnableMouse(false)
-	badge:SetSize(96, 44)
-	if slotKey == "LEFT" then
-		badge:SetPoint("RIGHT", f, "LEFT", 18, 0)
-	elseif slotKey == "RIGHT" then
-		badge:SetPoint("LEFT", f, "RIGHT", -18, 0)
-	elseif slotKey == "TOP" then
+	badge:SetSize(84, 44)
+	badge:SetFrameLevel(f:GetFrameLevel() + 10)
+	if side == "LEFT" then
+		-- Anchored cleanly below each arc's bottom tip so concentric LEFT_1 / LEFT_2 / LEFT_3 badges never overlap!
+		badge:SetPoint("TOP", f, "BOTTOM", -12, 8)
+	elseif side == "RIGHT" then
+		badge:SetPoint("TOP", f, "BOTTOM", 12, 8)
+	elseif side == "TOP" then
 		badge:SetPoint("BOTTOM", f, "TOP", 0, -14)
 	else
 		badge:SetPoint("TOP", f, "BOTTOM", 0, 14)
@@ -198,28 +191,47 @@ local function positionSlots(settings)
 	root:ClearAllPoints()
 	root:SetPoint("CENTER", UIParent, "CENTER", ox, oy)
 
-	local wSide, hSide = math.floor(122 * scale + 0.5), math.floor(244 * scale + 0.5)
-	local wHoriz, hHoriz = math.floor(244 * scale + 0.5), math.floor(122 * scale + 0.5)
+	-- Concentric side rings: Layer 1 (inner), Layer 2 (+76px outside & +10% taller), Layer 3 (+152px outside & +20% taller)
+	local sideGap = math.floor(76 * scale + 0.5)
+	for k = 1, 3 do
+		local mult = 1.0 + (k - 1) * 0.10
+		local wSide = math.floor(118 * scale * mult + 0.5)
+		local hSide = math.floor(236 * scale * mult + 0.5)
+		local dist = spread * 0.72 + (k - 1) * sideGap
 
-	slotFrames.LEFT:SetSize(wSide, hSide)
-	slotFrames.LEFT.baseW, slotFrames.LEFT.baseH = wSide, hSide
-	slotFrames.LEFT:ClearAllPoints()
-	slotFrames.LEFT:SetPoint("RIGHT", root, "CENTER", -spread * 0.72, 0)
+		local lf = slotFrames["LEFT_" .. k]
+		lf:SetSize(wSide, hSide)
+		lf.baseW, lf.baseH = wSide, hSide
+		lf:ClearAllPoints()
+		lf:SetPoint("RIGHT", root, "CENTER", -dist, 0)
 
-	slotFrames.RIGHT:SetSize(wSide, hSide)
-	slotFrames.RIGHT.baseW, slotFrames.RIGHT.baseH = wSide, hSide
-	slotFrames.RIGHT:ClearAllPoints()
-	slotFrames.RIGHT:SetPoint("LEFT", root, "CENTER", spread * 0.72, 0)
+		local rf = slotFrames["RIGHT_" .. k]
+		rf:SetSize(wSide, hSide)
+		rf.baseW, rf.baseH = wSide, hSide
+		rf:ClearAllPoints()
+		rf:SetPoint("LEFT", root, "CENTER", dist, 0)
+	end
 
-	slotFrames.TOP:SetSize(wHoriz, hHoriz)
-	slotFrames.TOP.baseW, slotFrames.TOP.baseH = wHoriz, hHoriz
-	slotFrames.TOP:ClearAllPoints()
-	slotFrames.TOP:SetPoint("BOTTOM", root, "CENTER", 0, spread * 0.75)
+	-- Stacked Top & Bottom crowns: Layer 1 (inner), Layer 2 (+58px outward)
+	local horizGap = math.floor(58 * scale + 0.5)
+	for k = 1, 2 do
+		local mult = 1.0 + (k - 1) * 0.10
+		local wHoriz = math.floor(240 * scale * mult + 0.5)
+		local hHoriz = math.floor(120 * scale * mult + 0.5)
+		local dist = spread * 0.75 + (k - 1) * horizGap
 
-	slotFrames.BOTTOM:SetSize(wHoriz, hHoriz)
-	slotFrames.BOTTOM.baseW, slotFrames.BOTTOM.baseH = wHoriz, hHoriz
-	slotFrames.BOTTOM:ClearAllPoints()
-	slotFrames.BOTTOM:SetPoint("TOP", root, "CENTER", 0, -spread * 0.75)
+		local tf = slotFrames["TOP_" .. k]
+		tf:SetSize(wHoriz, hHoriz)
+		tf.baseW, tf.baseH = wHoriz, hHoriz
+		tf:ClearAllPoints()
+		tf:SetPoint("BOTTOM", root, "CENTER", 0, dist)
+
+		local bf = slotFrames["BOTTOM_" .. k]
+		bf:SetSize(wHoriz, hHoriz)
+		bf.baseW, bf.baseH = wHoriz, hHoriz
+		bf:ClearAllPoints()
+		bf:SetPoint("TOP", root, "CENTER", 0, -dist)
+	end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -360,16 +372,16 @@ end
 -- Smoothly clips the primary glowing arc proportionally to remaining duration (`frac` in [0.04..1.0]),
 -- while showing a dim silhouette behind it so the player feels the proc draining in peripheral vision!
 local function applyDrainClip(f, frac, useDrain)
-	local slotKey = f.slotKey
-	local fullW = f.baseW or (f.isHoriz and 244 or 122)
-	local fullH = f.baseH or (f.isHoriz and 122 or 244)
+	local side = f.side or "LEFT"
+	local fullW = f.baseW or (f.isHoriz and 240 or 118)
+	local fullH = f.baseH or (f.isHoriz and 120 or 236)
 
 	if not useDrain or not frac or frac >= 0.995 then
 		f.ghostTex:Hide()
 		f.tex:ClearAllPoints()
 		f.tex:SetAllPoints(f)
-		local u0, u1 = (slotKey == "RIGHT") and 1 or 0, (slotKey == "RIGHT") and 0 or 1
-		local v0, v1 = (slotKey == "BOTTOM") and 1 or 0, (slotKey == "BOTTOM") and 0 or 1
+		local u0, u1 = (side == "RIGHT") and 1 or 0, (side == "RIGHT") and 0 or 1
+		local v0, v1 = (side == "BOTTOM") and 1 or 0, (side == "BOTTOM") and 0 or 1
 		f.tex:SetTexCoord(u0, u1, v0, v1)
 		f.pulseTex:SetTexCoord(u0, u1, v0, v1)
 		return
@@ -384,7 +396,7 @@ local function applyDrainClip(f, frac, useDrain)
 		f.tex:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
 		f.tex:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
 		f.tex:SetHeight(clipH)
-		local u0, u1 = (slotKey == "RIGHT") and 1 or 0, (slotKey == "RIGHT") and 0 or 1
+		local u0, u1 = (side == "RIGHT") and 1 or 0, (side == "RIGHT") and 0 or 1
 		local vTop = 1.0 - p
 		f.tex:SetTexCoord(u0, u1, vTop, 1)
 		f.pulseTex:SetTexCoord(u0, u1, vTop, 1)
@@ -396,7 +408,7 @@ local function applyDrainClip(f, frac, useDrain)
 		f.tex:SetWidth(clipW)
 		local uLeft = 0.5 - p * 0.5
 		local uRight = 0.5 + p * 0.5
-		local v0, v1 = (slotKey == "BOTTOM") and 1 or 0, (slotKey == "BOTTOM") and 0 or 1
+		local v0, v1 = (side == "BOTTOM") and 1 or 0, (side == "BOTTOM") and 0 or 1
 		f.tex:SetTexCoord(uLeft, uRight, v0, v1)
 		f.pulseTex:SetTexCoord(uLeft, uRight, v0, v1)
 	end
@@ -489,7 +501,7 @@ function Overlay.init()
 	root:SetFrameStrata("MEDIUM")
 	root:EnableMouse(false)
 
-	for _, key in ipairs({ "LEFT", "RIGHT", "TOP", "BOTTOM" }) do
+	for _, key in ipairs(SLOT_KEYS) do
 		slotFrames[key] = createSlotFrame(key)
 	end
 
@@ -561,8 +573,8 @@ function Overlay.render(activations, settings, keybindFn, isTestMode)
 		local assigned = P.assignSlots(activeList)
 		local badgedRule = {}
 
-		-- Order matters: badge attaches to LEFT (for BOTH), or the single slot if LEFT/RIGHT/TOP/BOTTOM.
-		for _, slotKey in ipairs({ "LEFT", "TOP", "BOTTOM", "RIGHT" }) do
+		-- Order matters: badge attaches once per unique activation (LEFT_k for BOTH pairs, never duplicated on RIGHT_k!)
+		for _, slotKey in ipairs(RENDER_ORDER) do
 			local act = assigned[slotKey]
 			local f = slotFrames[slotKey]
 			if act then
@@ -618,7 +630,7 @@ function Overlay.render(activations, settings, keybindFn, isTestMode)
 			end
 		end
 	else
-		for _, slotKey in ipairs({ "LEFT", "RIGHT", "TOP", "BOTTOM" }) do
+		for _, slotKey in ipairs(SLOT_KEYS) do
 			slotBirth[slotKey] = nil
 			slotFrames[slotKey]:Hide()
 		end
@@ -693,7 +705,7 @@ end
 
 function Overlay.getVisibleSlotCount()
 	local n = 0
-	for _, key in ipairs({ "LEFT", "RIGHT", "TOP", "BOTTOM" }) do
+	for _, key in ipairs(SLOT_KEYS) do
 		if slotFrames[key] and slotFrames[key]:IsShown() then n = n + 1 end
 	end
 	return n

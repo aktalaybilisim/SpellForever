@@ -84,10 +84,37 @@ case(acts[3].id, "mage_brain_freeze", "Brain Freeze matched by name even with cu
 case(acts[3].urgent, true, "Brain Freeze with 2.0s left flagged urgent")
 
 local slots = P.assignSlots(acts)
-case(slots.LEFT.id, "mage_hot_streak", "Hot Streak claims LEFT slot")
-case(slots.RIGHT.id, "mage_hot_streak", "Hot Streak claims RIGHT slot")
-case(slots.TOP.id, "mage_fingers_of_frost", "Fingers of Frost cascades cleanly into open TOP slot")
-case(slots.BOTTOM.id, "mage_brain_freeze", "Brain Freeze cascades cleanly into open BOTTOM slot")
+case(slots.LEFT_1.id, "mage_hot_streak", "Hot Streak claims inner LEFT_1 slot")
+case(slots.RIGHT_1.id, "mage_hot_streak", "Hot Streak claims inner RIGHT_1 slot")
+case(slots.LEFT_2.id, "mage_fingers_of_frost", "Fingers of Frost sits spaced side-by-side in LEFT_2")
+case(slots.RIGHT_2.id, "mage_fingers_of_frost", "Fingers of Frost sits spaced side-by-side in RIGHT_2")
+case(slots.TOP_1.id, "mage_brain_freeze", "Brain Freeze keeps TOP_1 crown slot")
+case(slots.BOTTOM_1.id, "mage_shatter_frozen", "Frozen Target keeps BOTTOM_1 crown slot")
+case(slots.LEFT.id, "mage_hot_streak", "Back-compat LEFT alias points to LEFT_1")
+
+-- 4b. Verify every built-in rule uses a canonical ART_STYLES entry matching its slot orientation
+local artById = {}
+for _, st in ipairs(ns.ART_STYLES) do artById[st.id] = st end
+local badArtCount = 0
+for _, r in ipairs(ns.RULES) do
+	local st = artById[r.art]
+	local isHoriz = (r.position == "TOP" or r.position == "BOTTOM")
+	if not st or (isHoriz and st.kind ~= "crown") or ((not isHoriz) and r.position ~= "NONE" and st.kind ~= "side") then
+		badArtCount = badArtCount + 1
+		print("  BAD ART: " .. tostring(r.id) .. " art=" .. tostring(r.art) .. " pos=" .. tostring(r.position))
+	end
+end
+case(badArtCount, 0, "All built-in rules have canonical orientation-matched art")
+
+-- 4c. Verify Warrior skills have distinct visuals (no duplicate side/top visuals!)
+local warArts, warDups = {}, 0
+for _, r in ipairs(ns.RULES) do
+	if r.class == "WARRIOR" then
+		if warArts[r.art] then warDups = warDups + 1 end
+		warArts[r.art] = r.id
+	end
+end
+case(warDups, 0, "Every Warrior skill has its own distinct default overlay art")
 
 -- 5. Warrior Overpower reactive window with stance hint + Execute
 local warState = {

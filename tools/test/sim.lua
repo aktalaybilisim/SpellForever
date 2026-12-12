@@ -281,7 +281,7 @@ fakeBuffs = {
 	{ spellId = 44544, name = "Fingers of Frost", icon = "tex_fof", applications = 2, duration = 15, expirationTime = clock + 12 },
 }
 fire("UNIT_AURA", "player")
-expect(ns.Overlay.getVisibleSlotCount() == 3, "Hot Streak (L+R) + Fingers of Frost (cascaded TOP) show 3 overlay slots")
+expect(ns.Overlay.getVisibleSlotCount() == 4, "Hot Streak (L1+R1) + Fingers of Frost (spaced L2+R2) show 4 concentric side slots")
 expect(ns.Overlay.isStripShown() == true, "Active Proc Strip shown in combat")
 expect(ns.Glow.getActiveCount() == 2, "Zero-taint glow lights BOTH Pyroblast button and Ice Lance macro button")
 expect(#playedSounds >= 1, "Proc sound fired on Hot Streak")
@@ -346,15 +346,41 @@ fire("UNIT_AURA", "player")
 expect(ns.Overlay.getVisibleSlotCount() == 0, "Fingers of Frost clears immediately when CDM icon deactivates")
 C_Secrets = nil; C_CooldownViewer = nil; BuffIconCooldownViewer = nil
 
--- Scenario 4: Spec Set 1-click theme + Mouse HUD style + Live Preview
+-- Scenario 4: Spec Set 1-click theme + Cross-Class Visual Overlay Picker + Mouse HUD + Live Preview
 expect(ns.Core.applySpecSet("MAGE", "fire") == true, "1-click Mage Fire Spec Set applies cleanly")
-expect(ns.Core.db().rules.mage_hot_streak.art == "fire", "Mage Fire Set assigns Fire side arc")
+expect(ns.Core.db().rules.mage_hot_streak.art == "fire", "Mage Fire Set assigns Fire side arc to primary skill")
+expect(ns.Core.db().rules.mage_heating_up.art == "blade", "Mage Fire Set assigns distinct secondary side arc to 2nd skill")
+expect(ns.Core.db().rules.mage_fingers_of_frost.art == "frost", "Mage Fire Set keeps 3rd side skill visually distinct")
 expect(ns.Core.db().rules.mage_brain_freeze.art == "crown_fire", "Mage Fire Set assigns Fire top crown")
 expect(ns.Core.applySpecSet("MAGE", "frost") == true, "1-click Mage Frost Spec Set applies cleanly")
 expect(ns.Core.db().rules.mage_brain_freeze.art == "crown_frost", "Mage Frost Set assigns pure Frost top crown")
+
+-- Cross-class Visual Overlay Picker: Mage picks Paladin Holy Wings (side) & Warrior Execute Crown (auto-switches slot!)
+ns.UI.openRuleArtPicker("mage_fingers_of_frost")
+expect(_G.SpellForeverArtPicker and _G.SpellForeverArtPicker:IsShown() == true, "Visual Overlay Picker opens for Mage Fingers of Frost")
+local holyCard, execCrownCard
+for _, card in ipairs(_G.SpellForeverArtPicker.sideCards) do
+	if card.artId == "holy" then holyCard = card end
+end
+for _, card in ipairs(_G.SpellForeverArtPicker.crownCards) do
+	if card.artId == "crown_execute" then execCrownCard = card end
+end
+expect(holyCard ~= nil and execCrownCard ~= nil, "Picker exposes all side arcs and crowns across classes")
+holyCard._OnClick(holyCard)
+expect(ns.Core.db().rules.mage_fingers_of_frost.art == "holy", "Mage can pick Paladin Holy Wings overlay on Fingers of Frost")
+expect(ns.Core.db().rules.mage_fingers_of_frost.position ~= "TOP", "Picking side arc keeps side orientation")
+execCrownCard._OnClick(execCrownCard)
+expect(ns.Core.db().rules.mage_fingers_of_frost.art == "crown_execute", "Mage can pick Warrior Execute Crown overlay on Fingers of Frost")
+expect(ns.Core.db().rules.mage_fingers_of_frost.position == "TOP", "Picking a crown auto-switches slot to TOP to prevent squishing")
+_G.SpellForeverArtPicker.resetBtn._OnClick(_G.SpellForeverArtPicker.resetBtn)
+expect(ns.Core.db().rules.mage_fingers_of_frost.art == nil, "Default button cleanly resets rule art back to built-in default")
+
 ns.Core.db().cursorStyle = "crescent"
 ns.Core.changed()
 expect(ns.CursorHUD.currentStyle() == "crescent", "Player can switch Mouse HUD style live to crescent")
+ns.Core.setTestMode(true, "WARRIOR")
+expect(ns.Overlay.getVisibleSlotCount() >= 3, "Live preview can preview Warrior skills cleanly from any class")
+ns.Core.setTestMode(false)
 SlashCmdList["SPELLFOREVER"]("test")
 expect(ns.Core.isTestMode() == true, "/sf test enables live preview mode")
 expect(ns.Overlay.getVisibleSlotCount() >= 2, "Live preview renders Mage showcase arcs")

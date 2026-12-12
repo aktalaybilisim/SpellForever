@@ -485,30 +485,37 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 	return active
 end
 
--- Assigns active overlays to non-overlapping screen slots (LEFT, RIGHT, TOP, BOTTOM).
--- Orientation-aware fallback: horizontal crowns (TOP/BOTTOM) cascade TOP <-> BOTTOM first,
--- and vertical side arcs (BOTH/LEFT/RIGHT) cascade LEFT <-> RIGHT first so crowns never squish sideways!
-local HORIZ_FALLBACK = { "TOP", "BOTTOM", "LEFT", "RIGHT" }
-local SIDE_FALLBACK  = { "LEFT", "RIGHT", "TOP", "BOTTOM" }
+-- Assigns active overlays to concentric, non-overlapping spaced screen slots:
+--   Side arcs:  LEFT_1/RIGHT_1 (inner) -> LEFT_2/RIGHT_2 (+64px outer) -> LEFT_3/RIGHT_3 (+128px outer)
+--   Top crowns: TOP_1 (inner) -> TOP_2 (+54px above)
+--   Bottom:     BOTTOM_1 (inner) -> BOTTOM_2 (-54px below)
+-- Multiple simultaneous side procs appear side-by-side with spacing instead of stealing TOP/BOTTOM!
+local SIDE_LAYERS  = { 1, 2, 3 }
+local HORIZ_LAYERS = { 1, 2 }
 
 function Parser.assignSlots(activations)
-	local slots = {} -- slotName -> activation
+	local slots = {} -- slotKey (e.g. "LEFT_1", "RIGHT_1", "LEFT_2", "TOP_1") -> activation
 	if type(activations) ~= "table" then return slots end
 
-	local function claim(pos, act)
-		if pos == "BOTH" then
-			if not slots.LEFT and not slots.RIGHT then
-				slots.LEFT = act
-				slots.RIGHT = act
+	local function claimBoth(act)
+		for _, k in ipairs(SIDE_LAYERS) do
+			local lk, rk = "LEFT_" .. k, "RIGHT_" .. k
+			if not slots[lk] and not slots[rk] then
+				slots[lk] = act
+				slots[rk] = act
 				return true
 			end
-			return false
-		elseif pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM" then
-			if not slots[pos] then
-				slots[pos] = act
+		end
+		return false
+	end
+
+	local function claimAxis(prefix, layers, act)
+		for _, k in ipairs(layers) do
+			local key = prefix .. "_" .. k
+			if not slots[key] then
+				slots[key] = act
 				return true
 			end
-			return false
 		end
 		return false
 	end
@@ -516,15 +523,30 @@ function Parser.assignSlots(activations)
 	for i = 1, #activations do
 		local act = activations[i]
 		if act.showOverlay then
-			if not claim(act.position, act) then
-				local order = (act.position == "TOP" or act.position == "BOTTOM") and HORIZ_FALLBACK or SIDE_FALLBACK
-				for j = 1, #order do
-					if claim(order[j], act) then break end
+			local pos = act.position
+			if pos == "BOTH" then
+				claimBoth(act)
+			elseif pos == "LEFT" then
+				claimAxis("LEFT", SIDE_LAYERS, act)
+			elseif pos == "RIGHT" then
+				claimAxis("RIGHT", SIDE_LAYERS, act)
+			elseif pos == "TOP" then
+				if not claimAxis("TOP", HORIZ_LAYERS, act) then
+					claimAxis("BOTTOM", HORIZ_LAYERS, act)
+				end
+			elseif pos == "BOTTOM" then
+				if not claimAxis("BOTTOM", HORIZ_LAYERS, act) then
+					claimAxis("TOP", HORIZ_LAYERS, act)
 				end
 			end
 		end
 	end
 
+	-- Back-compat convenience aliases for layer 1 (used by unit checks / external callers)
+	slots.LEFT   = slots.LEFT_1
+	slots.RIGHT  = slots.RIGHT_1
+	slots.TOP    = slots.TOP_1
+	slots.BOTTOM = slots.BOTTOM_1
 	return slots
 end
 

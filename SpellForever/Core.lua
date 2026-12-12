@@ -27,6 +27,7 @@ local activePrev = {}        -- [ruleId] = { triggeredAt, remaining, name }
 local sessionStats = {}      -- [ruleId] = stat entry
 local recentAuras = {}       -- newest-first list of recently observed buffs/procs for 1-click Catcher!
 local testMode = false
+local previewClass = nil
 local singlePreviewId = nil
 local singlePreviewUntil = 0
 local currentActivations = {}
@@ -610,10 +611,11 @@ local function buildMockPreview()
 		end
 	end
 
-	-- Full class showcase preview: pick up to 3 top enabled rules for the current class!
+	-- Full class showcase preview: pick up to 3 top enabled rules for the previewed class (or current playerClass)!
+	local targetClass = (previewClass and previewClass ~= "ALL") and previewClass or playerClass
 	local picked = {}
 	for _, raw in ipairs(ns.RULES) do
-		if raw.class == playerClass then
+		if raw.class == targetClass then
 			local rule = P.effectiveRule(raw, overrides[raw.id])
 			if rule.enabled and rule.position ~= "NONE" then
 				picked[#picked + 1] = rule
@@ -830,8 +832,9 @@ function Core.changed()
 	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
 end
 
-function Core.setTestMode(on)
+function Core.setTestMode(on, cls)
 	testMode = on and true or false
+	previewClass = testMode and cls or nil
 	singlePreviewId = nil
 	Core.evaluate()
 	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
@@ -870,8 +873,20 @@ function Core.setRuleOverride(ruleId, field, value)
 	Core.changed()
 end
 
+function Core.clearRuleOverride(ruleId, field)
+	if not db or not ruleId or type(db.rules) ~= "table" then return end
+	local r = db.rules[ruleId]
+	if type(r) ~= "table" then return end
+	if field then
+		r[field] = nil
+	else
+		db.rules[ruleId] = nil
+	end
+	Core.changed()
+end
+
 -- Applies a 1-click Class & Spec visual theme set (e.g. Mage Frost / Fire / Arcane / Frostfire)
--- across that class's rules + syncs Mouse HUD theme, and triggers a live preview!
+-- using DISTINCT primary/secondary visuals per skill so skills in the same class remain easily distinguishable!
 function Core.applySpecSet(classId, specId)
 	if not db then return false end
 	local sets = ns.SPEC_SETS and ns.SPEC_SETS[classId]
@@ -886,17 +901,23 @@ function Core.applySpecSet(classId, specId)
 	if type(db.activeSpecSet) ~= "table" then db.activeSpecSet = {} end
 	db.activeSpecSet[classId] = specId
 
+	local sideIdx, crownIdx = 0, 0
 	for _, r in ipairs(ns.RULES) do
 		if r.class == classId then
 			if type(db.rules[r.id]) ~= "table" then db.rules[r.id] = {} end
 			local pos = db.rules[r.id].position or r.position
 			local isHoriz = (pos == "TOP" or pos == "BOTTOM")
-			db.rules[r.id].art = isHoriz and chosen.crown or chosen.side
+			if isHoriz then
+				crownIdx = crownIdx + 1
+				db.rules[r.id].art = (crownIdx == 1) and chosen.crown or (chosen.crownAlt or r.art)
+			else
+				sideIdx = sideIdx + 1
+				db.rules[r.id].art = (sideIdx == 1) and chosen.side or (sideIdx == 2 and (chosen.sideAlt or r.art) or r.art)
+			end
 			db.rules[r.id].color = { chosen.color[1], chosen.color[2], chosen.color[3] }
 		end
 	end
 
-	-- Also align Mouse HUD theme if applying to the player's own class
 	if classId == playerClass then
 		db.cursorStyle = chosen.cursor or db.cursorStyle
 		db.cursorColorMode = "custom"

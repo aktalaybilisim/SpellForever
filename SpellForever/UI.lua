@@ -12,7 +12,7 @@ local P = ns.Parser
 local T = ns.T
 local L = ns.L
 
-local main, minimapBtn
+local main, minimapBtn, artPicker
 local selectTab = function() end
 local selectedClass = "MAGE"
 local rulePage = 1
@@ -197,6 +197,17 @@ local function nextInCatalog(catalog, currentId)
 	return catalog[1].id
 end
 
+local function findRawRule(ruleId)
+	if not ruleId then return nil end
+	local raw = ns.RULE_BY_ID and ns.RULE_BY_ID[ruleId]
+	if not raw and db and type(db.customRules) == "table" then
+		for _, cr in ipairs(db.customRules) do
+			if cr.id == ruleId then return cr end
+		end
+	end
+	return raw
+end
+
 local function catalogName(catalog, id)
 	for i = 1, #catalog do
 		if catalog[i].id == id then
@@ -204,6 +215,21 @@ local function catalogName(catalog, id)
 		end
 	end
 	return tostring(id or "")
+end
+
+local function artKindOf(artId)
+	for _, st in ipairs(ns.ART_STYLES) do
+		if st.id == artId then return st.kind end
+	end
+	if type(artId) == "string" and artId:sub(1, 6) == "crown_" then return "crown" end
+	return "side"
+end
+
+local function indexOfId(catalog, id)
+	for i = 1, #catalog do
+		if catalog[i].id == id then return i end
+	end
+	return 1
 end
 
 local function tabTitles()
@@ -318,7 +344,182 @@ local function tabsFallback(host, defs, parent)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Page 1: Spells (Class Filter + Per-Rule Toggle / Slot / Sound / Test + Master / Preview)
+-- Visual Overlay Picker Popup (lets ANY class pick ANY of the 20 hand-painted overlays visually!)
+
+local pickerCtx = nil -- { title, currentArt, canReset, mode ("side"|"crown"), onPick(artId, kind), onReset() }
+
+local function refreshArtPicker()
+	if not (artPicker and pickerCtx) then return end
+	local mode = pickerCtx.mode or "side"
+	artPicker.title:SetText(L("Overlay Seç: ", "Pick Overlay: ") .. (pickerCtx.title or ""))
+	setLockedHighlight(artPicker.sideTabBtn, mode == "side")
+	setLockedHighlight(artPicker.crownTabBtn, mode == "crown")
+	artPicker.resetBtn:SetShown(pickerCtx.canReset == true)
+
+	for _, card in ipairs(artPicker.sideCards) do
+		local show = (mode == "side")
+		card:SetShown(show)
+		if show and card.SetBackdropBorderColor then
+			local sel = (pickerCtx.currentArt == card.artId)
+			if sel then
+				card:SetBackdropColor(0.16, 0.13, 0.05, 0.96)
+				card:SetBackdropBorderColor(1, 0.84, 0.22, 1)
+			else
+				card:SetBackdropColor(0.05, 0.05, 0.08, 0.86)
+				card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
+			end
+		end
+	end
+	for _, card in ipairs(artPicker.crownCards) do
+		local show = (mode == "crown")
+		card:SetShown(show)
+		if show and card.SetBackdropBorderColor then
+			local sel = (pickerCtx.currentArt == card.artId)
+			if sel then
+				card:SetBackdropColor(0.16, 0.13, 0.05, 0.96)
+				card:SetBackdropBorderColor(1, 0.84, 0.22, 1)
+			else
+				card:SetBackdropColor(0.05, 0.05, 0.08, 0.86)
+				card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
+			end
+		end
+	end
+end
+
+local function buildArtPicker()
+	if artPicker then return artPicker end
+	local f = CreateFrame("Frame", "SpellForeverArtPicker", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	f:SetSize(510, 434)
+	f:SetFrameStrata("DIALOG")
+	f:SetToplevel(true)
+	f:EnableMouse(true)
+	f:SetMovable(true)
+	f:SetClampedToScreen(true)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+	if f.SetBackdrop then
+		f:SetBackdrop({
+			bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+			edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+			tile = true, tileSize = 16, edgeSize = 24,
+			insets = { left = 6, right = 6, top = 6, bottom = 6 },
+		})
+		f:SetBackdropColor(0.04, 0.04, 0.07, 0.96)
+	end
+
+	f.title = label(f, "", 16, -14, F_HEAD)
+	f.title:SetWidth(440)
+	label(f, L("Herhangi bir sınıfın overlay efektini seç — tıklayınca ekranda canlı önizlenir!",
+		"Pick any overlay from any class — click any card to preview live on screen!"), 16, -32, F_SMALL)
+
+	local ok, close = pcall(CreateFrame, "Button", nil, f, "UIPanelCloseButton")
+	if not (ok and close) then close = button(f, "X", 22, 20) end
+	close:SetSize(22, 22)
+	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
+	close:SetScript("OnClick", function() f:Hide() end)
+
+	f.sideTabBtn = button(f, L("Yan Yaylar (13)", "Side Arcs (13)"), 142, 22, function()
+		if pickerCtx then pickerCtx.mode = "side"; refreshArtPicker() end
+	end)
+	at(f.sideTabBtn, f, 14, -52)
+
+	f.crownTabBtn = button(f, L("Üst / Alt Taçlar (7)", "Top / Bottom Crowns (7)"), 166, 22, function()
+		if pickerCtx then pickerCtx.mode = "crown"; refreshArtPicker() end
+	end)
+	f.crownTabBtn:SetPoint("LEFT", f.sideTabBtn, "RIGHT", 8, 0)
+
+	f.resetBtn = button(f, L("Varsayılan", "Default"), 96, 22, function()
+		if pickerCtx and pickerCtx.onReset then pickerCtx.onReset() end
+	end)
+	at(f.resetBtn, f, 398, -52)
+
+	f.sideCards = {}
+	f.crownCards = {}
+	local sIdx, cIdx = 0, 0
+	for _, st in ipairs(ns.ART_STYLES) do
+		if st.kind == "side" then
+			sIdx = sIdx + 1
+			local col = (sIdx - 1) % 5
+			local rowIdx = math.floor((sIdx - 1) / 5)
+			local card = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+			card:SetSize(90, 106)
+			at(card, f, 14 + col * 97, -84 - rowIdx * 112)
+			if card.SetBackdrop then
+				card:SetBackdrop(BACKDROP_THIN)
+				card:SetBackdropColor(0.05, 0.05, 0.08, 0.86)
+				card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
+			end
+			local prev = card:CreateTexture(nil, "ARTWORK")
+			prev:SetSize(40, 80)
+			prev:SetPoint("TOP", card, "TOP", 0, -5)
+			prev:SetTexture(ns.TEX[st.id] or ns.TEX.arcane)
+			local lbl = text(card, F_SMALL, "CENTER")
+			lbl:SetPoint("BOTTOM", card, "BOTTOM", 0, 5)
+			lbl:SetWidth(84)
+			lbl:SetText(ns.isTr() and st.nameTr or st.name)
+			card.artId = st.id
+			card:SetScript("OnClick", function()
+				if pickerCtx and pickerCtx.onPick then
+					pickerCtx.currentArt = st.id
+					pickerCtx.onPick(st.id, "side")
+					refreshArtPicker()
+				end
+			end)
+			f.sideCards[#f.sideCards + 1] = card
+		else
+			cIdx = cIdx + 1
+			local col = (cIdx - 1) % 4
+			local rowIdx = math.floor((cIdx - 1) / 4)
+			local card = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+			card:SetSize(114, 96)
+			at(card, f, 14 + col * 121, -92 - rowIdx * 108)
+			if card.SetBackdrop then
+				card:SetBackdrop(BACKDROP_THIN)
+				card:SetBackdropColor(0.05, 0.05, 0.08, 0.86)
+				card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
+			end
+			local prev = card:CreateTexture(nil, "ARTWORK")
+			prev:SetSize(100, 50)
+			prev:SetPoint("TOP", card, "TOP", 0, -10)
+			prev:SetTexture(ns.TEX[st.id] or ns.TEX.crown_frostfire)
+			local lbl = text(card, F_SMALL, "CENTER")
+			lbl:SetPoint("BOTTOM", card, "BOTTOM", 0, 10)
+			lbl:SetWidth(106)
+			lbl:SetText(ns.isTr() and st.nameTr or st.name)
+			card.artId = st.id
+			card:SetScript("OnClick", function()
+				if pickerCtx and pickerCtx.onPick then
+					pickerCtx.currentArt = st.id
+					pickerCtx.onPick(st.id, "crown")
+					refreshArtPicker()
+				end
+			end)
+			f.crownCards[#f.crownCards + 1] = card
+		end
+	end
+
+	f:Hide()
+	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverArtPicker") end
+	artPicker = f
+	return f
+end
+
+local function openArtPickerWith(ctx)
+	local f = buildArtPicker()
+	pickerCtx = ctx
+	f:ClearAllPoints()
+	if main and main:IsShown() then
+		f:SetPoint("CENTER", main, "CENTER", 0, 0)
+	else
+		f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+	end
+	refreshArtPicker()
+	f:Show()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Page 1: Spells (Class Filter + Per-Rule Toggle / Art Picker / Slot / Sound / Test)
 
 local function rulesForSelectedClass()
 	local out = {}
@@ -382,6 +583,7 @@ local function refreshSpellsPage()
 			r.title:SetText(ns.isTr() and eff.nameTr or eff.name)
 			r.desc:SetText(ns.isTr() and eff.descTr or eff.desc)
 			r.chk:SetChecked(eff.enabled and true or false)
+			r.artBtn:SetText(catalogName(ns.ART_STYLES, eff.art))
 			r.posBtn:SetText(catalogName(ns.POSITIONS, eff.position))
 			r.sndBtn:SetText(catalogName(ns.SOUNDS, eff.sound))
 			r:Show()
@@ -406,11 +608,11 @@ local function buildSpellsPage(p)
 	at(masterBtn, p, 0, -2)
 
 	previewBtn = button(p, L("Canlı Önizle", "Live Preview"), 126, 22, function()
-		Core.setTestMode(not Core.isTestMode())
+		Core.setTestMode(not Core.isTestMode(), selectedClass)
 	end)
 	previewBtn:SetPoint("LEFT", masterBtn, "RIGHT", 8, 0)
 
-	label(p, L("Sınıfa tıklayın, her büyüyü açın/kapatın veya Test ile görün.", "Pick a class, toggle spells, or click Test."), 278, -6, F_SMALL)
+	label(p, L("Sınıfı seçin, Görsel'e tıklayıp 20 overlay arasından istediğinizi atayın.", "Pick a class, click Skill Art to choose from all 20 overlays."), 278, -6, F_SMALL)
 
 	-- 2 rows of 5 native Blizzard buttons for all 9 classes + Global
 	for i, cinfo in ipairs(ns.CLASSES) do
@@ -432,7 +634,7 @@ local function buildSpellsPage(p)
 		local sb = button(p, "", 132, 22, function(self)
 			if self.specId then
 				Core.applySpecSet(selectedClass, self.specId)
-				Core.setTestMode(true)
+				Core.setTestMode(true, selectedClass)
 			end
 		end)
 		at(sb, p, 82 + (i - 1) * 138, -81)
@@ -441,9 +643,10 @@ local function buildSpellsPage(p)
 	end
 
 	label(p, L("Büyü / Proc", "Spell / Proc"), 6, -110, F_SMALL)
-	label(p, L("Ekran Yeri", "Overlay Slot"), 404, -110, F_SMALL)
-	label(p, L("Ses", "Sound"), 500, -110, F_SMALL)
-	label(p, L("Dene", "Test"), 598, -110, F_SMALL)
+	label(p, L("Görsel (Skill)", "Skill Art"), 302, -110, F_SMALL)
+	label(p, L("Yer", "Slot"), 416, -110, F_SMALL)
+	label(p, L("Ses", "Sound"), 512, -110, F_SMALL)
+	label(p, L("Dene", "Test"), 604, -110, F_SMALL)
 
 	for i = 1, RULES_PER_PAGE do
 		local r = rowFrame(p, 0, -126 - (i - 1) * 42, PAGE_W, 38)
@@ -470,29 +673,50 @@ local function buildSpellsPage(p)
 		r.icon = icon
 
 		local title = text(r, F_WHITE)
-		title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, -1)
-		title:SetWidth(330)
+		title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 6, -1)
+		title:SetWidth(226)
 		r.title = title
 
 		local desc = text(r, F_SMALL)
-		desc:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 8, 0)
-		desc:SetWidth(330)
+		desc:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 6, 0)
+		desc:SetWidth(226)
 		r.desc = desc
+
+		-- Per-skill Visual Overlay Picker button (lets ANY class pick ANY of the 20 overlays!)
+		local artBtn = button(r, "", 108, 22, function()
+			if r.ruleId then UI.openRuleArtPicker(r.ruleId) end
+		end)
+		artBtn:SetScript("OnEnter", function(self)
+			if not GameTooltip then return end
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(T(L("Overlay Görseli Seç", "Pick Overlay Art")), 1, 0.82, 0)
+			GameTooltip:AddLine(T(L("Tüm sınıflara ait 20 görsel arasından dilediğini seçip bu büyüye atayabilirsin.",
+				"Choose any of the 20 overlays from any class and assign it to this skill.")), 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		artBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		artBtn:SetPoint("LEFT", r, "LEFT", 298, 0)
+		r.artBtn = artBtn
 
 		local posBtn = button(r, "", 90, 22, function()
 			if not r.ruleId then return end
-			local raw = ns.RULE_BY_ID[r.ruleId]
-			if not raw and db.customRules then
-				for _, cr in ipairs(db.customRules) do if cr.id == r.ruleId then raw = cr; break end end
-			end
+			local raw = findRawRule(r.ruleId)
 			if not raw then return end
 			local eff = P.effectiveRule(raw, db.rules and db.rules[r.ruleId])
-			Core.setRuleOverride(r.ruleId, "position", nextInCatalog(ns.POSITIONS, eff.position))
+			local nextPos = nextInCatalog(ns.POSITIONS, eff.position)
+			local isNowHoriz = (nextPos == "TOP" or nextPos == "BOTTOM")
+			local curKind = artKindOf(eff.art)
+			if isNowHoriz and curKind ~= "crown" then
+				Core.setRuleOverride(r.ruleId, "art", (ns.CROWN_FOR_ART and ns.CROWN_FOR_ART[eff.art]) or "crown_frostfire")
+			elseif (not isNowHoriz) and nextPos ~= "NONE" and curKind == "crown" then
+				Core.setRuleOverride(r.ruleId, "art", (ns.SIDE_FOR_CROWN and ns.SIDE_FOR_CROWN[eff.art]) or "arcane")
+			end
+			Core.setRuleOverride(r.ruleId, "position", nextPos)
 		end)
-		posBtn:SetPoint("LEFT", r, "LEFT", 400, 0)
+		posBtn:SetPoint("LEFT", artBtn, "RIGHT", 4, 0)
 		r.posBtn = posBtn
 
-		local sndBtn = button(r, "", 88, 22, function()
+		local sndBtn = button(r, "", 86, 22, function()
 			if not r.ruleId then return end
 			local raw = ns.RULE_BY_ID[r.ruleId]
 			if not raw and db.customRules then
@@ -504,13 +728,13 @@ local function buildSpellsPage(p)
 			Core.setRuleOverride(r.ruleId, "sound", nxt)
 			Core.playSound(nxt, true)
 		end)
-		sndBtn:SetPoint("LEFT", posBtn, "RIGHT", 6, 0)
+		sndBtn:SetPoint("LEFT", posBtn, "RIGHT", 4, 0)
 		r.sndBtn = sndBtn
 
-		local tBtn = button(r, L("Test", "Test"), 54, 22, function()
+		local tBtn = button(r, L("Test", "Test"), 52, 22, function()
 			if r.ruleId then Core.previewRule(r.ruleId) end
 		end)
-		tBtn:SetPoint("LEFT", sndBtn, "RIGHT", 6, 0)
+		tBtn:SetPoint("LEFT", sndBtn, "RIGHT", 4, 0)
 		r.tBtn = tBtn
 
 		ruleRows[i] = r
@@ -762,8 +986,24 @@ local function buildCustomPage(p)
 	customGlowEdit:SetFontObject(F_WHITE)
 
 	customArtBtn = button(p, L("Görsel: ", "Art: ") .. catalogName(ns.ART_STYLES, ns.ART_STYLES[customArtIdx].id), 154, 22, function()
-		customArtIdx = (customArtIdx % #ns.ART_STYLES) + 1
-		customArtBtn:SetText(L("Görsel: ", "Art: ") .. catalogName(ns.ART_STYLES, ns.ART_STYLES[customArtIdx].id))
+		local curArt = ns.ART_STYLES[customArtIdx].id
+		openArtPickerWith({
+			title = L("Özel Kural", "Custom Rule"),
+			currentArt = curArt,
+			mode = artKindOf(curArt),
+			canReset = false,
+			onPick = function(artId, kind)
+				customArtIdx = indexOfId(ns.ART_STYLES, artId)
+				local curPos = ns.POSITIONS[customPosIdx].id
+				if kind == "crown" and curPos ~= "TOP" and curPos ~= "BOTTOM" then
+					customPosIdx = indexOfId(ns.POSITIONS, "TOP")
+				elseif kind == "side" and (curPos == "TOP" or curPos == "BOTTOM" or curPos == "NONE") then
+					customPosIdx = indexOfId(ns.POSITIONS, "BOTH")
+				end
+				customArtBtn:SetText(L("Görsel: ", "Art: ") .. catalogName(ns.ART_STYLES, artId))
+				customPosBtn:SetText(L("Yer: ", "Slot: ") .. catalogName(ns.POSITIONS, ns.POSITIONS[customPosIdx].id))
+			end,
+		})
 	end)
 	at(customArtBtn, p, 336, -152)
 
@@ -1047,6 +1287,9 @@ local function buildMainWindow()
 		UI.loadControls()
 		UI.refresh()
 	end)
+	main:SetScript("OnHide", function()
+		if artPicker then artPicker:Hide() end
+	end)
 	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverMain") end
 end
 
@@ -1206,6 +1449,39 @@ end
 function UI.toggle()
 	if not main then return end
 	if main:IsShown() then main:Hide() else main:Show() end
+end
+
+function UI.openRuleArtPicker(ruleId)
+	local raw = findRawRule(ruleId)
+	if not (raw and db) then return end
+	local eff = P.effectiveRule(raw, db.rules and db.rules[ruleId])
+	local isHoriz = (eff.position == "TOP" or eff.position == "BOTTOM")
+	openArtPickerWith({
+		title = ns.isTr() and eff.nameTr or eff.name,
+		currentArt = eff.art,
+		mode = isHoriz and "crown" or "side",
+		canReset = not raw.custom,
+		onPick = function(artId, kind)
+			local cur = P.effectiveRule(raw, db.rules and db.rules[ruleId])
+			if kind == "crown" and cur.position ~= "TOP" and cur.position ~= "BOTTOM" then
+				Core.setRuleOverride(ruleId, "position", "TOP")
+			elseif kind == "side" and (cur.position == "TOP" or cur.position == "BOTTOM" or cur.position == "NONE") then
+				Core.setRuleOverride(ruleId, "position", "BOTH")
+			end
+			Core.setRuleOverride(ruleId, "art", artId)
+			Core.previewRule(ruleId)
+		end,
+		onReset = function()
+			Core.clearRuleOverride(ruleId, "art")
+			Core.clearRuleOverride(ruleId, "position")
+			if pickerCtx then
+				pickerCtx.currentArt = raw.art
+				pickerCtx.mode = artKindOf(raw.art)
+				refreshArtPicker()
+			end
+			Core.previewRule(ruleId)
+		end,
+	})
 end
 
 function UI.openTab(idx)
