@@ -1,0 +1,467 @@
+local ADDON, ns = ...
+local P = ns.Parser
+
+-- Native Blizzard AuraContainer engine for WoW Forever 1.60 / Retail Midnight 12.x.
+-- Tracks BOTH player buffs/debuffs (e.g. Fingers of Frost 1/2 stacks, Clearcasting, Missile Barrage)
+-- AND target debuffs (e.g. Frostbite / Frost Nova / Freeze -> Top Crown!) natively inside Blizzard's
+-- secret-safe AuraContainer system with real-time StatusBar+MaskTexture duration draining and zero taint.
+-- On Classic Era 1.15.9 (where Blizzard_AuraContainer does not exist), safely reports isActive() == false
+-- so Overlay.lua handles everything cleanly.
+local AuraEngine = {}
+ns.AuraEngine = AuraEngine
+
+local anchor
+local playerContainer
+local targetContainer
+local initialized = false
+local active = false
+local paused = false
+local inCombatNow = false
+local durationFormatter = nil
+
+local entries = {}      -- [ruleId] = { id, raw, container, unit, filter, slots = { A, B }, outer }
+local entryOrder = {}   -- ordered list of ruleIds
+local latestSettings = {}
+
+local function loadAuraContainerAddon()
+	local loader = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
+	if not loader then return false end
+	local ok, loaded, reason = pcall(loader, "Blizzard_AuraContainer")
+	return ok and (loaded == true or reason == "ALREADY_LOADED")
+end
+
+local function createContainer(name, unit)
+	local ok, c = pcall(CreateFrame, "AuraContainer", name, anchor, "CustomAuraContainerTemplate")
+	if not (ok and c and c.AddAuraSlot and c.SetUnit) then return nil end
+	c:SetAllPoints(anchor)
+	c:SetUnit(unit)
+	if c.SetEnabled then pcall(c.SetEnabled, c, true) end
+	return c
+end
+
+local function ensureFormatter()
+	if durationFormatter then return durationFormatter end
+	if C_StringUtil and C_StringUtil.CreateNumericRuleFormatter then
+		local ok, fmt = pcall(C_StringUtil.CreateNumericRuleFormatter)
+		if ok and fmt and fmt.AddBreakpoint then
+			pcall(fmt.AddBreakpoint, fmt, {
+				threshold = 0,
+				step = 1,
+				rounding = (Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Up) or 0,
+				format = "%.0f",
+			})
+			durationFormatter = fmt
+		end
+	end
+	return durationFormatter
+end
+
+local function texForArt(art, side)
+	if side == "TOP" or side == "BOTTOM" then
+		local ck = (ns.CROWN_FOR_ART and ns.CROWN_FOR_ART[art]) or "crown_frostfire"
+		return ns.TEX[ck] or ns.TEX.crown_frostfire
+	end
+	local sk = (ns.SIDE_FOR_CROWN and ns.SIDE_FOR_CROWN[art]) or art
+	return ns.TEX[sk] or ns.TEX.arcane
+end
+
+local function configureButtonVisuals(btn, eff, side, outerOffset, settings, showTimerText, minApps)
+	if not btn then return end
+	local pi = btn.pulsableItem
+	local appBar = pi and pi.applicationBar
+	if not appBar then return end
+
+	local isHoriz = (side == "TOP" or side == "BOTTOM")
+	local scale = settings.overlayScale or 1.0
+	if scale < 0.5 then scale = 0.5 elseif scale > 1.8 then scale = 1.8 end
+	local alpha = settings.overlayAlpha or 0.92
+	local useDrain = settings.overlayDrain ~= false
+	local showTimer = showTimerText and (settings.showTimer ~= false)
+
+	local shortSide = math.floor(118 * scale + 0.5)
+	local longSide = math.floor(236 * scale + 0.5)
+	local w = isHoriz and longSide or shortSide
+	local h = isHoriz and shortSide or longSide
+	local outerPx = math.floor((outerOffset or 0) * shortSide + 0.5)
+
+	local parent = btn:GetParent() or anchor
+	btn:ClearAllPoints()
+	btn:SetSize(w, h)
+	if side == "LEFT" then
+		btn:SetPoint("RIGHT", parent, "LEFT", -outerPx, 0)
+	elseif side == "RIGHT" then
+		btn:SetPoint("LEFT", parent, "RIGHT", outerPx, 0)
+	elseif side == "TOP" then
+		btn:SetPoint("BOTTOM", parent, "TOP", 0, outerPx)
+	else
+		btn:SetPoint("TOP", parent, "BOTTOM", 0, -outerPx)
+	end
+
+	local texPath = texForArt(eff.art, side)
+	local u0, u1 = (side == "RIGHT") and 1 or 0, (side == "RIGHT") and 0 or 1
+	local v0, v1 = (side == "BOTTOM") and 1 or 0, (side == "BOTTOM") and 0 or 1
+
+	local ctex = appBar.customTexture
+	local gtex = appBar.ghostTexture
+	if ctex then
+		ctex:SetTexture(texPath)
+		ctex:SetTexCoord(u0, u1, v0, v1)
+		ctex:SetVertexColor(1, 1, 1, alpha)
+	end
+	if gtex then
+		gtex:SetTexture(texPath)
+		gtex:SetTexCoord(u0, u1, v0, v1)
+		gtex:SetVertexColor(1, 1, 1, useDrain and (alpha * 0.22) or 0)
+		gtex:SetShown(useDrain)
+	end
+
+	-- Duration StatusBar + MaskTexture real-time drain (works natively even with secret durations!)
+	local durBar = appBar.durationBar
+	local mask = appBar.durationMask
+	if durBar then
+		if durBar.SetOrientation then durBar:SetOrientation(isHoriz and "HORIZONTAL" or "VERTICAL") end
+		if durBar.SetFillStyle and Enum and Enum.StatusBarFillStyle then
+			local style = isHoriz and (Enum.StatusBarFillStyle.Center or Enum.StatusBarFillStyle.Standard)
+				or Enum.StatusBarFillStyle.Standard
+			pcall(durBar.SetFillStyle, durBar, style)
+		end
+	end
+	if mask then
+		mask:SetTexture(isHoriz and ns.TEX.mask_h or ns.TEX.mask_v)
+		mask:SetShown(useDrain)
+	end
+
+	-- Stack threshold via native ApplicationBar (e.g. Fingers of Frost: 1 stack = Left, 2 stacks = Right!)
+	local apps = tonumber(minApps) or 0
+	if appBar.SetFillStyle and Enum and Enum.StatusBarFillStyle then
+		if apps > 0 and Enum.StatusBarFillStyle.StandardNoRangeFill then
+			pcall(appBar.SetFillStyle, appBar, Enum.StatusBarFillStyle.StandardNoRangeFill)
+		elseif Enum.StatusBarFillStyle.Standard then
+			pcall(appBar.SetFillStyle, appBar, Enum.StatusBarFillStyle.Standard)
+		end
+	end
+	if btn.SetApplicationBar then
+		if apps > 0 then
+			pcall(btn.SetApplicationBar, btn, appBar, { minApplications = apps, maxApplications = apps })
+		else
+			pcall(btn.SetApplicationBar, btn, appBar, { minApplications = 0, maxApplications = 1 })
+		end
+	end
+
+	-- Clean single countdown text (no duplicate icon!)
+	local dText = appBar.durationText
+	if dText then
+		dText:ClearAllPoints()
+		if side == "TOP" then
+			dText:SetPoint("BOTTOM", btn, "TOP", 0, -6)
+		elseif side == "BOTTOM" then
+			dText:SetPoint("TOP", btn, "BOTTOM", 0, 6)
+		else
+			dText:SetPoint("TOP", btn, "BOTTOM", 0, 10)
+		end
+		dText:SetShown(showTimer)
+	end
+end
+
+local function initSlotFrame(btn, entry, isSecondary)
+	if not btn then return end
+	btn:EnableMouse(false)
+	if btn.GetIcon then
+		local ok, ic = pcall(btn.GetIcon, btn)
+		if ok and ic and ic.Hide then ic:Hide() end
+	end
+
+	local pi = btn.pulsableItem
+	local appBar = pi and pi.applicationBar
+	if not appBar then return end
+
+	local durBar = appBar.durationBar
+	local mask = appBar.durationMask
+	local ctex = appBar.customTexture
+	if durBar and mask and ctex then
+		if durBar.GetStatusBarTexture then
+			local ok, sbTex = pcall(durBar.GetStatusBarTexture, durBar)
+			if ok and sbTex then mask:SetAllPoints(sbTex) end
+		end
+		if ctex.AddMaskTexture then pcall(ctex.AddMaskTexture, ctex, mask) end
+		if btn.SetDurationBar then
+			local dir = (Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime) or 1
+			pcall(btn.SetDurationBar, btn, durBar, { direction = dir })
+		end
+	end
+
+	local dText = appBar.durationText
+	if dText and btn.SetDurationText then
+		local fmt = ensureFormatter()
+		if fmt then
+			pcall(btn.SetDurationText, btn, dText, { textFormatter = fmt })
+		else
+			pcall(btn.SetDurationText, btn, dText)
+		end
+	end
+
+	if ctex and ctex.pulse and ctex.pulse.Play then
+		pcall(ctex.pulse.Play, ctex.pulse)
+	end
+
+	if isSecondary then
+		entry.btnB = btn
+	else
+		entry.btnA = btn
+	end
+end
+
+local function buildIncludeSpellIDs(rule)
+	if type(rule.spellIds) ~= "table" or #rule.spellIds == 0 then return nil end
+	local map = {}
+	local count = 0
+	for _, id in ipairs(rule.spellIds) do
+		if type(id) == "number" and id > 0 then
+			map[id] = true
+			count = count + 1
+		end
+	end
+	return count > 0 and map or nil
+end
+
+local function addSlot(container, slotKey, filter, includeIds, entry, isSecondary)
+	local opts = {
+		templateNames = { "SpellForeverAuraSlotTemplate" },
+		initializeFrame = function(auraButton)
+			initSlotFrame(auraButton, entry, isSecondary)
+		end,
+		sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.ExpirationOnly,
+		sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Reverse,
+		candidateFilters = {
+			includeSpellIDs = includeIds,
+		},
+	}
+	local ok, btn = pcall(container.AddAuraSlot, container, slotKey, filter, opts)
+	if ok and btn then
+		if isSecondary then entry.btnB = btn else entry.btnA = btn end
+		return true
+	end
+	return false
+end
+
+local function updateContainerAlpha()
+	if not anchor then return end
+	if paused or latestSettings.enabled == false or latestSettings.overlayEnabled == false then
+		anchor:SetAlpha(0)
+	elseif latestSettings.combatOnly and not inCombatNow then
+		anchor:SetAlpha(0)
+	else
+		anchor:SetAlpha(1)
+	end
+end
+
+local function applyEntry(entry, settings)
+	local eff = P.effectiveRule(entry.raw, settings.rules and settings.rules[entry.id])
+	local allowBurst = (eff.category ~= "burst") or (settings.showBurst ~= false)
+	local wantOn = (not paused)
+		and (settings.enabled ~= false)
+		and (settings.overlayEnabled ~= false)
+		and eff.enabled
+		and eff.showOverlay
+		and allowBurst
+		and (eff.position ~= "NONE")
+
+	local c = entry.container
+	local pos = eff.position
+	local outer = eff.outerOffset or entry.autoOuter or 0
+	local baseApps = eff.minStacks or 0
+
+	local onA, sideA, appsA = false, "LEFT", baseApps
+	local onB, sideB, appsB = false, "RIGHT", baseApps
+
+	if wantOn then
+		if pos == "BOTH" then
+			onA, sideA = true, "LEFT"
+			onB, sideB = true, "RIGHT"
+			if eff.splitByStacks then
+				appsA = 1
+				appsB = 2
+			end
+		elseif pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM" then
+			onA, sideA = true, pos
+		end
+	end
+
+	if entry.btnA then
+		configureButtonVisuals(entry.btnA, eff, sideA, outer, settings, true, appsA)
+	end
+	if entry.btnB then
+		configureButtonVisuals(entry.btnB, eff, sideB, outer, settings, false, appsB)
+	end
+
+	if c and c.SetAuraSlotEnabled then
+		pcall(c.SetAuraSlotEnabled, c, entry.keyA, onA)
+		pcall(c.SetAuraSlotEnabled, c, entry.keyB, onB)
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Public API
+
+function AuraEngine.init()
+	if initialized then return active end
+	initialized = true
+
+	-- Only activate on WoW Forever 1.60 / Retail Midnight 12.x where Blizzard_AuraContainer exists.
+	if not (C_Secrets and C_Secrets.GetSpellAuraSecrecy) then
+		active = false
+		return false
+	end
+	if not loadAuraContainerAddon() then
+		active = false
+		return false
+	end
+
+	anchor = CreateFrame("Frame", "SpellForeverAuraRoot", UIParent)
+	anchor:SetSize(184, 192)
+	anchor:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+	anchor:SetFrameStrata("MEDIUM")
+	anchor:EnableMouse(false)
+
+	playerContainer = createContainer("SpellForeverPlayerAuraContainer", "player")
+	targetContainer = createContainer("SpellForeverTargetAuraContainer", "target")
+	if not (playerContainer and targetContainer) then
+		anchor:Hide()
+		active = false
+		return false
+	end
+
+	active = true
+	return true
+end
+
+function AuraEngine.isActive()
+	return active == true
+end
+
+function AuraEngine.handlesRule(ruleId)
+	return active == true and entries[ruleId] ~= nil
+end
+
+function AuraEngine.registerRule(rule, settings, autoOuter)
+	if not active or type(rule) ~= "table" or not rule.id then return false end
+	if entries[rule.id] then return true end
+	if rule.trigger ~= "buff" and rule.trigger ~= "debuff" and rule.trigger ~= "target_debuff" then
+		return false
+	end
+
+	local includeIds = buildIncludeSpellIDs(rule)
+	if not includeIds then return false end
+
+	local container = (rule.trigger == "target_debuff") and targetContainer or playerContainer
+	local filter = (rule.trigger == "buff") and "HELPFUL" or "HARMFUL"
+	local keyA = "sf_" .. rule.id .. "_A"
+	local keyB = "sf_" .. rule.id .. "_B"
+
+	local entry = {
+		id = rule.id,
+		raw = rule,
+		container = container,
+		filter = filter,
+		keyA = keyA,
+		keyB = keyB,
+		autoOuter = autoOuter or 0,
+	}
+
+	local okA = addSlot(container, keyA, filter, includeIds, entry, false)
+	local okB = addSlot(container, keyB, filter, includeIds, entry, true)
+	if not okA then return false end
+
+	entries[rule.id] = entry
+	entryOrder[#entryOrder + 1] = rule.id
+	if not okB then entry.btnB = nil end
+	applyEntry(entry, settings or latestSettings)
+	return true
+end
+
+function AuraEngine.registerClassRules(playerClass, customRules, settings)
+	if not active then return end
+	latestSettings = settings or latestSettings
+	local sideCount, horizCount = 0, 0
+
+	local function registerOne(r)
+		if r.trigger ~= "buff" and r.trigger ~= "debuff" and r.trigger ~= "target_debuff" then return end
+		local autoOuter = r.outerOffset
+		if autoOuter == nil then
+			local isHoriz = (r.position == "TOP" or r.position == "BOTTOM")
+			if isHoriz then
+				autoOuter = (horizCount == 0) and 0 or 0.48
+				horizCount = horizCount + 1
+			else
+				autoOuter = (sideCount == 0) and 0 or (sideCount == 1 and 0.56 or 1.08)
+				sideCount = sideCount + 1
+			end
+		end
+		AuraEngine.registerRule(r, latestSettings, autoOuter)
+	end
+
+	for _, r in ipairs(ns.RULES) do
+		if r.class == playerClass or r.class == "ALL" then
+			registerOne(r)
+		end
+	end
+	if type(customRules) == "table" then
+		for _, r in ipairs(customRules) do
+			registerOne(r)
+		end
+	end
+end
+
+function AuraEngine.removeRule(ruleId)
+	local entry = entries[ruleId]
+	if not entry then return end
+	if entry.container and entry.container.SetAuraSlotEnabled then
+		pcall(entry.container.SetAuraSlotEnabled, entry.container, entry.keyA, false)
+		pcall(entry.container.SetAuraSlotEnabled, entry.container, entry.keyB, false)
+	end
+	entries[ruleId] = nil
+end
+
+function AuraEngine.applySettings(settings)
+	if not active then return end
+	latestSettings = settings or latestSettings
+	local ox = latestSettings.overlayOffsetX or 0
+	local oy = latestSettings.overlayOffsetY or 0
+	local spread = latestSettings.overlaySpread or 128
+
+	anchor:ClearAllPoints()
+	anchor:SetPoint("CENTER", UIParent, "CENTER", ox, oy)
+	anchor:SetSize(math.floor(spread * 1.44 + 0.5), math.floor(spread * 1.50 + 0.5))
+
+	for _, id in ipairs(entryOrder) do
+		local entry = entries[id]
+		if entry then applyEntry(entry, latestSettings) end
+	end
+
+	updateContainerAlpha()
+	if C_Timer and C_Timer.After then
+		C_Timer.After(0, function()
+			if playerContainer and playerContainer.UpdateAllAuras then pcall(playerContainer.UpdateAllAuras, playerContainer) end
+			if targetContainer and targetContainer.UpdateAllAuras then pcall(targetContainer.UpdateAllAuras, targetContainer) end
+		end)
+	end
+end
+
+function AuraEngine.setPaused(isPaused)
+	if not active then return end
+	local p = isPaused and true or false
+	if paused == p then return end
+	paused = p
+	AuraEngine.applySettings(latestSettings)
+end
+
+function AuraEngine.setCombatState(inCombat)
+	inCombatNow = inCombat and true or false
+	if active then updateContainerAlpha() end
+end
+
+function AuraEngine.getRegisteredCount()
+	local n = 0
+	for _ in pairs(entries) do n = n + 1 end
+	return n
+end

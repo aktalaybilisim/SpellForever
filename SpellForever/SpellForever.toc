@@ -9,9 +9,11 @@
 ## X-License: MIT
 ## X-Website: https://github.com/aktalaybilisim/SpellForever
 
+Templates.xml
 Data.lua
 Parser.lua
 Glow.lua
+AuraEngine.lua
 Overlay.lua
 CursorHUD.lua
 Core.lua

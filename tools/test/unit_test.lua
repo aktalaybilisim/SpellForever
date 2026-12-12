@@ -86,11 +86,26 @@ case(acts[3].urgent, true, "Brain Freeze with 2.0s left flagged urgent")
 local slots = P.assignSlots(acts)
 case(slots.LEFT_1.id, "mage_hot_streak", "Hot Streak claims inner LEFT_1 slot")
 case(slots.RIGHT_1.id, "mage_hot_streak", "Hot Streak claims inner RIGHT_1 slot")
-case(slots.LEFT_2.id, "mage_fingers_of_frost", "Fingers of Frost sits spaced side-by-side in LEFT_2")
-case(slots.RIGHT_2.id, "mage_fingers_of_frost", "Fingers of Frost sits spaced side-by-side in RIGHT_2")
+case(slots.LEFT_2.id, "mage_fingers_of_frost", "Fingers of Frost (2 stacks) sits spaced side-by-side in LEFT_2")
+case(slots.RIGHT_2.id, "mage_fingers_of_frost", "Fingers of Frost (2 stacks) sits spaced side-by-side in RIGHT_2")
 case(slots.TOP_1.id, "mage_brain_freeze", "Brain Freeze keeps TOP_1 crown slot")
-case(slots.BOTTOM_1.id, "mage_shatter_frozen", "Frozen Target keeps BOTTOM_1 crown slot")
+case(slots.TOP_2.id, "mage_shatter_frozen", "Frozen Target (Frostbite/Nova) stacks cleanly in TOP_2 crown slot")
 case(slots.LEFT.id, "mage_hot_streak", "Back-compat LEFT alias points to LEFT_1")
+
+-- 4a. Fingers of Frost 1 stack = LEFT only, 2 stacks = BOTH; castTimeRatio fires Hot Streak; auraEngine suppresses duplicate Lua overlay
+local fof1State = {
+	now = 1000, inCombat = true, playerClass = "MAGE",
+	playerBuffs = { { spellId = 400670, name = "Fingers of Frost", stacks = 1, duration = 15, expirationTime = 1012 } },
+	playerDebuffs = {}, targetDebuffs = {},
+	castTimeRules = { mage_hot_streak = true },
+	auraEngineRules = { mage_hot_streak = true },
+}
+local fof1Acts = P.evaluateRules(ns.RULES, {}, fof1State, ns.DEFAULTS)
+case(#fof1Acts, 2, "Forever FoF 400670 + secret-safe Hot Streak castTimeRatio both fire")
+case(fof1Acts[1].id, "mage_hot_streak", "Hot Streak fires via castTimeRatio")
+case(fof1Acts[1].showOverlay, false, "AuraEngine-handled rule suppresses duplicate Lua overlay")
+case(fof1Acts[1].showGlow, true, "AuraEngine-handled rule still keeps action bar glow active")
+case(fof1Acts[2].position, "LEFT", "Fingers of Frost at 1 stack shows LEFT arc only")
 
 -- 4b. Verify every built-in rule uses a canonical ART_STYLES entry matching its slot orientation
 local artById = {}

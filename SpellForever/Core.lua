@@ -19,6 +19,9 @@ local serverOverlaySpells = {} -- [spellId] = { triggeredAt, name, icon } from S
 local cdmActiveRules = {}    -- [ruleId] = { triggeredAt, expires, duration, stacks, icon } from Blizzard Cooldown Manager
 local cdmCache = {}          -- [cooldownID] = ruleId or false
 local cdmHooked = {}         -- [viewer] = true
+local cdmHiddenByUs = {}     -- [viewer] = true when Spell Forever faded Blizzard's viewer alpha to 0
+local editModeHooked = false
+local castTimePeakRatio = {} -- [spellId] = highest seen castTime/refCastTime ratio (for secret-safe Hot Streak!)
 local cdmTicker = nil
 local lastAuraSecretCount = 0
 local resolvedNames = {}     -- [ruleId] = { [normLocalizedName] = true }
@@ -340,9 +343,38 @@ local function readCdmItemExtras(item)
 	return stacks, icon
 end
 
+-- Safely hides Blizzard's duplicate Cooldown Manager proc icons via SetAlpha(0) (zero taint, keeps viewer
+-- alive in background so isActive still updates for action bar glows, and restores alpha=1 on Edit Mode or disable!).
+function Core.syncBlizzardCdmVisibility()
+	if not db then return end
+	if EditModeManagerFrame and not editModeHooked and EditModeManagerFrame.HookScript then
+		editModeHooked = true
+		pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnShow", function() Core.syncBlizzardCdmVisibility() end)
+		pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnHide", function() Core.syncBlizzardCdmVisibility() end)
+	end
+	local inEditMode = EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() or false
+	local wantHide = (db.enabled ~= false) and (db.hideBlizzardCdm ~= false) and (not inEditMode)
+	for _, viewerName in ipairs(CDM_VIEWERS) do
+		local viewer = _G[viewerName]
+		if viewer and viewer.SetAlpha then
+			if wantHide then
+				cdmHiddenByUs[viewer] = true
+				local ok, cur = pcall(viewer.GetAlpha, viewer)
+				if (not ok) or isSecret(cur) or cur ~= 0 then
+					pcall(viewer.SetAlpha, viewer, 0)
+				end
+			elseif cdmHiddenByUs[viewer] then
+				cdmHiddenByUs[viewer] = nil
+				pcall(viewer.SetAlpha, viewer, 1)
+			end
+		end
+	end
+end
+
 local function readCooldownManagerProcs()
 	local nextMap = {}
 	local t = now()
+	Core.syncBlizzardCdmVisibility()
 	local enabled = C_CooldownViewer and (not GetCVarBool or GetCVarBool("cooldownViewerEnabled"))
 	if not enabled then
 		wipe(cdmActiveRules)
@@ -371,6 +403,7 @@ local function readCooldownManagerProcs()
 			if viewer.UpdateShownState and not cdmHooked[viewer] and hooksecurefunc then
 				cdmHooked[viewer] = true
 				pcall(hooksecurefunc, viewer, "UpdateShownState", function()
+					Core.syncBlizzardCdmVisibility()
 					if C_Timer and C_Timer.After then
 						C_Timer.After(0, function() Core.evaluate() end)
 					end
@@ -389,6 +422,41 @@ local function readCooldownManagerProcs()
 
 	cdmActiveRules = nextMap
 	return cdmActiveRules
+end
+
+local function safeCastTime(spellId)
+	if not (spellId and C_Spell and C_Spell.GetSpellInfo) then return nil end
+	local query = safeSpellName(spellId) or spellId
+	local ok, info = pcall(C_Spell.GetSpellInfo, query)
+	if not (ok and type(info) == "table" and not isSecret(info)) and query ~= spellId then
+		ok, info = pcall(C_Spell.GetSpellInfo, spellId)
+	end
+	if ok and type(info) == "table" and type(info.castTime) == "number" and not isSecret(info.castTime) then
+		return info.castTime
+	end
+	return nil
+end
+
+-- Secret-safe cast-time ratio detector (e.g. Fire Mage Hot Streak: Pyroblast castTime drops vs Fireball!).
+local function collectCastTimeRules()
+	local map = {}
+	for _, r in ipairs(ns.RULES) do
+		if r.class == playerClass and type(r.castTimeRatio) == "table" then
+			local cfg = r.castTimeRatio
+			local ct = safeCastTime(cfg.spellId)
+			local rt = safeCastTime(cfg.refSpellId)
+			if ct and rt and rt > 0 then
+				local ratio = ct / rt
+				if ratio > (castTimePeakRatio[cfg.spellId] or 0) then
+					castTimePeakRatio[cfg.spellId] = ratio
+				end
+				if ratio < castTimePeakRatio[cfg.spellId] * (cfg.cut or 0.46) then
+					map[r.id] = true
+				end
+			end
+		end
+	end
+	return map
 end
 
 local function isSpellFreeAndInstant(spellId)
@@ -751,6 +819,11 @@ function Core.evaluate(forceCombat)
 			or false
 	end
 
+	if ns.AuraEngine and ns.AuraEngine.isActive and ns.AuraEngine.isActive() then
+		ns.AuraEngine.setCombatState(inCombat)
+		ns.AuraEngine.setPaused(isPreview)
+	end
+
 	local activations
 	if isPreview then
 		activations = buildMockPreview()
@@ -774,6 +847,19 @@ function Core.evaluate(forceCombat)
 		local srvOverlays = collectServerOverlaySpells()
 		local cdmMap = readCooldownManagerProcs()
 		local freeMap = collectFreeInstantRules()
+		local castMap = collectCastTimeRules()
+		local nativeHandled = nil
+		if ns.AuraEngine and ns.AuraEngine.isActive and ns.AuraEngine.isActive() then
+			nativeHandled = {}
+			for _, r in ipairs(ns.RULES) do
+				if ns.AuraEngine.handlesRule(r.id) then nativeHandled[r.id] = true end
+			end
+			if type(db.customRules) == "table" then
+				for _, r in ipairs(db.customRules) do
+					if ns.AuraEngine.handlesRule(r.id) then nativeHandled[r.id] = true end
+				end
+			end
+		end
 
 		local state = {
 			now = t,
@@ -794,6 +880,8 @@ function Core.evaluate(forceCombat)
 			serverOverlaySpells = srvOverlays,
 			cdmActiveRules = cdmMap,
 			freeInstantRules = freeMap,
+			castTimeRules = castMap,
+			auraEngineRules = nativeHandled,
 			usableSpells = usable,
 			knownSpells = known,
 			resolvedNames = resolvedNames,
@@ -839,6 +927,10 @@ function Core.changed()
 	if ns.Overlay and ns.Overlay.applySettings then
 		ns.Overlay.applySettings(db)
 	end
+	if ns.AuraEngine and ns.AuraEngine.applySettings then
+		ns.AuraEngine.applySettings(db)
+	end
+	Core.syncBlizzardCdmVisibility()
 	Core.evaluate()
 	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
 end
@@ -980,6 +1072,9 @@ function Core.addCustomRule(spec)
 		defaultEnabled = true,
 	}
 	db.customRules[#db.customRules + 1] = rule
+	if ns.AuraEngine and ns.AuraEngine.registerRule then
+		ns.AuraEngine.registerRule(rule, db, 0.56)
+	end
 	Core.rebuildNameCache()
 	log("Added custom rule: " .. label)
 	Core.changed()
@@ -992,6 +1087,9 @@ function Core.removeCustomRule(ruleId)
 		if db.customRules[i].id == ruleId then
 			table.remove(db.customRules, i)
 			if db.rules then db.rules[ruleId] = nil end
+			if ns.AuraEngine and ns.AuraEngine.removeRule then
+				ns.AuraEngine.removeRule(ruleId)
+			end
 			Core.rebuildNameCache()
 			Core.changed()
 			return true
@@ -1188,8 +1286,9 @@ local function onSlash(raw)
 		local debuffs, secD = scanUnitAuras("player", "HARMFUL")
 		local srv = collectServerOverlaySpells()
 		local cdm = readCooldownManagerProcs()
-		Print(format("class=%s enabled=%s aurasLocked=%s active=%d secretAuras=%d",
-			tostring(playerClass), tostring(db.enabled), tostring(aurasAreLocked()),
+		local aeCount = (ns.AuraEngine and ns.AuraEngine.isActive and ns.AuraEngine.isActive()) and ns.AuraEngine.getRegisteredCount() or 0
+		Print(format("class=%s enabled=%s auraEngine=%d aurasLocked=%s active=%d secretAuras=%d",
+			tostring(playerClass), tostring(db.enabled), aeCount, tostring(aurasAreLocked()),
 			#currentActivations, (secB or 0) + (secD or 0)))
 		local bNames = {}
 		for i = 1, #buffs do
@@ -1248,10 +1347,17 @@ on("PLAYER_LOGIN", function()
 
 	combatFlag = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false
 	Core.rebuildNameCache()
+	if ns.AuraEngine and ns.AuraEngine.init then
+		if ns.AuraEngine.init() then
+			ns.AuraEngine.registerClassRules(playerClass, db.customRules, db)
+			ns.AuraEngine.applySettings(db)
+		end
+	end
 	if ns.Overlay and ns.Overlay.init then
 		ns.Overlay.init()
 		ns.Overlay.applySettings(db)
 	end
+	Core.syncBlizzardCdmVisibility()
 	if ns.CursorHUD and ns.CursorHUD.init then
 		ns.CursorHUD.init()
 	end
@@ -1285,7 +1391,10 @@ on("PLAYER_LOGIN", function()
 		end
 	end)
 	on("SPELL_ACTIVATION_OVERLAY_HIDE", function(spellId)
-		if type(spellId) == "number" and not isSecret(spellId) then
+		if spellId == nil then
+			wipe(serverOverlaySpells)
+			Core.evaluate()
+		elseif type(spellId) == "number" and not isSecret(spellId) then
 			serverOverlaySpells[spellId] = nil
 			Core.evaluate()
 		end

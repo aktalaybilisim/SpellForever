@@ -86,6 +86,8 @@ local function frameMethod(k)
 	if k == "GetCenter" then return function() return 500, 500 end end
 	if k == "SetChecked" then return function(self, v) self._checked = v and true or false end end
 	if k == "GetChecked" then return function(self) return self._checked == true end end
+	if k == "SetAlpha" then return function(self, a) self._alpha = a end end
+	if k == "GetAlpha" then return function(self) return self._alpha ~= nil and self._alpha or 1 end end
 	if k == "IsShown" or k == "IsVisible" then return function(self) return self._shown ~= false end end
 	if k == "Show" then return function(self)
 		local was = self._shown ~= false
@@ -343,10 +345,40 @@ BuffIconCooldownViewer.itemFramePool = {
 fire("UNIT_AURA", "player")
 expect(ns.Overlay.getVisibleSlotCount() == 2, "WoW Forever 1.60 Fingers of Frost (400669) triggers Left+Right Frost arcs via Cooldown Manager even when auras are secret!")
 expect(ns.Glow.getActiveCount() == 1, "Ice Lance macro button glows during CDM Fingers of Frost proc!")
+expect(BuffIconCooldownViewer:GetAlpha() == 0, "Blizzard BuffIconCooldownViewer faded cleanly to alpha=0 when Spell Forever is active")
+-- Opening Blizzard Edit Mode restores Blizzard CDM visibility cleanly!
+EditModeManagerFrame = frameStub("EditModeManagerFrame")
+EditModeManagerFrame:Show()
+ns.Core.syncBlizzardCdmVisibility()
+expect(BuffIconCooldownViewer:GetAlpha() == 1, "Blizzard BuffIconCooldownViewer restores alpha=1 while Edit Mode is open")
+EditModeManagerFrame:Hide()
+ns.Core.syncBlizzardCdmVisibility()
+expect(BuffIconCooldownViewer:GetAlpha() == 0, "Blizzard BuffIconCooldownViewer hides again after Edit Mode closes")
+EditModeManagerFrame = nil
 cdmIcon.isActive = false
 fire("UNIT_AURA", "player")
 expect(ns.Overlay.getVisibleSlotCount() == 0, "Fingers of Frost clears immediately when CDM icon deactivates")
 C_Secrets = nil; C_CooldownViewer = nil; BuffIconCooldownViewer = nil
+
+-- Case 3e: Secret-safe Fire Mage Hot Streak via castTime ratio (Pyroblast vs Fireball!)
+local fakeCastTimes = { Pyroblast = 6000, Fireball = 3000 }
+C_Spell = {
+	GetSpellInfo = function(q)
+		local ct = fakeCastTimes[q]
+		if ct ~= nil then return { castTime = ct } end
+		return nil
+	end,
+	GetSpellName = function(id) return (id == 11366 and "Pyroblast") or (id == 133 and "Fireball") or nil end,
+}
+fire("UNIT_AURA", "player") -- establish baseline ratio 6000/3000 = 2.0
+expect(ns.Overlay.getVisibleSlotCount() == 0, "Normal Pyroblast cast time does not trigger Hot Streak")
+fakeCastTimes.Pyroblast = 0 -- Hot Streak makes Pyroblast instant!
+fire("UNIT_AURA", "player")
+expect(ns.Overlay.getVisibleSlotCount() == 2, "Instant Pyroblast castTime ratio triggers Hot Streak even with secret combat auras!")
+fakeCastTimes.Pyroblast = 6000
+fire("UNIT_AURA", "player")
+expect(ns.Overlay.getVisibleSlotCount() == 0, "Hot Streak clears immediately when Pyroblast castTime returns to normal")
+C_Spell = nil
 
 -- Scenario 4: Spec Set 1-click theme + Cross-Class Visual Overlay Picker + Mouse HUD + Live Preview
 expect(ns.Core.applySpecSet("MAGE", "fire") == true, "1-click Mage Fire Spec Set applies cleanly")
@@ -396,6 +428,79 @@ inCombat = true -- intentionally true on the event frame to simulate real WoW en
 fire("PLAYER_REGEN_ENABLED")
 expect(ns.CursorHUD.isVisible() == false, "Mouse HUD hides immediately on PLAYER_REGEN_ENABLED even with 1-frame API lag")
 inCombat = false
+-- Scenario 6: Native WoW Forever 1.60 / Midnight AuraContainer Engine (player buffs + target Frostbite + 1/2 stack split!)
+do
+	local origCreateFrame = CreateFrame
+	local createdContainers = {}
+	C_Secrets = { GetSpellAuraSecrecy = function() return 1 end }
+	C_AddOns = { LoadAddOn = function(name) return name == "Blizzard_AuraContainer", nil end }
+	Enum = {
+		StatusBarFillStyle = { Standard = 0, Center = 1, StandardNoRangeFill = 2 },
+		StatusBarTimerDirection = { RemainingTime = 1 },
+		NumericRuleFormatRounding = { Up = 1 },
+	}
+	AuraContainerSortMethod = { ExpirationOnly = 1 }
+	AuraContainerSortDirection = { Reverse = 1 }
+	C_StringUtil = {
+		CreateNumericRuleFormatter = function() return { AddBreakpoint = function() end } end,
+	}
+	CreateFrame = function(ftype, name, parent, template)
+		if ftype == "AuraContainer" then
+			local c = frameStub(name, parent)
+			c._slots = {}
+			c._enabled = {}
+			c.SetUnit = function(self, u) self._unit = u end
+			c.SetEnabled = function(self, v) self._on = v end
+			c.UpdateAllAuras = function() end
+			c.SetAuraSlotEnabled = function(self, key, en) self._enabled[key] = en end
+			c.AddAuraSlot = function(self, key, filter, opts)
+				local btn = frameStub(key, self)
+				local appBar = frameStub()
+				appBar.durationBar = frameStub()
+				appBar.durationBar.GetStatusBarTexture = function() return frameStub() end
+				appBar.customTexture = frameStub()
+				appBar.customTexture.pulse = frameStub()
+				appBar.ghostTexture = frameStub()
+				appBar.durationMask = frameStub()
+				appBar.durationText = frameStub()
+				btn.pulsableItem = { applicationBar = appBar }
+				btn.SetApplicationBar = function(b, _, cfg) b._appCfg = cfg end
+				btn.SetDurationBar = function(b, _, cfg) b._durCfg = cfg end
+				btn.SetDurationText = function(b) b._hasDurText = true end
+				self._slots[key] = { filter = filter, opts = opts, btn = btn }
+				if opts and opts.initializeFrame then opts.initializeFrame(btn) end
+				return btn
+			end
+			createdContainers[#createdContainers + 1] = c
+			return c
+		end
+		return origCreateFrame(ftype, name, parent, template)
+	end
+
+	-- Reload AuraEngine cleanly inside simulated Forever environment
+	local aeChunk = assert(loadfile(dir .. "/AuraEngine.lua"))
+	local aeNs = { Parser = ns.Parser, RULES = ns.RULES, TEX = ns.TEX, CROWN_FOR_ART = ns.CROWN_FOR_ART, SIDE_FOR_CROWN = ns.SIDE_FOR_CROWN }
+	aeChunk(ADDON, aeNs)
+	expect(aeNs.AuraEngine.init() == true, "Native AuraEngine activates cleanly on WoW Forever 1.60 / Midnight")
+	expect(#createdContainers == 2, "AuraEngine creates both player and target AuraContainers")
+	aeNs.AuraEngine.registerClassRules("MAGE", {}, ns.Core.db())
+	expect(aeNs.AuraEngine.getRegisteredCount() >= 10, "AuraEngine registers Mage player buffs and target Frostbite debuff")
+
+	local pCont, tCont = createdContainers[1], createdContainers[2]
+	local fofA = pCont._slots["sf_mage_fingers_of_frost_A"]
+	local fofB = pCont._slots["sf_mage_fingers_of_frost_B"]
+	expect(fofA ~= nil and fofB ~= nil, "Fingers of Frost registers Left (A) and Right (B) native AuraSlots")
+	expect(fofA.opts.candidateFilters.includeSpellIDs[400670] == true, "Fingers of Frost includes WoW Forever spell ID 400670")
+	expect(fofA.btn._appCfg.minApplications == 1 and fofB.btn._appCfg.minApplications == 2, "Fingers of Frost splits stacks natively: 1 stack = Left, 2 stacks = Right")
+
+	local frzA = tCont._slots["sf_mage_shatter_frozen_A"]
+	expect(frzA ~= nil and frzA.filter == "HARMFUL", "Frozen Target (Frostbite/Nova) registers on TARGET HARMFUL AuraContainer")
+	expect(frzA.opts.candidateFilters.includeSpellIDs[12494] == true, "Frozen Target includes Frostbite (12494) for Top Crown display")
+
+	CreateFrame = origCreateFrame
+	C_Secrets = nil; C_AddOns = nil; Enum = nil; AuraContainerSortMethod = nil; AuraContainerSortDirection = nil; C_StringUtil = nil
+end
+
 ns.Core.resetStats()
 expectNoCombatViolations("all scenarios finished with ZERO combat violations")
 print("SIM DONE")

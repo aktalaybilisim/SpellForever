@@ -75,7 +75,40 @@ def write_tga(path, image):
         f.write(bytes(header) + Image.merge("RGBA", (b, g, r, a)).tobytes())
 
 
-def extract_black_keyed_rgba(img_rgb, target_size):
+def boost_vibrancy(rgb, alpha, sat_boost=1.32, contrast=1.12, tint=None, tint_strength=0.0):
+    """Enhances color saturation and contrast so overlays stay vivid over bright terrain (e.g. Tanaris sand)."""
+    lum = (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2])[..., None]
+    out = lum + (rgb - lum) * sat_boost
+    if tint is not None and tint_strength > 0:
+        t = np.array(tint, dtype=np.float32).reshape((1, 1, 3))
+        out = out * (1.0 - tint_strength) + (out * 0.55 + lum * 0.65) * t * tint_strength
+    out = np.clip((out - 0.5) * contrast + 0.5, 0.0, 1.0)
+    # Stronger core alpha so bright sky/sand does not wash out midtones
+    alpha_out = np.clip(np.power(alpha, 0.72), 0.0, 1.0)
+    return np.where(alpha_out[..., None] > 0.002, out, 0.0), alpha_out
+
+
+def write_drain_masks():
+    """Generates clean 64x64 soft-edge Mask_V.tga (vertical drain) and Mask_H.tga (horizontal drain)
+    for Blizzard's native AuraContainer StatusBar + MaskTexture real-time countdown animation."""
+    sz = 64
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32) / (sz - 1)
+    # Vertical mask: soft fade on top/bottom edges so shrinking StatusBar drains smoothly without hard line
+    mv = np.clip(yy / 0.14, 0.0, 1.0) * np.clip((1.0 - yy) / 0.06, 0.0, 1.0)
+    mv_rgba = np.zeros((sz, sz, 4), dtype=np.uint8)
+    mv_rgba[..., :3] = 255
+    mv_rgba[..., 3] = np.clip(mv * 255.0, 0, 255).astype(np.uint8)
+    write_tga(os.path.join(OUT_DIR, "Mask_V.tga"), Image.fromarray(mv_rgba, "RGBA"))
+
+    # Horizontal mask: soft fade on left & right edges for symmetric crown draining
+    mh = np.clip(xx / 0.12, 0.0, 1.0) * np.clip((1.0 - xx) / 0.12, 0.0, 1.0)
+    mh_rgba = np.zeros((sz, sz, 4), dtype=np.uint8)
+    mh_rgba[..., :3] = 255
+    mh_rgba[..., 3] = np.clip(mh * 255.0, 0, 255).astype(np.uint8)
+    write_tga(os.path.join(OUT_DIR, "Mask_H.tga"), Image.fromarray(mh_rgba, "RGBA"))
+
+
+def extract_black_keyed_rgba(img_rgb, target_size, name=""):
     arr = np.asarray(img_rgb.convert("RGB"), dtype=np.float32) / 255.0
     mx = np.max(arr, axis=-1)
 
@@ -92,14 +125,19 @@ def extract_black_keyed_rgba(img_rgb, target_size):
         arr = arr[y0:y1, x0:x1]
         mx = mx[y0:y1, x0:x1]
 
-    alpha_raw = np.clip((mx - 0.03) / 0.38, 0.0, 1.0)
-    alpha = np.power(alpha_raw, 0.82)
+    alpha_raw = np.clip((mx - 0.03) / 0.36, 0.0, 1.0)
+    alpha = np.power(alpha_raw, 0.78)
 
     denom = np.maximum(mx, 0.14)
-    boost = np.minimum(1.0 / denom, 1.85)
+    boost = np.minimum(1.0 / denom, 1.90)
     lift_w = np.clip((0.45 - mx) / 0.40, 0.0, 1.0) * 0.55
     rgb = np.clip(arr * (1.0 + lift_w[..., None] * (boost[..., None] - 1.0)), 0.0, 1.0)
-    rgb = np.where(alpha[..., None] > 0.002, rgb, 0.0)
+    if "Frost" in name and "Frostfire" not in name:
+        rgb, alpha = boost_vibrancy(rgb, alpha, sat_boost=1.65, contrast=1.18, tint=(0.30, 0.86, 1.00), tint_strength=0.42)
+    elif "Holy" in name:
+        rgb, alpha = boost_vibrancy(rgb, alpha, sat_boost=1.42, contrast=1.16, tint=(1.00, 0.86, 0.38), tint_strength=0.22)
+    else:
+        rgb, alpha = boost_vibrancy(rgb, alpha, sat_boost=1.28, contrast=1.12)
 
     rgba = np.concatenate([rgb * 255.0, alpha[..., None] * 255.0], axis=-1)
     cropped = Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), "RGBA")
@@ -134,10 +172,11 @@ def build_all():
         if not os.path.exists(src):
             raise FileNotFoundError(f"Missing source art: {src}")
         with Image.open(src) as im:
-            tex = extract_black_keyed_rgba(im, size)
+            tex = extract_black_keyed_rgba(im, size, name)
         write_tga(os.path.join(OUT_DIR, name + ".tga"), tex)
         built[name] = (tex, subtitle, accent)
-    print(f"TGA ok: {len(built)} hand-painted overlay textures written")
+    write_drain_masks()
+    print(f"TGA ok: {len(built)} hand-painted overlay textures + Mask_V/Mask_H written")
 
     f_title = load_font("FELIXTI.TTF", 34)
     f_sub = load_font("segoeui.ttf", 17)

@@ -85,6 +85,9 @@ function Parser.effectiveRule(rule, override)
 		resourceThreshold = rule.resourceThreshold,
 		estDuration = rule.estDuration or 0,
 		freeInstantSpellId = rule.freeInstantSpellId,
+		castTimeRatio = rule.castTimeRatio,
+		splitByStacks = rule.splitByStacks or false,
+		outerOffset = rule.outerOffset,
 		iconSpellId = rule.iconSpellId,
 		fallbackIcon = rule.fallbackIcon or "Interface\\Icons\\INV_Misc_QuestionMark",
 		enabled = enabled,
@@ -244,6 +247,8 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					elseif state.freeInstantRules and state.freeInstantRules[rule.id] then
 						fired = true
 						stacks = rule.maxStacks or 0
+					elseif state.castTimeRules and state.castTimeRules[rule.id] then
+						fired = true
 					end
 
 				elseif rule.trigger == "debuff" then
@@ -329,6 +334,12 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 
 				if fired then
 					local urgent = remaining > 0 and remaining <= urgency
+					local pos = rule.position
+					-- Stack-split rules (e.g. Fingers of Frost): 1 stack shows Left arc, 2+ stacks show Left + Right!
+					if rule.splitByStacks and pos == "BOTH" and stacks == 1 then
+						pos = "LEFT"
+					end
+					local handledNative = state.auraEngineRules and state.auraEngineRules[rule.id] == true
 					active[#active + 1] = {
 						id = rule.id,
 						rule = rule,
@@ -336,7 +347,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						nameTr = rule.nameTr,
 						icon = icon or rule.fallbackIcon,
 						art = rule.art,
-						position = rule.position,
+						position = pos,
 						color = rule.color,
 						stacks = stacks,
 						maxStacks = rule.maxStacks or 0,
@@ -346,7 +357,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						stanceHint = stanceHint,
 						stanceHintTr = stanceHint and rule.stanceHintTr or nil,
 						sound = rule.sound,
-						showOverlay = rule.showOverlay and rule.position ~= "NONE",
+						showOverlay = (not handledNative) and rule.showOverlay and pos ~= "NONE",
 						showGlow = rule.showGlow,
 						priority = rule.priority,
 						triggeredAt = triggeredAt,
@@ -405,6 +416,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 
 				if bestRule then
 					activeRuleIds[bestRule.id] = true
+					local handledNative = state.auraEngineRules and state.auraEngineRules[bestRule.id] == true
 					active[#active + 1] = {
 						id = bestRule.id,
 						rule = bestRule,
@@ -420,7 +432,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						duration = 0,
 						urgent = false,
 						sound = bestRule.sound,
-						showOverlay = bestRule.showOverlay and bestRule.position ~= "NONE",
+						showOverlay = (not handledNative) and bestRule.showOverlay and bestRule.position ~= "NONE",
 						showGlow = bestRule.showGlow,
 						priority = bestRule.priority,
 						triggeredAt = (type(info) == "table" and info.triggeredAt) or now,

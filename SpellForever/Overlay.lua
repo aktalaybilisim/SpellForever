@@ -125,49 +125,35 @@ local function createSlotFrame(slotKey)
 	end
 	f.pulseTex = pulseTex
 
-	-- Compact floating info badge (icon + timer + stack + keybind + stance hint)
+	-- Clean floating text badge (countdown + optional keybind / stance hint — NO duplicate spell icon!)
 	local badge = CreateFrame("Frame", nil, f)
 	badge:EnableMouse(false)
-	badge:SetSize(84, 44)
+	badge:SetSize(84, 34)
 	badge:SetFrameLevel(f:GetFrameLevel() + 10)
 	if side == "LEFT" then
-		-- Anchored cleanly below each arc's bottom tip so concentric LEFT_1 / LEFT_2 / LEFT_3 badges never overlap!
-		badge:SetPoint("TOP", f, "BOTTOM", -12, 8)
+		badge:SetPoint("TOP", f, "BOTTOM", -6, 10)
 	elseif side == "RIGHT" then
-		badge:SetPoint("TOP", f, "BOTTOM", 12, 8)
+		badge:SetPoint("TOP", f, "BOTTOM", 6, 10)
 	elseif side == "TOP" then
-		badge:SetPoint("BOTTOM", f, "TOP", 0, -14)
+		badge:SetPoint("BOTTOM", f, "TOP", 0, -10)
 	else
-		badge:SetPoint("TOP", f, "BOTTOM", 0, 14)
+		badge:SetPoint("TOP", f, "BOTTOM", 0, 10)
 	end
 	f.badge = badge
 
-	local iconBg = badge:CreateTexture(nil, "BACKGROUND")
-	iconBg:SetSize(30, 30)
-	iconBg:SetPoint("CENTER", badge, "CENTER", 0, 0)
-	iconBg:SetTexture(WHITE8)
-	iconBg:SetVertexColor(0.05, 0.05, 0.08, 0.85)
-	badge.iconBg = iconBg
-
-	local icon = badge:CreateTexture(nil, "ARTWORK")
-	icon:SetSize(26, 26)
-	icon:SetPoint("CENTER", iconBg, "CENTER", 0, 0)
-	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	badge.icon = icon
-
 	local timer = badge:CreateFontString(nil, "OVERLAY")
 	timer:SetFontObject(F_TIMER)
-	timer:SetPoint("TOP", iconBg, "BOTTOM", 0, -2)
+	timer:SetPoint("CENTER", badge, "CENTER", 0, 2)
 	badge.timer = timer
 
 	local stack = badge:CreateFontString(nil, "OVERLAY")
 	stack:SetFontObject(F_STACK)
-	stack:SetPoint("BOTTOM", iconBg, "TOP", 0, 2)
+	stack:SetPoint("BOTTOM", timer, "TOP", 0, 1)
 	badge.stack = stack
 
 	local key = badge:CreateFontString(nil, "OVERLAY")
 	key:SetFontObject(F_KEY)
-	key:SetPoint("LEFT", iconBg, "RIGHT", 4, 0)
+	key:SetPoint("LEFT", timer, "RIGHT", 4, 0)
 	badge.key = key
 
 	local hint = badge:CreateFontString(nil, "OVERLAY")
@@ -438,11 +424,11 @@ local function onOverlayUpdate(_, elapsed)
 
 			applyDrainClip(f, frac, useDrain)
 
-			-- Crisp pop-in alpha + gentle breathing pulse (faster when urgent!)
+			-- Crisp pop-in alpha + vibrant breathing pulse (stays vivid over bright terrain!)
 			local speed = act.urgent and 9.5 or 3.6
-			local pulse = 0.72 + 0.28 * math.sin(animTime * speed)
-			local fadeIn = math.max(0.35, math.min(1.0, age / 0.14))
-			local stackBoost = (act.stacks and act.stacks > 1) and math.min(0.18, (act.stacks - 1) * 0.06) or 0
+			local pulse = 0.84 + 0.16 * math.sin(animTime * speed)
+			local fadeIn = math.max(0.45, math.min(1.0, age / 0.12))
+			local stackBoost = (act.stacks and act.stacks > 1) and math.min(0.16, (act.stacks - 1) * 0.06) or 0
 			local alpha = math.min(1.0, (baseAlpha + stackBoost) * pulse * fadeIn)
 			-- Preserve full multi-color hand-painted art (1, 1, 1); apply gentle tint only if user recolored customly!
 			if act.rule and act.rule.customTint then
@@ -453,7 +439,7 @@ local function onOverlayUpdate(_, elapsed)
 				f.tex:SetVertexColor(1, 1, 1, alpha)
 				f.ghostTex:SetVertexColor(1, 1, 1, alpha * 0.22)
 			end
-			f.pulseTex:SetVertexColor(1, 0.96, 0.90, math.max(0, (pulse - 0.62) * 0.48 * fadeIn))
+			f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.78) * 0.65 * fadeIn))
 
 			-- Live countdown tick between events
 			if f.badge:IsShown() and act.duration and act.duration > 0 and act._expires then
@@ -596,10 +582,9 @@ function Overlay.render(activations, settings, keybindFn, isTestMode)
 					slotBirth[slotKey] = { id = act.id, t = now }
 				end
 
-				-- Show badge once per unique activation (never duplicated on both Left and Right arcs!)
+				-- Show clean text badge once per unique activation (no duplicate icon next to the proc strip!)
 				if not badgedRule[act.id] then
 					badgedRule[act.id] = true
-					f.badge.icon:SetTexture(act.icon)
 					local tStr = (currentSettings.showTimer ~= false) and P.formatTimer(act.remaining) or ""
 					f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
 					f.badge.timer:SetText(tStr)
@@ -619,7 +604,7 @@ function Overlay.render(activations, settings, keybindFn, isTestMode)
 
 					local hint = act.stanceHint and T(ns.isTr() and (act.stanceHintTr or act.stanceHint) or act.stanceHint) or ""
 					f.badge.hint:SetText(hint ~= "" and ("(" .. hint .. ")") or "")
-					f.badge:Show()
+					f.badge:SetShown(tStr ~= "" or stStr ~= "" or kb ~= "" or hint ~= "")
 				else
 					f.badge:Hide()
 				end

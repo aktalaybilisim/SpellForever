@@ -39,5 +39,12 @@
   "HideUIPanel",
   "TabSystemMixin",
   "TabSystemOwnerMixin",
-  "Mixin"
+  "Mixin",
+  "C_AddOns",
+  "LoadAddOn",
+  "C_StringUtil",
+  "Enum",
+  "AuraContainerSortMethod",
+  "AuraContainerSortDirection",
+  "EditModeManagerFrame"
 ]

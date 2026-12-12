@@ -1126,6 +1126,8 @@ local function buildDisplayPage(p)
 		Core.resetPositions()
 	end)
 	at(resetBtn, p, 0, -330)
+
+	check(p, L("Blizzard Cooldown Manager ikonlarını gizle (çift ikon önleme)", "Hide Blizzard Cooldown Manager icons (prevent duplicate icons)"), 172, -329, "hideBlizzardCdm")
 end
 
 -- ---------------------------------------------------------------------------------------------
