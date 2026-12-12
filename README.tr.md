@@ -50,6 +50,20 @@ Sürüm 0.1.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 |---|---|
 | <p align="center"><img src="media/shot_paladin_ret.png" alt="Spell Forever Paladin Ret Set oyun içi"></p> | <p align="center"><img src="media/shot_paladin_prot.png" alt="Spell Forever Paladin Prot Set oyun içi"></p> |
 
+### Canlı Görsel Overlay Seçici, Mouse HUD Stüdyosu ve Ayar Penceresi
+
+| 4 Sekmeli Görsel Seçici (Canlı Yan Önizleme) | 4 Sekmeli Görsel Seçici (Canlı Üst Taç Önizleme) |
+|---|---|
+| <p align="center"><img src="media/shot_ui_picker_side.png" alt="Spell Forever Görsel Seçici Yan"></p> | <p align="center"><img src="media/shot_ui_picker_top.png" alt="Spell Forever Görsel Seçici Üst"></p> |
+
+| Mouse HUD — 14 İmleç Halkası ve Çekirdek Stili | Mouse HUD — 12 Kuyruklu Yıldız & Parıltı İzi |
+|---|---|
+| <p align="center"><img src="media/shot_ui_cursor_styles.png" alt="Spell Forever 14 İmleç Stili"></p> | <p align="center"><img src="media/shot_ui_comet_trails.png" alt="Spell Forever 12 Kuyruklu Yıldız İzi"></p> |
+
+| Görünüm, Aksiyon Barı Parlatma & Proc Çubuğu | Genel Ayarlar ve Türkçe / İngilizce Dil Seçimi |
+|---|---|
+| <p align="center"><img src="media/shot_ui_display.png" alt="Spell Forever Görünüm Ayarları"></p> | <p align="center"><img src="media/shot_ui_settings.png" alt="Spell Forever Genel Ayarlar"></p> |
+
 ### 30 Organik Oyun İçi Blizzard Overlay + 23 Özel Spell Forever VFX
 
 <p align="center"><img src="media/asset_gallery.png" alt="Spell Forever 53 Efekt Kataloğu"></p>

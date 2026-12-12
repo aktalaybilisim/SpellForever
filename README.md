@@ -50,6 +50,20 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 |---|---|
 | <p align="center"><img src="media/shot_paladin_ret.png" alt="Spell Forever Paladin Ret Set in-game"></p> | <p align="center"><img src="media/shot_paladin_prot.png" alt="Spell Forever Paladin Prot Set in-game"></p> |
 
+### Live Visual Overlay Picker, Mouse HUD Studio & Settings UI
+
+| 4-Tab Visual Overlay Picker (Live Side Preview) | 4-Tab Visual Overlay Picker (Live Top Crown Preview) |
+|---|---|
+| <p align="center"><img src="media/shot_ui_picker_side.png" alt="Spell Forever Visual Overlay Picker Side"></p> | <p align="center"><img src="media/shot_ui_picker_top.png" alt="Spell Forever Visual Overlay Picker Top"></p> |
+
+| Mouse HUD — 14 Cursor Ring & Core Styles | Mouse HUD — 12 Comet & Sparkle Trails |
+|---|---|
+| <p align="center"><img src="media/shot_ui_cursor_styles.png" alt="Spell Forever 14 Cursor Styles"></p> | <p align="center"><img src="media/shot_ui_comet_trails.png" alt="Spell Forever 12 Comet Trails"></p> |
+
+| Display, Action Bar Glow & Proc Strip Tab | General Settings & Bilingual EN/TR Tab |
+|---|---|
+| <p align="center"><img src="media/shot_ui_display.png" alt="Spell Forever Display Settings"></p> | <p align="center"><img src="media/shot_ui_settings.png" alt="Spell Forever General Settings"></p> |
+
 ### 30 Native Organic Blizzard Overlays + 23 Custom Spell Forever VFX
 
 <p align="center"><img src="media/asset_gallery.png" alt="Spell Forever 53-Overlay Catalog"></p>
