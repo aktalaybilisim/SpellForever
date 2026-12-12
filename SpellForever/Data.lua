@@ -376,14 +376,14 @@ ns.SOUNDS = {
 }
 
 ns.COLOR_PRESETS = {
-	{ name = "Arcane", color = { 0.45, 0.80, 1.00 } },
-	{ name = "Fire",   color = { 1.00, 0.45, 0.12 } },
-	{ name = "Frost",  color = { 0.36, 0.88, 1.00 } },
-	{ name = "Gold",   color = { 1.00, 0.78, 0.20 } },
-	{ name = "Blood",  color = { 0.98, 0.20, 0.20 } },
-	{ name = "Shadow", color = { 0.74, 0.34, 1.00 } },
-	{ name = "Nature", color = { 0.34, 0.96, 0.48 } },
-	{ name = "Holy",   color = { 1.00, 0.92, 0.56 } },
+	{ name = "Arcane", color = { 0.88, 0.46, 1.00 } },
+	{ name = "Fire",   color = { 1.00, 0.42, 0.10 } },
+	{ name = "Frost",  color = { 0.25, 0.88, 1.00 } },
+	{ name = "Gold",   color = { 1.00, 0.78, 0.18 } },
+	{ name = "Blood",  color = { 0.98, 0.16, 0.16 } },
+	{ name = "Shadow", color = { 0.52, 0.20, 0.88 } },
+	{ name = "Nature", color = { 0.28, 0.96, 0.45 } },
+	{ name = "Holy",   color = { 1.00, 0.94, 0.62 } },
 }
 
 -- ---------------------------------------------------------------------------------------------

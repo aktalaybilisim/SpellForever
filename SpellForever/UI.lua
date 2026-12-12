@@ -860,6 +860,12 @@ local function buildMousePage(p)
 			Core.changed()
 		end)
 		at(sb, p, 140 + (i - 1) * 64, -195)
+		local bar = sb:CreateTexture(nil, "OVERLAY")
+		bar:SetPoint("BOTTOMLEFT", sb, "BOTTOMLEFT", 4, 2)
+		bar:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", -4, 2)
+		bar:SetHeight(2)
+		bar:SetTexture(WHITE8)
+		bar:SetVertexColor(cp.color[1], cp.color[2], cp.color[3], 0.95)
 		sb.mode = "custom"
 		sb.color = cp.color
 		cursorColorBtns[#cursorColorBtns + 1] = sb

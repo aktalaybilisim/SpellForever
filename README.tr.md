@@ -32,19 +32,15 @@ Sürüm 0.1.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 ## Görsel Asset Paketi ve HUD Önizlemeleri
 
-*(Oyun içi gerçek ekran görüntüleri yakında eklenecek — aşağıda özel hazırlanan `.tga` büyü aktivasyon yayları, Mouse HUD çeşitleri ve savaş HUD önizlemeleri yer almaktadır.)*
+*(Gerçek oyun içi ekran görüntüleri yakında eklenecek — aşağıda özel hazırlanan `.tga` VFX galerisi, tek tıkla Spec Set eşleşmeleri ve Mouse HUD stilleri yer almaktadır. WoW Forever 1.60'ta ayrıca Blizzard'ın 30 organik oyun içi efekti de doğrudan `FileDataID` üzerinden dahili olarak gelir!)*
 
-### 20 Özel El Çizimi Büyü Aktivasyon Yayı / Tacı + Parlama Dokuları ve Logo
+### 30 Organik Oyun İçi Blizzard Overlay + 23 Özel Spell Forever VFX
 
-<p align="center"><img src="media/asset_gallery.png" alt="Spell Forever 20 Asset Paketi"></p>
+<p align="center"><img src="media/asset_gallery.png" alt="Spell Forever 53 Efekt Kataloğu"></p>
 
 ### Tek Tıkla Sınıf & Spec Setleri (Mage Frost / Fire / Arcane / Frostfire + Tüm Sınıflar)
 
 <p align="center"><img src="media/spec_sets_gallery.png" alt="Spell Forever Sınıf ve Spec Setleri"></p>
-
-### Oyun İçi Savaş HUD Önizlemeleri (Mage, Warrior ve Diğer Sınıflar)
-
-<p align="center"><img src="media/ingame_mockups.png" alt="Spell Forever Oyun İçi HUD Önizlemeleri"></p>
 
 ### Mouse HUD Stilleri ve 9 Sınıf Teması
 
@@ -54,27 +50,33 @@ Sürüm 0.1.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 ## Özellikler
 
-- **Özel Warcraft Tarzı Büyü Yayları (Eksik Doku Sorunu Yok):** 9 adet yüksek çözünürlüklü, 2'nin kuvveti boyutlu şeffaf `.tga` yay ve taç (`Arc_Fire`, `Arc_Frost`, `Arc_Arcane`, `Arc_Blade`, `Arc_Shadow`, `Arc_Holy`, `Arc_Nature`, `Crown_Frostfire`, `Crown_Execute`). Yan yaylar oyun içinde otomatik aynalanarak Sol + Sağ çifti oluşturur; taçlar hem Üst hem Alt yuva olarak kullanılır.
-- **Çakışmasız Akıllı Yuva Yerleşimi:** Aynı anda birden fazla proc açıldığında (örneğin *Hot Streak* + *Fingers of Frost* + *Brain Freeze*), en yüksek öncelikli büyü ana yuvasını alır, diğerleri üst üste binmek yerine otomatik olarak boş yuvalara yerleşir.
-- **Canlı Geri Sayım, Acil Yanıp Sönme ve Kısayol Tuşu:** Her aktif overlay kalan süreyi (`4.2 sn`, `2.5 sn` altında kırmızı acil uyarı), yük (stack) sayısını (`2/2`, `5/5`), duruş ipucunu (örneğin Berserker/Defensive Stance'te *Overpower* gelince *Battle Stance!* uyarısı) ve aksiyon barınızdaki gerçek kısayol tuşunu (`[Q]`, `[S-F]`) gösterir.
-- **Duruş Farkındalıklı Savaş Günlüğü Takibi:** `SWING_MISSED` / `SPELL_MISSED` (`DODGE`, `PARRY`, `BLOCK`) olaylarını anlık yakalayarak *Overpower*, *Revenge*, *Riposte*, *Counterattack* ve *Mongoose Bite* için tam 5 saniyelik geri sayım açar.
-- **Sıfır-Taint Aksiyon Barı Parlatma:** Blizzard barları, **Bartender4**, **ElvUI**, **Dominos** ve **Makro** (`#showtooltip`) butonları için 4 animasyonlu parlama stili (`Klasik Parlama`, `Piksel Çerçeve`, `Yıldız Parıltısı`, `Yumuşak Nabız`). Güvenli Blizzard butonlarını asla kirletmez (taint yapmaz).
-- **Sürüklenebilir Aktif Proc Çubuğu:** Net piksel boyut seçenekleriyle (`Küçük` / `Orta` / `Büyük` — bulanık `SetScale` yok) aktif proc'ları öncelik ve en kısa kalan süreye göre mikro süre çubuğuyla listeler.
-- **Canlı Buff Yakalayıcı ve Özel Kurallar:** Karakterinize gelen son buff/proc'ları otomatik yakalar; herhangi bir WoW Forever özel büyüsünü, set bonusunu veya trinket proc'unu tek tıkla overlay kuralına dönüştürebilir ya da Spell ID / Ad ile manuel ekleyebilirsiniz.
-- **Oturum Proc İstatistikleri:** Kaç proc tetiklendi, kaçı kullanıldı, kaçı süresi dolup boşa gitti, kullanım verimi (%) ve ortalama tepki süreniz (sn) anlık hesaplanır.
-- **Forever Ailesi Arayüz & Türkçe / İngilizce Destek:** `PortalForever` ile aynı çizgide Blizzard portre pencereli 6 sekmeli ayar ekranı (`Büyüler`, `Mouse HUD`, `Özel / Yakala`, `Görünüm`, `İstatistik`, `Ayarlar`), sürüklenebilir Minimap butonu, Addon Compartment ve `Esc > Options > AddOns` sayfası. Oyun fontlarıyla uyumlu Türkçe harf desteği (`/sf harf`).
+- **4 Sekmeli Görsel Overlay Seçici — Toplam 53 Efekt (Her Sınıf -> Her Büyü):**
+  - **30 Organik Oyun İçi Blizzard Overlay'i** (16 Yan Yay + 14 Üst/Alt Kemer — WoW Forever 1.60'ta doğrudan istemcinin gömülü `FileDataID` dokularıyla sıfır yapaylık; Classic Era 1.15'te otomatik yerel `.tga` yedeği).
+  - **23 Özel Spell Forever VFX** (13 Dikey Yan Yay + 10 Yaratıcı Üst/Alt VFX: *Buz Yıldız Patlaması*, *Anka Ateş Kanatları*, *Dalaran Usturlabı*, *Frostfire Girdabı*, *Kızıl Biçici Kılıç*, *Serafim Işık Halesi*, *Zümrüt Ruh Rüzgarı*, *Kozmik Void Gözü*, *Fırtına Şimşek Yayı* ve *Ejderha Boynuzu*).
+  - Herhangi bir büyünün satırındaki **Görsel (Skill)** butonuna tıklayıp 53 kartı önizleyebilir, beğendiğinizi tek tıkla atayıp ekranda canlı görebilirsiniz; yatay/dikey oranlar otomatik korunur.
+- **Yerel WoW Forever 1.60 / Midnight `AuraContainer` Motoru:**
+  - Blizzard'ın resmi `Blizzard_AuraContainer` C++ motorunu kullanarak savaşta auralar gizli olsa bile **hem oyuncu buff'larını** (*Fingers of Frost*, *Missile Barrage*, *Clearcasting*, *Wake of Fire* vb.) **hem de hedef debuff'larını** (*Frostbite*, *Frost Nova*, *Freeze*, *Deep Freeze* -> Üst Kemer!) sıfır-taint ile yakalar.
+  - **Gerçek Zamanlı Eriyen Süre Maskesi (`Mask_V` / `Mask_H`):** Kalan süre azaldıkça efekt pürüzsüz biçimde erir.
+  - **2 -> 1 Yükte Solgun Siluet:** *Fingers of Frost* gibi 2 yüklü proc'larda her iki taraf parlak yanar; ilk büyü atıldığında harcanan taraf aniden kaybolmak yerine **solgun bir siluete (`%34`)** dönüşür, kalan son yük parlak kalır.
+  - **Gizli Değer Güvenli `Hot Streak` & `Maelstrom Weapon` Algılama:** Savaşta `Pyroblast`/`Fireball` cast süresi oranıyla *Hot Streak*'i ve anında/bedava büyü kontrolüyle 5 yük *Maelstrom Weapon*'ı yakalar.
+- **Blizzard Cooldown Manager İkonlarını Otomatik Gizleme:** Spell Forever aktifken Blizzard'ın kafa karıştıran `BuffIconCooldownViewer` / `BuffBarCooldownViewer` ikonlarını güvenli `SetAlpha(0)` ile gizler (Edit Mode açıldığında veya eklenti kapatıldığında anında geri gelir; **Görünüm** sekmesinden açıp kapatabilirsiniz).
+- **Mesafeli Çok Katmanlı Yerleşim & Tek Tıkla Spec Setleri:** Aynı anda birden fazla yan proc geldiğinde üst üste binmek yerine mesafeli yan yana katmanlarda (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`) dizilir. Her sınıf için ayrı skill görsellerine sahip tek tıkla Spec Setleri hazırdır.
+- **Duruş Farkındalıklı Reaktif ve Execute Pencereleri:** Kısıtlı `COMBAT_LOG_EVENT_UNFILTERED` olmadan `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) ve `UNIT_SPELLCAST_SUCCEEDED` üzerinden *Overpower*, *Revenge*, *Riposte*, *Counterattack* ve *Mongoose Bite* için tam 5 sn pencere + *Battle Stance / Defensive Stance* ipucu verir.
+- **Sıfır-Taint Aksiyon Barı Parlatma:** Blizzard barları, **Bartender4**, **ElvUI**, **Dominos** ve **Makro** (`#showtooltip`) butonları için 4 animasyonlu parlama stili (`Klasik Parlama`, `Piksel Çerçeve`, `Yıldız Parıltısı`, `Yumuşak Nabız`).
+- **Sürüklenebilir Aktif Proc Çubuğu, Canlı Buff Yakalayıcı ve Oturum İstatistikleri:** Net piksel boyutlu Proc Çubuğu (`Küçük` / `Orta` / `Büyük`), tek tıkla özel proc/trinket ekleyen Canlı Buff Yakalayıcı ve tepki süresi / kullanım verimi analizi.
+- **Forever Ailesi Arayüz & Türkçe / İngilizce Destek:** `PortalForever` çizgisinde Blizzard portre pencereli 6 sekmeli ayar ekranı (`Büyüler`, `Mouse HUD`, `Özel / Yakala`, `Görünüm`, `İstatistik`, `Ayarlar`), sürüklenebilir Minimap madalyonu, Addon Compartment, `Esc > Options > AddOns` sayfası ve oyun fontlarına uyumlu Türkçe harf desteği (`/sf harf`).
 
 ---
 
 ## Mouse İmleç HUD Sistemi
 
-Kalabalık raid'lerde ve PvP'de hem imlecinizi kaybetmeyin hem de proc'ları gözünüzü imleçten ayırmadan yakalayın:
+Kalabalık raid'lerde, zindanlarda ve PvP'de sade ve net bir imleç halkasıyla farenizi asla kaybetmeyin:
 
-- **Sınıfa Göre Otomatik Tema (`Otomatik (Sınıfa Göre)`):** Her sınıfın kendi imzası olan stil ve renk hazır gelir (Mage: Rün Çemberi, Warrior/Hunter: Savaş Nişangahı, Rogue/Druid: Çift Hilal Yörünge, Priest/Paladin: Parlayan Hale, Warlock/Shaman: Fel/Fırtına Rünü).
-- **5 Seçilebilir Geometri:** Oyuncular istedikleri zaman **Rün Çemberi**, **Savaş Nişangahı**, **Çift Hilal Yörünge**, **Parlayan Hale** veya **Minimal Halka** arasında tek tıkla geçiş yapabilir.
-- **Dinamik Proc Tepkisi ve İmleç Yanı Mini İkon:** Bir proc veya Overpower tetiklendiğinde imleç halkası anında o büyünün rengine parlar, dönüşü hızlanır ve isteğe bağlı olarak imlecin hemen yanında aktif büyü ikonu + kalan süre + kısayol tuşu görünür.
-- **İç GCD / Cast İlerleme Halkası:** Global Cooldown ve aktif cast/channel ilerlemesini imlecin içinde dairesel olarak gösterir.
-- **Esnek Görünürlük ve Boyut:** `Her Zaman Görünür`, `Sadece Savaşta` veya `Sadece Proc Aktifken` modları; `36px`, `48px`, `62px`, `78px` boyutları, özel renk paleti ve saydamlık ayarı.
+- **Savaş Başlar Başlamaz Devreye Girer:** `PLAYER_REGEN_DISABLED` anında gecikmesiz açılır (varsayılan `Sadece Savaşta`; isteğe bağlı `Her Zaman Görünür` veya `Sadece Proc Aktifken`) ve **Mouse HUD** sekmesi açıkken savaş dışında da canlı önizlenir.
+- **Sınıfa Göre Otomatik Tema (`Otomatik (Sınıfa Göre)`):** Tüm 9 sınıf için hazır stil ve sınıf rengi.
+- **5 Seçilebilir Geometri:** **Rün Çemberi**, **Savaş Nişangahı**, **Çift Hilal Yörünge**, **Parlayan Hale** ve **Minimal Halka**.
+- **Dinamik Proc Parlaması & İç GCD / Cast Halkası:** Proc geldiğinde halka o büyünün rengine parlayıp dönüşünü hızlandırır; isteğe bağlı iç dairesel GCD ve cast ilerleme halkası içerir.
+- **Net Piksel Boyutları:** `36px`, `48px`, `62px`, `78px` boyutları, özel renk paleti ve saydamlık kontrolü.
 
 ---
 
@@ -82,15 +84,15 @@ Kalabalık raid'lerde ve PvP'de hem imlecinizi kaybetmeyin hem de proc'ları gö
 
 | Sınıf | Hazır Proc, Reaktif, Execute ve Burst Kuralları |
 |---|---|
-| **Mage** | Hot Streak, Heating Up, Fingers of Frost, Brain Freeze, Missile Barrage, Clearcasting, Presence of Mind, Donmuş Hedef (Shatter), Impact, Firestarter, Arcane Blast (3+ yük), Arcane Power, Combustion, Düşük Mana (Evocation) |
+| **Mage** | Hot Streak, Heating Up, Fingers of Frost (`400670`/`400669`, 1/2 yük solma), Brain Freeze, Missile Barrage (`400588`/`400589`), Wake of Fire (`11078`), Clearcasting, Presence of Mind, Donmuş Hedef / Frostbite Shatter (Üst), Impact, Firestarter, Arcane Blast (3+ yük), Arcane Power, Combustion, Düşük Mana (Evocation) |
 | **Warrior** | Overpower (5 sn dodge penceresi + Battle Stance uyarısı), Execute (`<%20`), Revenge (5 sn block/dodge/parry penceresi), Sudden Death, Bloodsurge / Slam!, Sword and Board, Victory Rush, Enrage / Death Wish / Recklessness |
 | **Rogue** | Riposte (5 sn parry penceresi), 5 Kombo Puanı (Bitirici), Remorseless Attacks, Adrenaline Rush / Blade Flurry |
 | **Warlock** | Shadow Trance (Nightfall), Backlash, Molten Core, Decimation, Drain Soul / Shadowburn (`<%25`) |
-| **Priest** | Surge of Light, Serendipity, Inner Focus, Focused Casting (Martyrdom), Power Infusion |
+| **Priest** | Surge of Light / Searing Light, Serendipity, Inner Focus, Focused Casting (Martyrdom), Power Infusion |
 | **Druid** | Clearcasting (Omen of Clarity), Eclipse (Ay), Eclipse (Güneş), Nature's Grace, Predatory Swiftness, 5 Kombo Puanı (Kedi), Berserk / Nature's Swiftness |
 | **Shaman** | Maelstrom Weapon (5 yük), Elemental Focus (Clearcasting), Tidal Waves, Elemental Mastery / Nature's Swiftness |
 | **Paladin** | Hammer of Wrath (`<%20`), The Art of War, Infusion of Light, Divine Favor, Exorcism (Undead/Demon) |
-| **Hunter** | Counterattack (5 sn parry penceresi), Mongoose Bite (5 sn dodge penceresi), Lock and Load, Quick Shots / Improved Steady Shot, Kill Shot (`<%20`) |
+| **Hunter** | Counterattack (5 sn parry penceresi), Mongoose Bite (5 sn dodge penceresi), Lock and Load, Rapid Killing / Quick Shots, Kill Shot (`<%20`) |
 | **Genel / Özel** | Elune's Light (WoW Forever ırksal), Holy Strength (Crusader), Bloodlust / Heroism + sınırsız tek tıkla Canlı Buff Yakalayıcı & özel kurallar |
 
 ---
@@ -101,7 +103,7 @@ Kalabalık raid'lerde ve PvP'de hem imlecinizi kaybetmeyin hem de proc'ları gö
 2. İçindeki `SpellForever` klasörünü oyunun `Interface\AddOns\` dizinine çıkarın:
    - WoW Forever: `World of Warcraft\_forever_\Interface\AddOns\SpellForever`
    - Classic Era: `World of Warcraft\_classic_era_\Interface\AddOns\SpellForever`
-3. Oyunu yeniden başlatın veya `/reload` yazın; ayarları `/sf` komutuyla ya da Minimap madalyonuna tıklayarak açın.
+3. Oyunu yeniden başlatın; ayarları `/sf` komutuyla ya da Minimap madalyonuna tıklayarak açın.
 
 ---
 
@@ -117,6 +119,7 @@ Kalabalık raid'lerde ve PvP'de hem imlecinizi kaybetmeyin hem de proc'ları gö
 | `/sf lang tr` / `/sf lang en` | Arayüz dilini değiştir (Türkçe / İngilizce) |
 | `/sf harf` | Özel fontlar için gerçek Türkçe harfleri (`ş ğ ı`) aç / kapat |
 | `/sf reset` | Overlay ve çubuk konumlarını varsayılana sıfırla |
+| `/sf debug` | Canlı aura, `AuraEngine` ve Cooldown Manager tanı bilgisi yazdır |
 | `/sf log` | Son hata/engelleme kayıtlarını göster |
 
 **Tuş Atama (`Esc > Key Bindings > Spell Forever`):**
@@ -128,9 +131,10 @@ Kalabalık raid'lerde ve PvP'de hem imlecinizi kaybetmeyin hem de proc'ları gö
 
 ## Savaş Güvenliği ve Sıfır-Taint Tasarım
 
-- Blizzard'ın `ActionButton_ShowOverlayGlow` fonksiyonunu çağırmaz ve güvenli aksiyon butonlarına hiçbir özel alan yazmaz.
-- Tüm overlay, parlama ve Mouse HUD çerçeveleri tıklama geçirgendir (`EnableMouse(false)`), güvenli (secure) değildir ve boştayken `OnUpdate` döngüsünü durdurur (`0 CPU`).
-- Modern istemci gizli değer (`issecretvalue`) korumaları ve `ADDON_ACTION_BLOCKED` / `ADDON_ACTION_FORBIDDEN` kayıt defteri (`/sf log`) dahildir.
+- Kısıtlı `COMBAT_LOG_EVENT_UNFILTERED` olayını asla kaydetmez, Blizzard'ın `ActionButton_ShowOverlayGlow` fonksiyonunu çağırmaz ve güvenli aksiyon butonlarına ebeveyn (parent) bağlamaz ya da alan yazmaz.
+- Aksiyon barı parlamaları `UIParent` altındaki güvenli olmayan çerçevelerde salt-okunur ekran koordinatlarıyla (`GetCenter` / `GetWidth` / `GetHeight`) konumlanır.
+- WoW Forever 1.60'ta savaş içi gizli auralar için Blizzard'ın resmi `Blizzard_AuraContainer` motorunu kullanır; Blizzard Cooldown Manager ikonlarını `:Hide()` yerine güvenli `SetAlpha(0)` ile gizler.
+- Tüm overlay, parlama ve Mouse HUD çerçeveleri tıklama geçirgendir (`EnableMouse(false)`), boştayken `OnUpdate` durdurulur (`0 CPU`), tüm değerler `issecretvalue` / `canaccessvalue` korumalıdır ve herhangi bir `ADDON_ACTION_BLOCKED` / `ADDON_ACTION_FORBIDDEN` olayı `/sf log` defterine kaydedilir.
 
 ---
 
@@ -146,7 +150,7 @@ npm run globals:strict
 # Yayın zip paketini oluştur (.release/SpellForever-<sürüm>.zip)
 powershell -NoProfile -File tools\package.ps1
 
-# Logo, overlay ve Mouse HUD .tga dokularını yeniden üret
+# Logo, overlay, erime maskesi ve Mouse HUD .tga dokularını yeniden üret
 python tools\make_logo.py
 python tools\build_tga_assets.py
 python tools\make_cursor_hud.py
