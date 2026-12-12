@@ -34,8 +34,11 @@ local sessionStats = {}      -- [ruleId] = stat entry
 local recentAuras = {}       -- newest-first list of recently observed buffs/procs for 1-click Catcher!
 local testMode = false
 local previewClass = nil
+local previewFrozen = true
+local previewDragGuide = false
 local singlePreviewId = nil
 local singlePreviewUntil = 0
+local singlePreviewPinned = false
 local previewSeq = 0
 local currentActivations = {}
 local combatFlag = false
@@ -75,6 +78,11 @@ function Core.playerClass() return playerClass end
 function Core.sessionStats() return sessionStats end
 function Core.recentAuras() return recentAuras end
 function Core.isTestMode() return testMode end
+function Core.isPreviewFrozen()
+	if singlePreviewId then return singlePreviewPinned end
+	return previewFrozen
+end
+function Core.isPreviewDragGuide() return previewDragGuide end
 function Core.activeActivations() return currentActivations end
 
 -- ---------------------------------------------------------------------------------------------
@@ -770,7 +778,7 @@ local function buildMockPreview()
 	local overrides = db and db.rules or {}
 
 	-- Single rule preview takes precedence
-	if singlePreviewId and singlePreviewUntil > t then
+	if singlePreviewId and (singlePreviewPinned or singlePreviewUntil > t) then
 		local raw = ns.RULE_BY_ID[singlePreviewId]
 		if not raw and db and db.customRules then
 			for _, cr in ipairs(db.customRules) do
@@ -788,6 +796,7 @@ local function buildMockPreview()
 					previewPos = (st and st.kind == "crown") and "TOP" or "BOTH"
 				end
 			end
+			local rem = singlePreviewPinned and 10.0 or math.max(0.2, singlePreviewUntil - t)
 			list[1] = {
 				id = rule.id,
 				rule = rule,
@@ -799,9 +808,11 @@ local function buildMockPreview()
 				color = rule.color,
 				stacks = rule.maxStacks > 1 and rule.maxStacks or 0,
 				maxStacks = rule.maxStacks,
-				remaining = math.max(0.2, singlePreviewUntil - t),
-				duration = 4.0,
-				urgent = (singlePreviewUntil - t) <= (db.urgencySeconds or 2.5),
+				remaining = rem,
+				duration = 10.0,
+				urgent = false,
+				frozen = singlePreviewPinned,
+				noDrain = true,
 				stanceHint = rule.stanceHint,
 				stanceHintTr = rule.stanceHintTr,
 				sound = rule.sound,
@@ -841,10 +852,12 @@ local function buildMockPreview()
 	if #picked < 3 and sides[3] then picked[#picked + 1] = sides[3] end
 	table.sort(picked, function(a, b) return a.priority > b.priority end)
 
-	local demos = { 8.5, 4.8, 2.1 }
+	local isFrozen = previewFrozen == true
+	local demos = isFrozen and { 12.0, 9.0, 6.0 } or { 9.5, 7.5, 5.5 }
+	local demoDur = isFrozen and 12.0 or 10.0
 	for i = 1, math.min(3, #picked) do
 		local rule = picked[i]
-		local rem = demos[i] or 5.0
+		local rem = demos[i] or 8.0
 		list[#list + 1] = {
 			id = rule.id,
 			rule = rule,
@@ -857,8 +870,11 @@ local function buildMockPreview()
 			stacks = rule.maxStacks > 1 and rule.maxStacks or 0,
 			maxStacks = rule.maxStacks,
 			remaining = rem,
-			duration = 10.0,
-			urgent = rem <= (db and db.urgencySeconds or 2.5),
+			duration = demoDur,
+			urgent = (not isFrozen) and (rem <= (db and db.urgencySeconds or 2.5)),
+			frozen = isFrozen,
+			noDrain = isFrozen,
+			loopDrain = not isFrozen,
 			stanceHint = rule.stanceHint,
 			stanceHintTr = rule.stanceHintTr,
 			sound = "none",
@@ -955,12 +971,12 @@ function Core.evaluate(forceCombat)
 	if not db then return end
 	local t = now()
 	local singleExpired = false
-	if singlePreviewId and singlePreviewUntil <= t then
+	if singlePreviewId and (not singlePreviewPinned) and singlePreviewUntil <= t then
 		singlePreviewId = nil
 		singlePreviewUntil = 0
 		singleExpired = true
 	end
-	local isPreview = testMode or (singlePreviewId and singlePreviewUntil > t)
+	local isPreview = testMode or (singlePreviewId ~= nil and (singlePreviewPinned or singlePreviewUntil > t))
 	if singleExpired and not testMode and ns.UI and ns.UI.onPreviewEnded then
 		ns.UI.onPreviewEnded()
 	end
@@ -1073,7 +1089,7 @@ function Core.evaluate(forceCombat)
 	end
 
 	if ns.Overlay and ns.Overlay.render then
-		ns.Overlay.render(activations, db, keybindOf, isPreview)
+		ns.Overlay.render(activations, db, keybindOf, isPreview, isPreview and previewDragGuide)
 	end
 	if ns.CursorHUD and ns.CursorHUD.render then
 		local mousePreview = isPreview or (ns.UI and ns.UI.isMouseTabOpen and ns.UI.isMouseTabOpen()) or false
@@ -1092,8 +1108,10 @@ function Core.changed()
 	if db.enabled == false and (testMode or singlePreviewId) then
 		testMode = false
 		previewClass = nil
+		previewDragGuide = false
 		singlePreviewId = nil
 		singlePreviewUntil = 0
+		singlePreviewPinned = false
 		previewSeq = previewSeq + 1
 		if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
 	end
@@ -1109,16 +1127,66 @@ function Core.changed()
 end
 
 function Core.isPreviewActive()
-	return testMode or (singlePreviewId ~= nil and singlePreviewUntil > now())
+	return testMode or (singlePreviewId ~= nil and (singlePreviewPinned or singlePreviewUntil > now()))
+end
+
+function Core.setPreviewFrozen(on)
+	local val = on and true or false
+	if singlePreviewId then
+		singlePreviewPinned = val
+		previewSeq = previewSeq + 1
+		local mySeq = previewSeq
+		local rid = singlePreviewId
+		if val then
+			singlePreviewUntil = math.huge
+		else
+			singlePreviewUntil = now() + 4.0
+			if C_Timer and C_Timer.After then
+				C_Timer.After(4.05, function()
+					if previewSeq == mySeq and singlePreviewId == rid and not singlePreviewPinned then
+						singlePreviewId = nil
+						singlePreviewUntil = 0
+						pcall(Core.evaluate)
+						if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
+					end
+				end)
+			end
+		end
+	else
+		previewFrozen = val
+	end
+	Core.evaluate()
+	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
+end
+
+function Core.togglePreviewFreeze()
+	Core.setPreviewFrozen(not Core.isPreviewFrozen())
+end
+
+function Core.togglePreviewDragGuide()
+	previewDragGuide = not previewDragGuide
+	if previewDragGuide and db and db.stripLocked then
+		db.stripLocked = false
+	end
+	Core.evaluate()
+	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
 end
 
 function Core.setTestMode(on, cls)
 	testMode = on and true or false
 	previewClass = testMode and cls or nil
+	if testMode then
+		previewFrozen = true
+		previewDragGuide = false
+	else
+		previewDragGuide = false
+	end
 	singlePreviewId = nil
 	singlePreviewUntil = 0
+	singlePreviewPinned = false
 	previewSeq = previewSeq + 1
 	Core.evaluate()
+	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
 	if not testMode and ns.UI and ns.UI.onPreviewEnded then
 		ns.UI.onPreviewEnded()
 	end
@@ -1129,8 +1197,10 @@ function Core.stopPreview()
 	local wasActive = testMode or (singlePreviewId ~= nil)
 	testMode = false
 	previewClass = nil
+	previewDragGuide = false
 	singlePreviewId = nil
 	singlePreviewUntil = 0
+	singlePreviewPinned = false
 	previewSeq = previewSeq + 1
 	if wasActive then Core.evaluate() end
 	if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
@@ -1142,9 +1212,23 @@ function Core.togglePreview(cls)
 		Core.stopPreview()
 	else
 		if ns.UI and ns.UI.hideForPreview then
-			ns.UI.hideForPreview(L("Canlı Önizleme — Durdur & Panele Dön", "Live Preview — Stop & Back to Panel"))
+			ns.UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Panel"))
 		end
 		Core.setTestMode(true, cls)
+	end
+end
+
+function Core.toggleScreenshotMode(cls)
+	if Core.isPreviewActive() then
+		Core.stopPreview()
+		Print(L("Ekran görüntüsü modu KAPALI.", "Screenshot showcase mode OFF."))
+	else
+		if ns.UI and ns.UI.hideAllForScreenshot then
+			ns.UI.hideAllForScreenshot()
+		end
+		Core.setTestMode(true, cls)
+		Print(L("Temiz Ekran Görüntüsü modu AÇIK (100% sabit, bar gizli — çıkmak için /sf ss veya /sf).",
+			"Clean Screenshot mode ON (100% frozen, bar hidden — type /sf ss or /sf to exit)."))
 	end
 end
 
@@ -1152,9 +1236,11 @@ function Core.previewRule(ruleId)
 	if not ruleId then return end
 	testMode = false
 	previewClass = nil
+	previewDragGuide = false
 	previewSeq = previewSeq + 1
 	local mySeq = previewSeq
 	singlePreviewId = ruleId
+	singlePreviewPinned = false
 	singlePreviewUntil = now() + 4.0
 	local raw = ns.RULE_BY_ID[ruleId]
 	if not raw and db and db.customRules then
@@ -1167,9 +1253,10 @@ function Core.previewRule(ruleId)
 		Core.playSound(eff.sound, true)
 	end
 	Core.evaluate()
+	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
 	if C_Timer and C_Timer.After then
 		C_Timer.After(4.05, function()
-			if previewSeq == mySeq and singlePreviewId == ruleId then
+			if previewSeq == mySeq and singlePreviewId == ruleId and not singlePreviewPinned then
 				singlePreviewId = nil
 				singlePreviewUntil = 0
 				pcall(Core.evaluate)
@@ -1501,8 +1588,10 @@ local function onSlash(raw)
 	elseif cmd == "test" or cmd == "preview" or cmd == "onizle" then
 		Core.togglePreview()
 		Print(Core.isPreviewActive()
-			and L("Canlı önizleme AÇIK (kapatmak için tekrar /sf test).", "Live preview ON (/sf test again to stop).")
+			and L("Canlı önizleme AÇIK (100% sabit — kapatmak için /sf test veya üst bar).", "Live preview ON (100% frozen — /sf test or top bar to stop).")
 			or L("Canlı önizleme KAPALI.", "Live preview OFF."))
+	elseif cmd == "ss" or cmd == "screenshot" or cmd == "sabitle" then
+		Core.toggleScreenshotMode()
 	elseif cmd == "lock" or cmd == "kilit" then
 		db.stripLocked = not db.stripLocked
 		Core.changed()
@@ -1570,8 +1659,8 @@ local function onSlash(raw)
 		end
 	else
 		Print(L(
-			"Komutlar: /sf (pencere), /sf test (önizleme), /sf mouse (mouse HUD), /sf lock (çubuk kilidi), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log",
-			"Commands: /sf (window), /sf test (preview), /sf mouse (mouse HUD), /sf lock (strip lock), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log"
+			"Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf mouse (mouse HUD), /sf lock (çubuk kilidi), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log",
+			"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot mode), /sf mouse (mouse HUD), /sf lock (strip lock), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log"
 		))
 	end
 end
@@ -1698,8 +1787,10 @@ on("PLAYER_LOGIN", function()
 		if testMode or singlePreviewId then
 			testMode = false
 			previewClass = nil
+			previewDragGuide = false
 			singlePreviewId = nil
 			singlePreviewUntil = 0
+			singlePreviewPinned = false
 			previewSeq = previewSeq + 1
 			if ns.UI and ns.UI.cancelPreviewForCombat then ns.UI.cancelPreviewForCombat() end
 		end

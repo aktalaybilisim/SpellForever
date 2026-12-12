@@ -470,9 +470,43 @@ inCombat = false
 fire("PLAYER_REGEN_ENABLED")
 SlashCmdList["SPELLFOREVER"]("test")
 expect(ns.Core.isTestMode() == true, "/sf test enables live preview mode")
+expect(ns.Core.isPreviewFrozen() == true, "Live preview starts FROZEN (100% full, zero drain) for easy screenshots")
+expect(ns.Core.isPreviewDragGuide() == false, "Live preview hides strip drag guide by default for spotless screenshots")
 expect(ns.Overlay.getVisibleSlotCount() >= 3, "Live preview renders balanced Mage side + top crown showcase")
+do
+	local a1 = ns.Core.activeActivations()[1]
+	local remBefore = a1 and a1.remaining or 0
+	expect(a1 and a1.frozen == true and a1.noDrain == true, "Frozen live preview marks overlays full & non-draining")
+	advance(15.0)
+	if _G.SpellForeverOverlayRoot and _G.SpellForeverOverlayRoot._OnUpdate then
+		_G.SpellForeverOverlayRoot._OnUpdate(_G.SpellForeverOverlayRoot, 15.0)
+	end
+	expect(a1.remaining == remBefore, "Frozen live preview timers never drain or disappear while taking screenshots")
+	-- Toggle to looping live drain mode
+	ns.Core.togglePreviewFreeze()
+	expect(ns.Core.isPreviewFrozen() == false, "Clicking Freeze toggle switches to looping live drain demo")
+	local aLive = ns.Core.activeActivations()[1]
+	expect(aLive and aLive.loopDrain == true and not aLive.frozen, "Unfrozen live preview loops drain smoothly")
+	-- Toggle strip drag guide on & verify strip becomes draggable
+	ns.Core.togglePreviewDragGuide()
+	expect(ns.Core.isPreviewDragGuide() == true, "Move Strip button enables drag guide cleanly on demand")
+end
 SlashCmdList["SPELLFOREVER"]("test")
 expect(ns.Core.isTestMode() == false, "/sf test again stops preview")
+-- Test single-rule pin (Freeze) + /sf ss clean screenshot showcase mode!
+ns.UI.hideForPreview("Stop")
+ns.Core.previewRule("mage_fingers_of_frost")
+ns.Core.togglePreviewFreeze()
+expect(ns.Core.isPreviewFrozen() == true, "Single-rule Test can be pinned via Freeze (SS) button")
+advance(20.0)
+ns.Core.evaluate()
+expect(ns.Core.isPreviewActive() == true, "Pinned single-rule Test stays visible indefinitely until Stop/Esc")
+ns.Core.stopPreview()
+SlashCmdList["SPELLFOREVER"]("ss")
+expect(ns.Core.isTestMode() == true and ns.Core.isPreviewFrozen() == true, "/sf ss starts clean frozen screenshot mode")
+expect(_G.SpellForeverPreviewBar:IsShown() == false, "/sf ss hides the top preview bar for spotless full-screen captures")
+SlashCmdList["SPELLFOREVER"]("ss")
+expect(ns.Core.isTestMode() == false, "/sf ss again exits clean screenshot mode")
 inCombat = true
 fire("PLAYER_REGEN_DISABLED")
 

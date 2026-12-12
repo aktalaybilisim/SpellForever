@@ -128,6 +128,21 @@ local function createSlotFrame(slotKey)
 	end
 	f.pulseTex = pulseTex
 
+	-- Soft feathered drain mask (eliminates harsh rectangular clip edges on side arcs & top crowns!)
+	if f.CreateMaskTexture and ns.TEX then
+		local mask = f:CreateMaskTexture()
+		if mask then
+			local mTex = isHoriz and ns.TEX.mask_h or ns.TEX.mask_v
+			if mTex then
+				pcall(mask.SetTexture, mask, mTex, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+			end
+			mask:SetAllPoints(f)
+			mask:Hide()
+			f.drainMask = mask
+			f.maskAttached = false
+		end
+	end
+
 	-- Clean floating text badge (countdown + optional keybind / stance hint — NO duplicate spell icon!)
 	local badge = CreateFrame("Frame", nil, f)
 	badge:EnableMouse(false)
@@ -302,12 +317,12 @@ local function createStripSlot(index)
 
 	local timer = btn:CreateFontString(nil, "OVERLAY")
 	timer:SetFontObject(F_STRIP_T)
-	timer:SetPoint("CENTER", icon, "CENTER", 0, 0)
+	timer:SetPoint("CENTER", icon, "CENTER", 0, 1)
 	btn.timer = timer
 
 	local key = btn:CreateFontString(nil, "OVERLAY")
 	key:SetFontObject(F_STRIP_K)
-	key:SetPoint("TOPRIGHT", icon, "TOPRIGHT", -1, -1)
+	key:SetPoint("TOPLEFT", icon, "TOPLEFT", 2, -1)
 	btn.key = key
 
 	local stack = btn:CreateFontString(nil, "OVERLAY")
@@ -326,9 +341,9 @@ function Overlay.layoutStrip(settings)
 	local sz, pad = preset.icon, preset.pad
 
 	strip:SetSize(STRIP_MAX * (sz + pad) + pad, sz + pad * 2)
-	F_STRIP_T:SetFont(FONT, preset.font + 1, "OUTLINE")
-	F_STRIP_K:SetFont(FONT, math.max(10, preset.font - 2), "OUTLINE")
-	F_STRIP_S:SetFont(FONT, preset.font, "OUTLINE")
+	F_STRIP_T:SetFont(FONT, preset.font, "OUTLINE")
+	F_STRIP_K:SetFont(FONT, math.max(9, preset.font - 3), "OUTLINE")
+	F_STRIP_S:SetFont(FONT, math.max(10, preset.font - 1), "OUTLINE")
 
 	for i = 1, STRIP_MAX do
 		local slot = stripSlots[i]
@@ -357,46 +372,90 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Animation OnUpdate (only active while overlays or strip items are showing -> 0 CPU when idle!)
 
--- Smoothly clips the primary glowing arc proportionally to remaining duration (`frac` in [0.04..1.0]),
--- while showing a dim silhouette behind it so the player feels the proc draining in peripheral vision!
+local function setMaskAttached(f, want)
+	local mask = f.drainMask
+	if not mask then return false end
+	if want then
+		if not f.maskAttached then
+			if f.tex.AddMaskTexture then pcall(f.tex.AddMaskTexture, f.tex, mask) end
+			if f.pulseTex.AddMaskTexture then pcall(f.pulseTex.AddMaskTexture, f.pulseTex, mask) end
+			f.maskAttached = true
+		end
+		mask:Show()
+		return true
+	else
+		if f.maskAttached then
+			if f.tex.RemoveMaskTexture then pcall(f.tex.RemoveMaskTexture, f.tex, mask) end
+			if f.pulseTex.RemoveMaskTexture then pcall(f.pulseTex.RemoveMaskTexture, f.pulseTex, mask) end
+			f.maskAttached = false
+		end
+		mask:Hide()
+		return false
+	end
+end
+
+-- Smoothly clips the primary glowing arc proportionally to remaining duration (`frac` in [0.05..1.0]),
+-- preferring soft-feathered MaskTexture (no sharp guillotine line!) with TexCoord fallback.
 local function applyDrainClip(f, frac, useDrain)
 	local side = f.side or "LEFT"
 	local fullW = f.baseW or (f.isHoriz and 240 or 118)
 	local fullH = f.baseH or (f.isHoriz and 120 or 236)
+	local u0, u1 = (side == "RIGHT") and 1 or 0, (side == "RIGHT") and 0 or 1
+	local v0, v1 = (side == "BOTTOM") and 1 or 0, (side == "BOTTOM") and 0 or 1
 
 	if not useDrain or not frac or frac >= 0.995 then
+		setMaskAttached(f, false)
 		f.ghostTex:Hide()
 		f.tex:ClearAllPoints()
 		f.tex:SetAllPoints(f)
-		local u0, u1 = (side == "RIGHT") and 1 or 0, (side == "RIGHT") and 0 or 1
-		local v0, v1 = (side == "BOTTOM") and 1 or 0, (side == "BOTTOM") and 0 or 1
 		f.tex:SetTexCoord(u0, u1, v0, v1)
 		f.pulseTex:SetTexCoord(u0, u1, v0, v1)
 		return
 	end
 
-	local p = math.max(0.05, math.min(1.0, frac))
+	local p = math.max(0.08, math.min(1.0, frac))
 	f.ghostTex:Show()
+
+	-- Preferred path: feathered MaskTexture keeps tex at 100% full coords and fades the drain edge organically!
+	if f.drainMask and f.tex.AddMaskTexture then
+		f.tex:ClearAllPoints()
+		f.tex:SetAllPoints(f)
+		f.tex:SetTexCoord(u0, u1, v0, v1)
+		f.pulseTex:SetTexCoord(u0, u1, v0, v1)
+		setMaskAttached(f, true)
+		local mask = f.drainMask
+		mask:ClearAllPoints()
+		if not f.isHoriz then
+			local clipH = math.max(12, fullH * p)
+			mask:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+			mask:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+			mask:SetHeight(clipH)
+		else
+			local clipW = math.max(24, fullW * p)
+			mask:SetPoint("TOP", f, "TOP", 0, 0)
+			mask:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
+			mask:SetWidth(clipW)
+		end
+		return
+	end
+
+	-- Fallback path (minimal environments without CreateMaskTexture): direct TexCoord clip
 	f.tex:ClearAllPoints()
 	if not f.isHoriz then
-		-- Side arcs drain cleanly top-to-bottom!
 		local clipH = math.max(4, fullH * p)
 		f.tex:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
 		f.tex:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
 		f.tex:SetHeight(clipH)
-		local u0, u1 = (side == "RIGHT") and 1 or 0, (side == "RIGHT") and 0 or 1
 		local vTop = 1.0 - p
 		f.tex:SetTexCoord(u0, u1, vTop, 1)
 		f.pulseTex:SetTexCoord(u0, u1, vTop, 1)
 	else
-		-- Top & Bottom crowns drain symmetrically from the outer horns inward toward the center crest!
 		local clipW = math.max(8, fullW * p)
 		f.tex:SetPoint("TOP", f, "TOP", 0, 0)
 		f.tex:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
 		f.tex:SetWidth(clipW)
 		local uLeft = 0.5 - p * 0.5
 		local uRight = 0.5 + p * 0.5
-		local v0, v1 = (side == "BOTTOM") and 1 or 0, (side == "BOTTOM") and 0 or 1
 		f.tex:SetTexCoord(uLeft, uRight, v0, v1)
 		f.pulseTex:SetTexCoord(uLeft, uRight, v0, v1)
 	end
@@ -417,15 +476,20 @@ local function onOverlayUpdate(_, elapsed)
 			local age = birth and (now - birth.t) or 1.0
 			local rem = act.remaining or 0
 			local frac = nil
-			if act.duration and act.duration > 0 and act._expires then
+			if act.duration and act.duration > 0 and act._expires and not act.frozen then
 				rem = math.max(0, act._expires - now)
+				if act.loopDrain and rem <= 0.05 then
+					act._expires = now + act.duration
+					rem = act.duration
+				end
 				act.remaining = rem
 				act.urgent = rem > 0 and rem <= urgency
 				frac = rem / act.duration
 			end
 
 			local isSpentDim = (act.spentRight == true and f.side == "RIGHT")
-			applyDrainClip(f, isSpentDim and nil or frac, (not isSpentDim) and useDrain)
+			local slotDrain = (not isSpentDim) and (not act.noDrain) and useDrain
+			applyDrainClip(f, slotDrain and frac or nil, slotDrain)
 
 			-- Crisp pop-in alpha + vibrant breathing pulse (spent stack dims softly into desaturated ghost!)
 			if isSpentDim then
@@ -462,8 +526,12 @@ local function onOverlayUpdate(_, elapsed)
 		for i = 1, math.min(#activeList, STRIP_MAX) do
 			local act = activeList[i]
 			local slot = stripSlots[i]
-			if slot and slot:IsShown() and act.duration and act.duration > 0 and act._expires then
+			if slot and slot:IsShown() and act.duration and act.duration > 0 and act._expires and not act.frozen then
 				local rem = math.max(0, act._expires - now)
+				if act.loopDrain and rem <= 0.05 then
+					act._expires = now + act.duration
+					rem = act.duration
+				end
 				local frac = math.max(0, math.min(1, rem / act.duration))
 				slot.barFill:SetWidth(math.max(1, innerW * frac))
 				if s.showTimer ~= false then
@@ -541,16 +609,16 @@ function Overlay.applySettings(settings)
 end
 
 -- Renders the assigned screen overlays and the active proc strip.
-function Overlay.render(activations, settings, keybindFn, isTestMode)
+function Overlay.render(activations, settings, keybindFn, isTestMode, showStripGuide)
 	if not root then Overlay.init() end
 	currentSettings = settings or currentSettings
 	activeList = activations or {}
 	local now = GetTime()
 
-	-- Attach live expiry timestamp for smooth 60fps countdown ticks between events
+	-- Attach live expiry timestamp for smooth 60fps countdown ticks between events (unless frozen for screenshots!)
 	for i = 1, #activeList do
 		local act = activeList[i]
-		if act.remaining and act.remaining > 0 then
+		if (not act.frozen) and act.remaining and act.remaining > 0 then
 			act._expires = now + act.remaining
 		else
 			act._expires = nil
@@ -637,9 +705,9 @@ function Overlay.render(activations, settings, keybindFn, isTestMode)
 		end
 	end
 
-	-- 2. Active Proc Strip (click-through in combat; draggable ONLY in unlocked Live Preview mode!)
+	-- 2. Active Proc Strip (click-through in combat; draggable ONLY when Move Strip guide is active!)
 	local showStrip = currentSettings.stripEnabled ~= false and (#activeList > 0 or isTestMode)
-	local showDragGuide = (not currentSettings.stripLocked) and isTestMode
+	local showDragGuide = (not currentSettings.stripLocked) and (showStripGuide == true)
 	strip:EnableMouse(showDragGuide and true or false)
 	if showStrip then
 		local count = math.min(#activeList, STRIP_MAX)
@@ -661,7 +729,7 @@ function Overlay.render(activations, settings, keybindFn, isTestMode)
 				slot.barFill:SetVertexColor(c[1], c[2], c[3], 1)
 
 				if act.duration and act.duration > 0 and act.remaining and act.remaining > 0 then
-					local frac = math.max(0, math.min(1, act.remaining / act.duration))
+					local frac = act.noDrain and 1.0 or math.max(0, math.min(1, act.remaining / act.duration))
 					slot.barBg:Show()
 					slot.barFill:Show()
 					slot.barFill:SetWidth(math.max(1, innerW * frac))

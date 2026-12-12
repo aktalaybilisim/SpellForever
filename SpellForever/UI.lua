@@ -592,8 +592,8 @@ end
 local function ensurePreviewBar()
 	if previewBar then return previewBar end
 	local b = CreateFrame("Frame", "SpellForeverPreviewBar", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	b:SetSize(276, 36)
-	b:SetPoint("TOP", UIParent, "TOP", 0, -24)
+	b:SetSize(462, 36)
+	b:SetPoint("TOP", UIParent, "TOP", 0, -14)
 	b:SetFrameStrata("DIALOG")
 	b:SetToplevel(true)
 	b:EnableMouse(true)
@@ -602,11 +602,25 @@ local function ensurePreviewBar()
 		b:SetBackdropColor(0.05, 0.06, 0.10, 0.94)
 		b:SetBackdropBorderColor(0.85, 0.70, 0.25, 0.95)
 	end
-	local btn = button(b, L("Önizlemeyi Bitir / Panele Dön", "Stop Preview / Back to Panel"), 256, 24, function()
+
+	local freezeBtn = button(b, L("Sabit (SS): AÇIK", "Freeze (SS): ON"), 144, 24, function()
+		if Core and Core.togglePreviewFreeze then Core.togglePreviewFreeze() end
+	end, true)
+	freezeBtn:SetPoint("LEFT", b, "LEFT", 8, 0)
+	b.freezeBtn = freezeBtn
+
+	local guideBtn = button(b, L("Çubuğu Taşı", "Move Strip"), 124, 24, function()
+		if Core and Core.togglePreviewDragGuide then Core.togglePreviewDragGuide() end
+	end, true)
+	guideBtn:SetPoint("LEFT", freezeBtn, "RIGHT", 6, 0)
+	b.guideBtn = guideBtn
+
+	local btn = button(b, L("Bitir / Panele Dön", "Stop / Back to Panel"), 166, 24, function()
 		Core.stopPreview()
-	end)
-	btn:SetPoint("CENTER", b, "CENTER", 0, 0)
+	end, true)
+	btn:SetPoint("LEFT", guideBtn, "RIGHT", 6, 0)
 	b.btn = btn
+
 	b:SetScript("OnHide", function()
 		if not closingPreviewBarInternal and Core and Core.isPreviewActive and Core.isPreviewActive() then
 			Core.stopPreview()
@@ -616,6 +630,24 @@ local function ensurePreviewBar()
 	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverPreviewBar") end
 	previewBar = b
 	return b
+end
+
+function UI.refreshPreviewBar()
+	if not (previewBar and Core) then return end
+	local frozen = Core.isPreviewFrozen and Core.isPreviewFrozen() or false
+	local guide = Core.isPreviewDragGuide and Core.isPreviewDragGuide() or false
+	if previewBar.freezeBtn then
+		previewBar.freezeBtn:SetText(frozen
+			and L("Sabit (SS): AÇIK", "Freeze (SS): ON")
+			or L("Sabitle (SS)", "Freeze (SS)"))
+		setLockedHighlight(previewBar.freezeBtn, frozen)
+	end
+	if previewBar.guideBtn then
+		previewBar.guideBtn:SetText(guide
+			and L("Taşıma: AÇIK", "Move Strip: ON")
+			or L("Çubuğu Taşı", "Move Strip"))
+		setLockedHighlight(previewBar.guideBtn, guide)
+	end
 end
 
 function UI.hideForPreview(labelText)
@@ -630,8 +662,27 @@ function UI.hideForPreview(labelText)
 	if cursorStylePicker and cursorStylePicker:IsShown() then cursorStylePicker:Hide() end
 	if cursorTrailPicker and cursorTrailPicker:IsShown() then cursorTrailPicker:Hide() end
 	local bar = ensurePreviewBar()
-	bar.btn:SetText(labelText or L("Önizlemeyi Bitir / Panele Dön", "Stop Preview / Back to Panel"))
+	bar.btn:SetText(labelText or L("Bitir / Panele Dön", "Stop / Back to Panel"))
+	UI.refreshPreviewBar()
 	bar:Show()
+end
+
+function UI.hideAllForScreenshot()
+	if main and main:IsShown() then
+		restoreMainAfterPreview = false
+		main:Hide()
+	end
+	if artPicker and artPicker:IsShown() then
+		restoreMainAfterPicker = false
+		artPicker:Hide()
+	end
+	if cursorStylePicker and cursorStylePicker:IsShown() then cursorStylePicker:Hide() end
+	if cursorTrailPicker and cursorTrailPicker:IsShown() then cursorTrailPicker:Hide() end
+	if previewBar and previewBar:IsShown() then
+		closingPreviewBarInternal = true
+		previewBar:Hide()
+		closingPreviewBarInternal = false
+	end
 end
 
 function UI.cancelPreviewForCombat()
@@ -755,7 +806,7 @@ local function buildSpellsPage(p)
 		if Core.isTestMode() then
 			Core.stopPreview()
 		else
-			UI.hideForPreview(L("Canlı Önizleme — Durdur & Panele Dön", "Live Preview — Stop & Back to Panel"))
+			UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
 			Core.setTestMode(true, selectedClass)
 		end
 	end)
@@ -785,7 +836,7 @@ local function buildSpellsPage(p)
 		local sb = button(p, "", 132, 22, function(self)
 			if self.specId then
 				Core.applySpecSet(selectedClass, self.specId)
-				UI.hideForPreview(L("Spec Seti Önizleme — Panele Dön", "Spec Preview — Back to Panel"))
+				UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
 				Core.setTestMode(true, selectedClass)
 			end
 		end)
@@ -1731,8 +1782,8 @@ local function buildSettingsPage(p)
 	langEnBtn:SetPoint("LEFT", langTrBtn, "RIGHT", 8, 0)
 
 	label(p, L("Komutlar & Tuş Atama", "Commands & Key Bindings"), 0, -284, F_HEAD)
-	local note = label(p, L("Komutlar: /sf (pencere), /sf test (önizleme), /sf mouse (mouse HUD), /sf lock (çubuk), /sf harf, /sf log\nTuş Atama: Esc > Key Bindings > Spell Forever. Sıfır-taint tasarım: savaşta kilitlenmez.",
-		"Commands: /sf (window), /sf test (preview), /sf mouse (mouse HUD), /sf lock (strip), /sf harf, /sf log\nKey Bindings: Esc > Key Bindings > Spell Forever. Zero-taint design: combat-lockdown safe."), 0, -304, F_SMALL)
+	local note = label(p, L("Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf mouse (mouse HUD), /sf lock (çubuk), /sf harf, /sf log\nTuş Atama: Esc > Key Bindings > Spell Forever. Sıfır-taint tasarım: savaşta kilitlenmez.",
+		"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot), /sf mouse (mouse HUD), /sf lock (strip), /sf harf, /sf log\nKey Bindings: Esc > Key Bindings > Spell Forever. Zero-taint design: combat-lockdown safe."), 0, -304, F_SMALL)
 	note:SetWidth(PAGE_W)
 	note:SetJustifyH("LEFT")
 end
@@ -1932,8 +1983,8 @@ local function buildOptionsPanel()
 	help:SetPoint("TOPLEFT", logo, "BOTTOMLEFT", 0, -100)
 	help:SetWidth(560)
 	help:SetJustifyH("LEFT")
-	help:SetText(L("Komutlar: /sf (pencere), /sf test (önizleme), /sf mouse (mouse HUD), /sf lock (çubuk), /sf help.\n",
-		"Commands: /sf (window), /sf test (preview), /sf mouse (mouse HUD), /sf lock (strip), /sf help.\n")
+	help:SetText(L("Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf mouse (mouse HUD), /sf lock (çubuk), /sf help.\n",
+		"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot), /sf mouse (mouse HUD), /sf lock (strip), /sf help.\n")
 		.. L("Tuş atama: Esc > Key Bindings > Spell Forever.", "Key binding: Esc > Key Bindings > Spell Forever."))
 
 	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
