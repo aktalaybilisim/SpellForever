@@ -80,7 +80,7 @@ case(#acts, 4, "Mage evaluates 4 simultaneous procs (incl. custom ID by name)")
 case(acts[1].id, "mage_hot_streak", "Hot Streak sorts highest priority (100)")
 case(acts[2].id, "mage_fingers_of_frost", "Fingers of Frost second (98)")
 case(acts[2].stacks, 2, "Fingers of Frost preserves 2 stacks")
-case(acts[3].id, "mage_shatter_frozen", "Frozen Target (Frost Nova) fires on target debuff (88)")
+case(acts[3].id, "mage_shatter_frozen", "Frostbite / Frozen Target fires on target debuff (96)")
 case(acts[4].id, "mage_clearcasting", "Clearcasting matched by name even with custom ID")
 case(acts[4].urgent, true, "Clearcasting with 2.0s left flagged urgent")
 

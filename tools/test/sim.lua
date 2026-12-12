@@ -385,9 +385,9 @@ expect(ns.Core.applySpecSet("MAGE", "fire") == true, "1-click Mage Fire Spec Set
 expect(ns.Core.db().rules.mage_hot_streak.art == "blizz_fire", "Mage Fire Set assigns authentic WoW Hot Streak arc")
 expect(ns.Core.db().rules.mage_fingers_of_frost.art == "blizz_molten", "Mage Fire Set assigns distinct WoW Molten Core arc to 2nd side skill")
 expect(ns.Core.db().rules.mage_missile_barrage.art == "blizz_arcane", "Mage Fire Set keeps 3rd side skill visually distinct")
-expect(ns.Core.db().rules.mage_presence_of_mind.art == "blizz_top_impact", "Mage Fire Set assigns authentic WoW Impact top arch")
+expect(ns.Core.db().rules.mage_shatter_frozen.art == "blizz_top_impact", "Mage Fire Set assigns authentic WoW Impact top arch to Frostbite")
 expect(ns.Core.applySpecSet("MAGE", "frost") == true, "1-click Mage Frost Spec Set applies cleanly")
-expect(ns.Core.db().rules.mage_presence_of_mind.art == "blizz_top_rime", "Mage Frost Set assigns authentic WoW Rime frost top arch")
+expect(ns.Core.db().rules.mage_shatter_frozen.art == "blizz_top_rime", "Mage Frost Set assigns authentic WoW Rime frost top arch to Frostbite")
 
 -- Cross-class Visual Overlay Picker: 4 tabs (30 native WoW + 23 custom VFX)
 ns.UI.openRuleArtPicker("mage_fingers_of_frost")

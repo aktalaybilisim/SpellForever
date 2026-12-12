@@ -79,6 +79,9 @@ local F_GRAY  = makeFont("SpellForeverFontGray",  13, 0.5, 0.5, 0.5)
 local F_HEAD  = makeFont("SpellForeverFontHead",  14, 1, 0.82, 0)
 local F_EARN  = makeFont("SpellForeverFontEarn",  16, 1, 0.82, 0)
 local F_GREEN = makeFont("SpellForeverFontGreen", 13, 0.35, 1, 0.35)
+local F_BTN_SM   = makeFont("SpellForeverFontBtnSm",  11, 1, 0.82, 0)
+local F_BTN_SM_W = makeFont("SpellForeverFontBtnSmW", 11, 1, 1, 1)
+local F_BTN_SM_G = makeFont("SpellForeverFontBtnSmG", 11, 0.5, 0.5, 0.5)
 
 local function text(parent, fontObject, justify)
 	local fs = parent:CreateFontString(nil, "OVERLAY")
@@ -99,13 +102,30 @@ local function label(parent, s, x, y, fontObject, justify)
 	return fs
 end
 
-local function button(parent, labelText, w, h, onClick)
+local function clampButtonText(b)
+	local fs = (b.GetFontString and b:GetFontString()) or b.Text
+	if not fs or b._sfTextClamped then return end
+	b._sfTextClamped = true
+	fs:ClearAllPoints()
+	fs:SetPoint("LEFT", b, "LEFT", 6, 0)
+	fs:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+	if fs.SetJustifyH then fs:SetJustifyH("CENTER") end
+	if fs.SetWordWrap then fs:SetWordWrap(false) end
+	if fs.SetMaxLines then fs:SetMaxLines(1) end
+end
+
+local function button(parent, labelText, w, h, onClick, compact)
 	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
 	b:SetSize(w, h or 22)
-	b:SetNormalFontObject(F_GOLD)
-	b:SetHighlightFontObject(F_WHITE)
-	b:SetDisabledFontObject(F_GRAY)
-	translit(b)
+	b:SetNormalFontObject(compact and F_BTN_SM or F_GOLD)
+	b:SetHighlightFontObject(compact and F_BTN_SM_W or F_WHITE)
+	b:SetDisabledFontObject(compact and F_BTN_SM_G or F_GRAY)
+	local rawSetText = b.SetText
+	b.SetText = function(self, s)
+		local res = rawSetText(self, T(s))
+		clampButtonText(self)
+		return res
+	end
 	b:SetText(labelText or "")
 	if onClick then b:SetScript("OnClick", onClick) end
 	return b
@@ -704,10 +724,10 @@ local function buildSpellsPage(p)
 	end
 
 	label(p, L("Büyü / Proc", "Spell / Proc"), 6, -110, F_SMALL)
-	label(p, L("Görsel (Skill)", "Skill Art"), 302, -110, F_SMALL)
-	label(p, L("Yer", "Slot"), 416, -110, F_SMALL)
-	label(p, L("Ses", "Sound"), 512, -110, F_SMALL)
-	label(p, L("Dene", "Test"), 604, -110, F_SMALL)
+	label(p, L("Görsel (Skill)", "Skill Art"), 286, -110, F_SMALL)
+	label(p, L("Yer", "Slot"), 432, -110, F_SMALL)
+	label(p, L("Ses", "Sound"), 520, -110, F_SMALL)
+	label(p, L("Dene", "Test"), 608, -110, F_SMALL)
 
 	for i = 1, RULES_PER_PAGE do
 		local r = rowFrame(p, 0, -126 - (i - 1) * 42, PAGE_W, 38)
@@ -735,14 +755,14 @@ local function buildSpellsPage(p)
 
 		local title = text(r, F_WHITE)
 		title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 6, 1)
-		title:SetSize(222, 14)
+		title:SetSize(208, 14)
 		if title.SetWordWrap then title:SetWordWrap(false) end
 		if title.SetMaxLines then title:SetMaxLines(1) end
 		r.title = title
 
 		local desc = text(r, F_SMALL)
 		desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
-		desc:SetSize(222, 13)
+		desc:SetSize(208, 13)
 		if desc.SetWordWrap then desc:SetWordWrap(false) end
 		if desc.SetMaxLines then desc:SetMaxLines(1) end
 		r.desc = desc
@@ -761,9 +781,9 @@ local function buildSpellsPage(p)
 		r:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 		-- Per-skill Visual Overlay Picker button (lets ANY class pick ANY of the 53 overlays!)
-		local artBtn = button(r, "", 108, 22, function()
+		local artBtn = button(r, "", 142, 22, function()
 			if r.ruleId then UI.openRuleArtPicker(r.ruleId) end
-		end)
+		end, true)
 		artBtn:SetScript("OnEnter", function(self)
 			if not GameTooltip then return end
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -773,10 +793,10 @@ local function buildSpellsPage(p)
 			GameTooltip:Show()
 		end)
 		artBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-		artBtn:SetPoint("LEFT", r, "LEFT", 298, 0)
+		artBtn:SetPoint("LEFT", r, "LEFT", 282, 0)
 		r.artBtn = artBtn
 
-		local posBtn = button(r, "", 90, 22, function()
+		local posBtn = button(r, "", 84, 22, function()
 			if not r.ruleId then return end
 			local raw = findRawRule(r.ruleId)
 			if not raw then return end
@@ -790,11 +810,11 @@ local function buildSpellsPage(p)
 				Core.setRuleOverride(r.ruleId, "art", (ns.SIDE_FOR_CROWN and ns.SIDE_FOR_CROWN[eff.art]) or "arcane")
 			end
 			Core.setRuleOverride(r.ruleId, "position", nextPos)
-		end)
+		end, true)
 		posBtn:SetPoint("LEFT", artBtn, "RIGHT", 4, 0)
 		r.posBtn = posBtn
 
-		local sndBtn = button(r, "", 86, 22, function()
+		local sndBtn = button(r, "", 82, 22, function()
 			if not r.ruleId then return end
 			local raw = ns.RULE_BY_ID[r.ruleId]
 			if not raw and db.customRules then
@@ -805,16 +825,16 @@ local function buildSpellsPage(p)
 			local nxt = nextInCatalog(ns.SOUNDS, eff.sound)
 			Core.setRuleOverride(r.ruleId, "sound", nxt)
 			Core.playSound(nxt, true)
-		end)
+		end, true)
 		sndBtn:SetPoint("LEFT", posBtn, "RIGHT", 4, 0)
 		r.sndBtn = sndBtn
 
-		local tBtn = button(r, L("Test", "Test"), 52, 22, function()
+		local tBtn = button(r, L("Test", "Test"), 48, 22, function()
 			if r.ruleId then
 				UI.hideForPreview(L("Önizleme — Panele Dön", "Preview — Back to Panel"))
 				Core.previewRule(r.ruleId)
 			end
-		end)
+		end, true)
 		tBtn:SetPoint("LEFT", sndBtn, "RIGHT", 4, 0)
 		r.tBtn = tBtn
 
@@ -1093,13 +1113,13 @@ local function buildCustomPage(p)
 				customPosBtn:SetText(L("Yer: ", "Slot: ") .. catalogName(ns.POSITIONS, ns.POSITIONS[customPosIdx].id))
 			end,
 		})
-	end)
+	end, true)
 	at(customArtBtn, p, 336, -152)
 
 	customPosBtn = button(p, L("Yer: ", "Slot: ") .. catalogName(ns.POSITIONS, ns.POSITIONS[customPosIdx].id), 158, 22, function()
 		customPosIdx = (customPosIdx % #ns.POSITIONS) + 1
 		customPosBtn:SetText(L("Yer: ", "Slot: ") .. catalogName(ns.POSITIONS, ns.POSITIONS[customPosIdx].id))
-	end)
+	end, true)
 	customPosBtn:SetPoint("LEFT", customArtBtn, "RIGHT", 6, 0)
 
 	local saveBtn = button(p, L("Özel Kuralı Kaydet", "Save Custom Rule"), 318, 24, function()
