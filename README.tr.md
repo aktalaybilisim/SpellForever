@@ -19,7 +19,7 @@ Sürüm 0.1.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 ## İçindekiler
 
-1. [Görsel Asset Paketi ve HUD Önizlemeleri](#görsel-asset-paketi-ve-hud-önizlemeleri)
+1. [Oyun İçi Ekran Görüntüleri ve Görsel Önizlemeler](#oyun-i̇çi-ekran-görüntüleri-ve-görsel-önizlemeler)
 2. [Özellikler](#özellikler)
 3. [Mouse İmleç HUD Sistemi](#mouse-i̇mleç-hud-sistemi)
 4. [Desteklenen Sınıflar ve Büyüler](#desteklenen-sınıflar-ve-büyüler)
@@ -30,9 +30,25 @@ Sürüm 0.1.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 ---
 
-## Görsel Asset Paketi ve HUD Önizlemeleri
+## Oyun İçi Ekran Görüntüleri ve Görsel Önizlemeler
 
-*(Gerçek oyun içi ekran görüntüleri yakında eklenecek — aşağıda özel hazırlanan `.tga` VFX galerisi, tek tıkla Spec Set eşleşmeleri ve Mouse HUD stilleri yer almaktadır. WoW Forever 1.60'ta ayrıca Blizzard'ın 30 organik oyun içi efekti de doğrudan `FileDataID` üzerinden dahili olarak gelir!)*
+**WoW Forever 1.60** içinden canlı çekilmiş ekran görüntüleri — Mage (*Frost*, *Fire*, *Arcane*, *Frostfire*), Warrior (*Arms*, *Fury* ve duruş uyarıları), Paladin (*Ret*, *Prot*) Spec Setleri, mesafeli çok katmanlı yaylar, üst taçlar, aktif proc çubuğu ve Mouse HUD:
+
+| Mage — Frost Set | Mage — Fire Set |
+|---|---|
+| <p align="center"><img src="media/shot_mage_frost.png" alt="Spell Forever Mage Frost Set oyun içi"></p> | <p align="center"><img src="media/shot_mage_fire.png" alt="Spell Forever Mage Fire Set oyun içi"></p> |
+
+| Mage — Arcane Set | Mage — Frostfire Set |
+|---|---|
+| <p align="center"><img src="media/shot_mage_arcane.png" alt="Spell Forever Mage Arcane Set oyun içi"></p> | <p align="center"><img src="media/shot_mage_frostfire.png" alt="Spell Forever Mage Frostfire Set oyun içi"></p> |
+
+| Warrior — Arms Set | Warrior — Fury Set |
+|---|---|
+| <p align="center"><img src="media/shot_warrior_arms.png" alt="Spell Forever Warrior Arms Set oyun içi"></p> | <p align="center"><img src="media/shot_warrior_fury.png" alt="Spell Forever Warrior Fury Set oyun içi"></p> |
+
+| Paladin — Ret Set | Paladin — Prot Set |
+|---|---|
+| <p align="center"><img src="media/shot_paladin_ret.png" alt="Spell Forever Paladin Ret Set oyun içi"></p> | <p align="center"><img src="media/shot_paladin_prot.png" alt="Spell Forever Paladin Prot Set oyun içi"></p> |
 
 ### 30 Organik Oyun İçi Blizzard Overlay + 23 Özel Spell Forever VFX
 

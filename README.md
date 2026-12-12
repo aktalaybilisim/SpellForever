@@ -19,7 +19,7 @@ Version 0.1.0. Everything runs inside the game. No external desktop app and no i
 
 ## Contents
 
-1. [Visual Asset Pack & HUD Previews](#visual-asset-pack--hud-previews)
+1. [In-Game Screenshots & Visual Previews](#in-game-screenshots--visual-previews)
 2. [Features](#features)
 3. [Mouse Cursor HUD](#mouse-cursor-hud)
 4. [Supported Classes & Spells](#supported-classes--spells)
@@ -30,9 +30,25 @@ Version 0.1.0. Everything runs inside the game. No external desktop app and no i
 
 ---
 
-## Visual Asset Pack & HUD Previews
+## In-Game Screenshots & Visual Previews
 
-*(Real in-game screenshots coming soon — below are the custom `.tga` VFX gallery, 1-click Spec Set pairings, and Mouse HUD styles. On WoW Forever 1.60, all 30 authentic organic in-game Blizzard overlays are also built in natively via `FileDataID`!)*
+Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (*Frost*, *Fire*, *Arcane*, *Frostfire*), Warrior (*Arms*, *Fury* with stance hints), and Paladin (*Retribution*, *Protection*) Spec Sets, concentric multi-layer arcs, top crowns, active proc strip, and Mouse Cursor HUD:
+
+| Mage — Frost Set | Mage — Fire Set |
+|---|---|
+| <p align="center"><img src="media/shot_mage_frost.png" alt="Spell Forever Mage Frost Set in-game"></p> | <p align="center"><img src="media/shot_mage_fire.png" alt="Spell Forever Mage Fire Set in-game"></p> |
+
+| Mage — Arcane Set | Mage — Frostfire Set |
+|---|---|
+| <p align="center"><img src="media/shot_mage_arcane.png" alt="Spell Forever Mage Arcane Set in-game"></p> | <p align="center"><img src="media/shot_mage_frostfire.png" alt="Spell Forever Mage Frostfire Set in-game"></p> |
+
+| Warrior — Arms Set | Warrior — Fury Set |
+|---|---|
+| <p align="center"><img src="media/shot_warrior_arms.png" alt="Spell Forever Warrior Arms Set in-game"></p> | <p align="center"><img src="media/shot_warrior_fury.png" alt="Spell Forever Warrior Fury Set in-game"></p> |
+
+| Paladin — Retribution Set | Paladin — Protection Set |
+|---|---|
+| <p align="center"><img src="media/shot_paladin_ret.png" alt="Spell Forever Paladin Ret Set in-game"></p> | <p align="center"><img src="media/shot_paladin_prot.png" alt="Spell Forever Paladin Prot Set in-game"></p> |
 
 ### 30 Native Organic Blizzard Overlays + 23 Custom Spell Forever VFX
 
