@@ -1641,6 +1641,11 @@ on("PLAYER_LOGIN", function()
 		end
 		db.cursorUnifiedV4 = true
 	end
+	if not db.timerSizeBalancedV5 then
+		-- One-time rebalance so profiles that stored the old 32px default get the crisper 22px proportion
+		if db.timerSize == 32 then db.timerSize = ns.DEFAULTS.timerSize end
+		db.timerSizeBalancedV5 = true
+	end
 	ns.lang = db.lang
 	ns.realLetters = db.realLetters
 	ns.setBindingNames()

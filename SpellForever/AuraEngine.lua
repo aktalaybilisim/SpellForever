@@ -89,6 +89,12 @@ local function computeWantOn(eff, settings)
 		and (eff.position ~= "NONE")
 end
 
+local function wantTimerOnSecondary(eff, outer)
+	-- Alternate BOTH-pair countdown sides across concentric rings (Layer 1 = LEFT, Layer 2 = RIGHT)
+	-- while keeping splitByStacks rules (e.g. Fingers of Frost) on btnA (LEFT) so the timer stays visible at 1 stack.
+	return eff.position == "BOTH" and (not eff.splitByStacks) and (outer > 0.25 and outer < 0.85)
+end
+
 local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerOffset, settings, showTimerText, minApps, showSpentGhost)
 	if not btn then return end
 	local pi = btn.pulsableItem
@@ -202,16 +208,17 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 				local dir = (Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime) or 1
 				pcall(btn.SetDurationBar, btn, durBar, { direction = dir })
 			end
-			local dTextBind = appBar.durationText
-			if dTextBind and (not isSecondary) and btn.SetDurationText then
-				local fmt = ensureFormatter()
-				if fmt then
-					pcall(btn.SetDurationText, btn, dTextBind, { textFormatter = fmt })
-				else
-					pcall(btn.SetDurationText, btn, dTextBind)
-				end
-			end
 			btn._sfDurationBound = true
+		end
+		local dTextBind = appBar.durationText
+		if showTimer and dTextBind and (not btn._sfTimerBound) and btn.SetDurationText then
+			local fmt = ensureFormatter()
+			if fmt then
+				pcall(btn.SetDurationText, btn, dTextBind, { textFormatter = fmt })
+			else
+				pcall(btn.SetDurationText, btn, dTextBind)
+			end
+			btn._sfTimerBound = true
 		end
 		if btn.SetApplicationBar then
 			if apps > 0 then
@@ -224,32 +231,34 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		pendingApply = true
 	end
 
-	-- Clean single countdown text on primary slot ONLY (bold FRIZQT__ THICKOUTLINE + soft dark Timer_Pill halo; alpha=0 guarantees Blizzard internal :Show() never leaks it!)
+	-- Clean single countdown text on the designated slot ONLY (crisp FRIZQT__ THICKOUTLINE + tight Timer_Pill halo; alpha=0 guarantees Blizzard internal :Show() never leaks it!)
 	local dText = appBar.durationText
 	local dBg = appBar.durationBg
 	if dText then
-		local tSize = math.max(20, math.min(52, math.floor((settings.timerSize or 32) + 0.5)))
+		local tSize = math.max(14, math.min(40, math.floor((settings.timerSize or 22) + 0.5)))
 		if dText.SetFont then pcall(dText.SetFont, dText, "Fonts\\FRIZQT__.TTF", tSize, "THICKOUTLINE") end
 		if dText.SetTextColor then pcall(dText.SetTextColor, dText, 1, 0.96, 0.78, 1) end
 		if dText.SetShadowColor then pcall(dText.SetShadowColor, dText, 0, 0, 0, 1) end
 		if dText.SetShadowOffset then pcall(dText.SetShadowOffset, dText, 2, -2) end
 		dText:ClearAllPoints()
 		if side == "TOP" then
-			dText:SetPoint("BOTTOM", btn, "TOP", 0, -18)
+			dText:SetPoint("BOTTOM", btn, "TOP", 0, -15)
 		elseif side == "BOTTOM" then
-			dText:SetPoint("TOP", btn, "BOTTOM", 0, 18)
+			dText:SetPoint("TOP", btn, "BOTTOM", 0, 15)
+		elseif side == "LEFT" then
+			dText:SetPoint("TOP", btn, "BOTTOM", (outerOffset or 0) > 0.25 and -12 or 0, 14)
 		else
-			dText:SetPoint("TOP", btn, "BOTTOM", 0, 6)
+			dText:SetPoint("TOP", btn, "BOTTOM", (outerOffset or 0) > 0.25 and 12 or 0, 14)
 		end
 		dText:SetAlpha(showTimer and 1 or 0)
 		dText:SetShown(showTimer)
 	end
 	if dBg and dText then
 		dBg:ClearAllPoints()
-		dBg:SetPoint("TOPLEFT", dText, "TOPLEFT", -16, 6)
-		dBg:SetPoint("BOTTOMRIGHT", dText, "BOTTOMRIGHT", 16, -6)
+		dBg:SetPoint("TOPLEFT", dText, "TOPLEFT", -10, 4)
+		dBg:SetPoint("BOTTOMRIGHT", dText, "BOTTOMRIGHT", 10, -4)
 		local showBg = showTimer and (eff.noTimer ~= true)
-		dBg:SetAlpha(showBg and 0.92 or 0)
+		dBg:SetAlpha(showBg and 0.80 or 0)
 		dBg:SetShown(showBg)
 	end
 end
@@ -287,28 +296,14 @@ local function initSlotFrame(btn, entry, isSecondary)
 		end
 	end
 
-	-- Only bind SetDurationText on the primary slot (btnA), never duplicate timers on secondary slot (btnB)!
+	-- Hide duration text until configureButtonVisuals binds and enables it on the designated slot!
 	local dText = appBar.durationText
 	if dText then
-		if (not isSecondary) and btn.SetDurationText then
-			if not inLockdown() then
-				local fmt = ensureFormatter()
-				if fmt then
-					pcall(btn.SetDurationText, btn, dText, { textFormatter = fmt })
-				else
-					pcall(btn.SetDurationText, btn, dText)
-				end
-			else
-				btn._sfDurationBound = false
-				pendingApply = true
-			end
-		else
-			dText:SetAlpha(0)
-			dText:Hide()
-			if appBar.durationBg then
-				appBar.durationBg:SetAlpha(0)
-				appBar.durationBg:Hide()
-			end
+		dText:SetAlpha(0)
+		dText:Hide()
+		if appBar.durationBg then
+			appBar.durationBg:SetAlpha(0)
+			appBar.durationBg:Hide()
 		end
 	end
 
@@ -327,14 +322,15 @@ local function initSlotFrame(btn, entry, isSecondary)
 		local eff = P.effectiveRule(entry.raw, latestSettings.rules and latestSettings.rules[entry.id])
 		local wantOn = computeWantOn(eff, latestSettings)
 		local outer = eff.outerOffset or entry.autoOuter or 0
+		local timerOnB = wantTimerOnSecondary(eff, outer)
 		if isSecondary then
 			local appsB = (eff.position == "BOTH" and eff.splitByStacks) and 2 or (eff.minStacks or 0)
 			local showGhost = wantOn and eff.position == "BOTH" and eff.splitByStacks == true
-			configureButtonVisuals(btn, entry, true, eff, "RIGHT", outer, latestSettings, false, appsB, showGhost)
+			configureButtonVisuals(btn, entry, true, eff, "RIGHT", outer, latestSettings, timerOnB, appsB, showGhost)
 		else
 			local sideA = (eff.position == "BOTH" or eff.position == "NONE") and "LEFT" or eff.position
 			local appsA = (eff.position == "BOTH" and eff.splitByStacks) and 1 or (eff.minStacks or 0)
-			configureButtonVisuals(btn, entry, false, eff, sideA, outer, latestSettings, true, appsA, false)
+			configureButtonVisuals(btn, entry, false, eff, sideA, outer, latestSettings, not timerOnB, appsA, false)
 		end
 	end
 end
@@ -412,11 +408,12 @@ local function applyEntry(entry, settings)
 	end
 
 	local spentGhostB = (wantOn and pos == "BOTH" and eff.splitByStacks == true)
+	local timerOnB = (entry.btnB ~= nil) and wantTimerOnSecondary(eff, outer)
 	if entry.btnA then
-		configureButtonVisuals(entry.btnA, entry, false, eff, sideA, outer, settings, true, appsA, false)
+		configureButtonVisuals(entry.btnA, entry, false, eff, sideA, outer, settings, not timerOnB, appsA, false)
 	end
 	if entry.btnB then
-		configureButtonVisuals(entry.btnB, entry, true, eff, sideB, outer, settings, false, appsB, spentGhostB)
+		configureButtonVisuals(entry.btnB, entry, true, eff, sideB, outer, settings, timerOnB, appsB, spentGhostB)
 	end
 
 	if not inLockdown() and c and c.SetAuraSlotEnabled then

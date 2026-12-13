@@ -1678,7 +1678,7 @@ local function buildDisplayPage(p)
 	end, 140)
 	stepper(p, L("Yatay Kaydırma X", "Offset X"), 4, -104, "overlayOffsetX", 10, -400, 400, nil, 140)
 	stepper(p, L("Dikey Kaydırma Y", "Offset Y"), 336, -104, "overlayOffsetY", 10, -300, 300, nil, 140)
-	stepper(p, L("Süre Yazı Boyutu", "Timer Size"), 4, -132, "timerSize", 2, 20, 52, function(v)
+	stepper(p, L("Süre Yazı Boyutu", "Timer Size"), 4, -132, "timerSize", 2, 14, 40, function(v)
 		return format("%dpx", math.floor(v + 0.5))
 	end, 140)
 

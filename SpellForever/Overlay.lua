@@ -35,23 +35,23 @@ local function makeFont(name, size, r, g, b, flags, fontFile, shX, shY)
 	return f
 end
 
-local F_TIMER     = makeFont("SpellForeverOvTimer", 32, 1, 0.96, 0.78, "THICKOUTLINE", NUM_FONT, 2, -2)
-local F_TIMER_URG = makeFont("SpellForeverOvTimerUrg", 36, 1, 0.25, 0.18, "THICKOUTLINE", NUM_FONT, 2, -2)
-local F_STACK     = makeFont("SpellForeverOvStack", 24, 1, 0.88, 0.20, "THICKOUTLINE", NUM_FONT, 2, -2)
-local F_KEY       = makeFont("SpellForeverOvKey", 16, 0.94, 0.98, 1, "THICKOUTLINE", NUM_FONT, 1, -1)
-local F_HINT      = makeFont("SpellForeverOvHint", 14, 1, 0.86, 0.30, "THICKOUTLINE", FONT, 1, -1)
-local F_STRIP_T   = makeFont("SpellForeverStripTimer", 16, 1, 1, 1, "THICKOUTLINE", NUM_FONT, 2, -2)
-local F_STRIP_K   = makeFont("SpellForeverStripKey", 11, 0.92, 0.97, 1, "THICKOUTLINE", NUM_FONT, 1, -1)
-local F_STRIP_S   = makeFont("SpellForeverStripStack", 13, 1, 0.88, 0.20, "THICKOUTLINE", NUM_FONT, 1, -1)
+local F_TIMER     = makeFont("SpellForeverOvTimer", 22, 1, 0.96, 0.78, "THICKOUTLINE", NUM_FONT, 2, -2)
+local F_TIMER_URG = makeFont("SpellForeverOvTimerUrg", 25, 1, 0.25, 0.18, "THICKOUTLINE", NUM_FONT, 2, -2)
+local F_STACK     = makeFont("SpellForeverOvStack", 15, 1, 0.88, 0.20, "THICKOUTLINE", NUM_FONT, 1, -1)
+local F_KEY       = makeFont("SpellForeverOvKey", 12, 0.94, 0.98, 1, "OUTLINE", NUM_FONT, 1, -1)
+local F_HINT      = makeFont("SpellForeverOvHint", 12, 1, 0.86, 0.30, "OUTLINE", FONT, 1, -1)
+local F_STRIP_T   = makeFont("SpellForeverStripTimer", 14, 1, 1, 1, "OUTLINE", NUM_FONT, 1, -1)
+local F_STRIP_K   = makeFont("SpellForeverStripKey", 9, 0.92, 0.97, 1, "OUTLINE", FONT, 1, -1)
+local F_STRIP_S   = makeFont("SpellForeverStripStack", 10, 1, 0.88, 0.20, "OUTLINE", NUM_FONT, 1, -1)
 local F_STRIP_HDR = makeFont("SpellForeverStripHdr", 12, 1, 0.86, 0.35, "OUTLINE", FONT, 1, -1)
 
 local function applyTimerFonts(settings)
 	local s = settings or currentSettings
-	local sz = math.max(20, math.min(52, math.floor((s.timerSize or 32) + 0.5)))
+	local sz = math.max(14, math.min(40, math.floor((s.timerSize or 22) + 0.5)))
 	F_TIMER:SetFont(NUM_FONT, sz, "THICKOUTLINE")
-	F_TIMER_URG:SetFont(NUM_FONT, sz + 4, "THICKOUTLINE")
-	F_STACK:SetFont(NUM_FONT, math.max(18, math.floor(sz * 0.76 + 0.5)), "THICKOUTLINE")
-	F_KEY:SetFont(NUM_FONT, math.max(14, math.floor(sz * 0.50 + 0.5)), "THICKOUTLINE")
+	F_TIMER_URG:SetFont(NUM_FONT, sz + 3, "THICKOUTLINE")
+	F_STACK:SetFont(NUM_FONT, math.max(12, math.floor(sz * 0.68 + 0.5)), "THICKOUTLINE")
+	F_KEY:SetFont(NUM_FONT, math.max(10, math.floor(sz * 0.55 + 0.5)), "OUTLINE")
 end
 
 local function formatOverlayTimer(rem)
@@ -72,12 +72,13 @@ local SLOT_KEYS = {
 	"TOP_1", "TOP_2",
 	"BOTTOM_1", "BOTTOM_2",
 }
--- Badge attachment order: LEFT side gets badge for BOTH pairs; TOP/BOTTOM get theirs cleanly.
+-- Alternate BOTH-pair badge sides across layers so concurrent side procs never collide:
+--   Layer 1 -> LEFT_1,  Layer 2 -> RIGHT_2,  Layer 3 -> LEFT_3
 local RENDER_ORDER = {
-	"LEFT_1", "LEFT_2", "LEFT_3",
+	"LEFT_1", "RIGHT_2", "LEFT_3",
 	"TOP_1", "TOP_2",
 	"BOTTOM_1", "BOTTOM_2",
-	"RIGHT_1", "RIGHT_2", "RIGHT_3",
+	"RIGHT_1", "LEFT_2", "RIGHT_3",
 }
 
 local function slotKind(slotKey)
@@ -160,38 +161,38 @@ local function createSlotFrame(slotKey)
 		end
 	end
 
-	-- Clean floating text badge (bold countdown + soft dark Timer_Pill halo + optional keybind / stance hint)
+	-- Clean floating text badge (crisp countdown + tight dark Timer_Pill halo + optional keybind / stance hint)
 	local badge = CreateFrame("Frame", nil, f)
 	badge:EnableMouse(false)
-	badge:SetSize(140, 56)
+	badge:SetSize(120, 28)
 	badge:SetFrameLevel(f:GetFrameLevel() + 10)
 	if side == "LEFT" then
-		badge:SetPoint("TOP", f, "BOTTOM", -6, 8)
+		badge:SetPoint("TOP", f, "BOTTOM", (layer >= 2) and -12 or 0, 14)
 	elseif side == "RIGHT" then
-		badge:SetPoint("TOP", f, "BOTTOM", 6, 8)
+		badge:SetPoint("TOP", f, "BOTTOM", (layer >= 2) and 12 or 0, 14)
 	elseif side == "TOP" then
-		badge:SetPoint("BOTTOM", f, "TOP", 0, -16)
+		badge:SetPoint("BOTTOM", f, "TOP", 0, -18)
 	else
-		badge:SetPoint("TOP", f, "BOTTOM", 0, 16)
+		badge:SetPoint("TOP", f, "BOTTOM", 0, 18)
 	end
 	f.badge = badge
 
 	local timer = badge:CreateFontString(nil, "OVERLAY")
 	timer:SetFontObject(F_TIMER)
-	timer:SetPoint("CENTER", badge, "CENTER", 0, 2)
+	timer:SetPoint("CENTER", badge, "CENTER", 0, 0)
 	badge.timer = timer
 
 	local timerBg = badge:CreateTexture(nil, "BACKGROUND")
 	timerBg:SetTexture(ns.TEX and ns.TEX.timer_pill or WHITE8)
-	timerBg:SetPoint("TOPLEFT", timer, "TOPLEFT", -16, 6)
-	timerBg:SetPoint("BOTTOMRIGHT", timer, "BOTTOMRIGHT", 16, -6)
-	timerBg:SetVertexColor(1, 1, 1, 0.92)
+	timerBg:SetPoint("TOPLEFT", timer, "TOPLEFT", -10, 4)
+	timerBg:SetPoint("BOTTOMRIGHT", timer, "BOTTOMRIGHT", 10, -4)
+	timerBg:SetVertexColor(1, 1, 1, 0.80)
 	timerBg:Hide()
 	badge.timerBg = timerBg
 
 	local stack = badge:CreateFontString(nil, "OVERLAY")
 	stack:SetFontObject(F_STACK)
-	stack:SetPoint("BOTTOM", timer, "TOP", 0, 1)
+	stack:SetPoint("BOTTOM", timer, "TOP", 0, 2)
 	badge.stack = stack
 
 	local key = badge:CreateFontString(nil, "OVERLAY")
@@ -201,7 +202,7 @@ local function createSlotFrame(slotKey)
 
 	local hint = badge:CreateFontString(nil, "OVERLAY")
 	hint:SetFontObject(F_HINT)
-	hint:SetPoint("TOP", timer, "BOTTOM", 0, -1)
+	hint:SetPoint("TOP", timer, "BOTTOM", 0, -2)
 	badge.hint = hint
 
 	f:Hide()
@@ -351,17 +352,17 @@ local function createStripSlot(index)
 
 	local timer = btn:CreateFontString(nil, "OVERLAY")
 	timer:SetFontObject(F_STRIP_T)
-	timer:SetPoint("CENTER", icon, "CENTER", 0, 1)
+	timer:SetPoint("CENTER", icon, "CENTER", 0, 0)
 	btn.timer = timer
 
 	local key = btn:CreateFontString(nil, "OVERLAY")
 	key:SetFontObject(F_STRIP_K)
-	key:SetPoint("TOPLEFT", icon, "TOPLEFT", 2, -1)
+	key:SetPoint("TOPLEFT", icon, "TOPLEFT", 1, -1)
 	btn.key = key
 
 	local stack = btn:CreateFontString(nil, "OVERLAY")
 	stack:SetFontObject(F_STRIP_S)
-	stack:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 1)
+	stack:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 0)
 	btn.stack = stack
 
 	btn:Hide()
@@ -375,9 +376,9 @@ function Overlay.layoutStrip(settings)
 	local sz, pad = preset.icon, preset.pad
 
 	strip:SetSize(STRIP_MAX * (sz + pad) + pad, sz + pad * 2)
-	F_STRIP_T:SetFont(NUM_FONT, preset.font + 3, "THICKOUTLINE")
-	F_STRIP_K:SetFont(NUM_FONT, math.max(10, preset.font - 2), "THICKOUTLINE")
-	F_STRIP_S:SetFont(NUM_FONT, preset.font, "THICKOUTLINE")
+	F_STRIP_T:SetFont(NUM_FONT, preset.font + 1, "OUTLINE")
+	F_STRIP_K:SetFont(FONT, math.max(9, preset.font - 4), "OUTLINE")
+	F_STRIP_S:SetFont(NUM_FONT, math.max(10, preset.font - 3), "OUTLINE")
 
 	for i = 1, STRIP_MAX do
 		local slot = stripSlots[i]
@@ -669,7 +670,7 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, showStripG
 		local assigned = P.assignSlots(activeList)
 		local badgedRule = {}
 
-		-- Order matters: badge attaches once per unique activation (LEFT_k for BOTH pairs, never duplicated on RIGHT_k!)
+		-- Order matters: badge attaches once per unique activation (alternating LEFT_1 / RIGHT_2 / LEFT_3 so side procs never collide!)
 		for _, slotKey in ipairs(RENDER_ORDER) do
 			local act = assigned[slotKey]
 			local f = slotFrames[slotKey]
@@ -718,9 +719,9 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, showStripG
 					f.badge.key:ClearAllPoints()
 					f.badge.hint:ClearAllPoints()
 					if tStr ~= "" then
-						f.badge.stack:SetPoint("BOTTOM", f.badge.timer, "TOP", 0, 1)
+						f.badge.stack:SetPoint("BOTTOM", f.badge.timer, "TOP", 0, 2)
 						f.badge.key:SetPoint("LEFT", f.badge.timer, "RIGHT", 4, 0)
-						f.badge.hint:SetPoint("TOP", f.badge.timer, "BOTTOM", 0, -1)
+						f.badge.hint:SetPoint("TOP", f.badge.timer, "BOTTOM", 0, -2)
 					else
 						f.badge.stack:SetPoint("BOTTOM", f.badge, "CENTER", 0, 2)
 						f.badge.key:SetPoint("CENTER", f.badge, "CENTER", 0, 0)
