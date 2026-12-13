@@ -958,6 +958,9 @@ local function buildSpellsPage(p)
 			if not raw then return end
 			local eff = P.effectiveRule(raw, db.rules and db.rules[r.ruleId])
 			local nxt = nextInCatalog(ns.SOUNDS, eff.sound)
+			if nxt ~= "none" and db and not db.soundEnabled then
+				db.soundEnabled = true
+			end
 			Core.setRuleOverride(r.ruleId, "sound", nxt)
 			Core.playSound(nxt, true)
 		end, true)
@@ -1777,7 +1780,7 @@ local function buildSettingsPage(p)
 	check(p, L("Spell Forever Aktif", "Enable Spell Forever"), 0, -24, "enabled")
 	check(p, L("Sadece Savaşta Göster (Combat Only)", "Show Only in Combat"), 0, -50, "combatOnly")
 	check(p, L("Grup / Raid Burst Auralarını da Göster (Bloodlust, Heroism vb.)", "Also Track Party/Raid Burst Buffs (Bloodlust, Heroism, custom)"), 0, -76, "showBurst")
-	check(p, L("Sesli Uyarılar Aktif", "Enable Proc Sound Alerts"), 0, -102, "soundEnabled")
+	check(p, L("Ekstra Proc Sesleri (kapalı = oyunun orijinal sesleri)", "Extra Proc Sound Alerts (off = original game sounds)"), 0, -102, "soundEnabled")
 	stepper(p, L("Ses Bekleme Süresi", "Sound Throttle"), 4, -132, "soundThrottle", 0.2, 0.2, 5.0, function(v)
 		return format("%.1fs", v)
 	end, 168)

@@ -299,7 +299,11 @@ fire("UNIT_AURA", "player")
 expect(ns.Overlay.getVisibleSlotCount() == 4, "Hot Streak (L1+R1) + Fingers of Frost (spaced L2+R2) show 4 concentric side slots")
 expect(ns.Overlay.isStripShown() == true, "Active Proc Strip shown in combat")
 expect(ns.Glow.getActiveCount() == 2, "Zero-taint glow lights BOTH Pyroblast button and Ice Lance macro button")
-expect(#playedSounds >= 1, "Proc sound fired on Hot Streak")
+expect(#playedSounds == 0, "Default procs keep original WoW audio (zero extra addon sounds)")
+ns.Core.db().soundEnabled = true
+ns.Core.playSound("proc")
+expect(#playedSounds == 1, "Optional extra proc chime still works cleanly when user opts in")
+ns.Core.db().soundEnabled = false
 expectNoCombatViolations("zero combat lockdown violations while glowing protected ActionButtons in combat!")
 
 -- Scenario 2: Live Buff Catcher captures recent buffs & creates 1-click custom rule

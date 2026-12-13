@@ -1326,7 +1326,7 @@ function Core.addCustomRule(spec)
 		art = spec.art or "arcane",
 		position = spec.position or "BOTH",
 		color = spec.color or { 0.45, 0.80, 1.00 },
-		sound = spec.sound or "proc",
+		sound = spec.sound or "none",
 		minStacks = tonumber(spec.minStacks) or 0,
 		priority = 95,
 		defaultEnabled = true,
@@ -1645,6 +1645,11 @@ on("PLAYER_LOGIN", function()
 		-- One-time rebalance so profiles that stored the old 32px default get the crisper 22px proportion
 		if db.timerSize == 32 then db.timerSize = ns.DEFAULTS.timerSize end
 		db.timerSizeBalancedV5 = true
+	end
+	if not db.origProcSoundsV6 then
+		-- One-time upgrade so existing profiles keep WoW's original built-in proc sounds untouched by default
+		db.soundEnabled = false
+		db.origProcSoundsV6 = true
 	end
 	ns.lang = db.lang
 	ns.realLetters = db.realLetters

@@ -423,7 +423,7 @@ ns.CLASS_CURSOR_PRESETS = {
 
 -- Safe SoundKit / numeric sound IDs supported across Classic Era, WoW Forever, and Retail.
 ns.SOUNDS = {
-	{ id = "none",  name = "Silent",       nameTr = "Sessiz",         kit = nil, fallback = nil },
+	{ id = "none",  name = "Original",     nameTr = "Orijinal",       kit = nil, fallback = nil },
 	{ id = "proc",  name = "Spell Chime",  nameTr = "Büyü Çanı",      kit = "UI_POWER_AURA_GENERIC", fallback = 3175 },
 	{ id = "bell",  name = "Golden Bell",  nameTr = "Altın Zil",      kit = "READY_CHECK",           fallback = 8960 },
 	{ id = "alert", name = "Alert Ping",   nameTr = "Uyarı Sesi",     kit = "MAP_PING",              fallback = 3175 },
@@ -463,7 +463,7 @@ ns.RULES = {
 		art = "blizz_fire", position = "BOTH", color = { 1.00, 0.44, 0.12 },
 		castTimeRatio = { spellId = 11366, refSpellId = 133, cut = 0.46 },
 		outerOffset = 0,
-		priority = 100, sound = "proc", defaultEnabled = true,
+		priority = 100, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "mage_fingers_of_frost",
@@ -481,7 +481,7 @@ ns.RULES = {
 		splitByStacks = true,
 		outerOffset = 0,
 		estDuration = 15,
-		priority = 98, sound = "proc", maxStacks = 2, defaultEnabled = true,
+		priority = 98, sound = "none", maxStacks = 2, defaultEnabled = true,
 	},
 	{
 		id = "mage_shatter_frozen",
@@ -514,7 +514,7 @@ ns.RULES = {
 		art = "blizz_arcane", position = "BOTH", color = { 0.72, 0.45, 1.00 },
 		outerOffset = 0.56,
 		estDuration = 15,
-		priority = 95, sound = "proc", defaultEnabled = true,
+		priority = 95, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "mage_clearcasting",
@@ -530,7 +530,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_ManaBurn",
 		art = "blizz_top_generic", position = "TOP", color = { 0.42, 0.80, 1.00 },
 		outerOffset = 0.48,
-		priority = 86, sound = "alert", defaultEnabled = true,
+		priority = 86, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "mage_wake_of_fire",
@@ -547,7 +547,7 @@ ns.RULES = {
 		art = "blizz_blood", position = "BOTH", color = { 1.00, 0.54, 0.16 },
 		outerOffset = 0.56,
 		estDuration = 10,
-		priority = 94, sound = "proc", defaultEnabled = true,
+		priority = 94, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "mage_presence_of_mind",
@@ -564,7 +564,7 @@ ns.RULES = {
 		art = "blizz_top_serendipity", position = "TOP", color = { 0.62, 0.78, 1.00 },
 		outerOffset = 0.48,
 		noTimer = true,
-		priority = 92, sound = "proc", defaultEnabled = true,
+		priority = 92, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "mage_wits_end",
@@ -580,7 +580,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Spell_Arcane_Arcane04",
 		art = "blizz_clearcast", position = "LEFT", color = { 0.80, 0.48, 1.00 },
 		outerOffset = 0.56,
-		priority = 84, sound = "alert", defaultEnabled = true,
+		priority = 84, sound = "none", defaultEnabled = true,
 	},
 
 	-- ==================== WARRIOR (4 verified Forever / Era procs) ====================
@@ -601,7 +601,7 @@ ns.RULES = {
 		iconSpellId = 7384,
 		fallbackIcon = "Interface\\Icons\\Ability_MeleeDamage",
 		art = "blizz_raging", position = "BOTH", color = { 1.00, 0.72, 0.18 },
-		priority = 100, sound = "blade", defaultEnabled = true,
+		priority = 100, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "war_execute",
@@ -617,7 +617,7 @@ ns.RULES = {
 		iconSpellId = 5308,
 		fallbackIcon = "Interface\\Icons\\INV_Sword_48",
 		art = "blizz_top_berserk", position = "TOP", color = { 0.98, 0.18, 0.18 },
-		priority = 98, sound = "horn", defaultEnabled = true,
+		priority = 98, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "war_revenge",
@@ -636,7 +636,7 @@ ns.RULES = {
 		iconSpellId = 6572,
 		fallbackIcon = "Interface\\Icons\\Ability_Warrior_Revenge",
 		art = "blizz_sword", position = "LEFT", color = { 0.95, 0.62, 0.22 },
-		priority = 94, sound = "blade", defaultEnabled = true,
+		priority = 94, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "war_victory_rush",
@@ -651,7 +651,7 @@ ns.RULES = {
 		iconSpellId = 34428,
 		fallbackIcon = "Interface\\Icons\\Ability_Warrior_Devastate",
 		art = "blizz_top_predatory", position = "BOTTOM", color = { 0.45, 0.96, 0.44 },
-		priority = 84, sound = "alert", defaultEnabled = true,
+		priority = 84, sound = "none", defaultEnabled = true,
 	},
 
 	-- ==================== ROGUE (4 verified Forever / Era procs) ====================
@@ -670,7 +670,7 @@ ns.RULES = {
 		iconSpellId = 14251,
 		fallbackIcon = "Interface\\Icons\\Ability_Warrior_Challange",
 		art = "blizz_sudden", position = "BOTH", color = { 1.00, 0.90, 0.24 },
-		priority = 100, sound = "blade", defaultEnabled = true,
+		priority = 100, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "rog_combo_5",
@@ -686,7 +686,7 @@ ns.RULES = {
 		iconSpellId = 2098,
 		fallbackIcon = "Interface\\Icons\\Ability_Rogue_Eviscerate",
 		art = "blizz_top_berserk", position = "TOP", color = { 1.00, 0.82, 0.20 },
-		priority = 90, sound = "alert", defaultEnabled = true,
+		priority = 90, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "rog_ghostly_strike",
@@ -701,7 +701,7 @@ ns.RULES = {
 		iconSpellId = 14278,
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_Curse",
 		art = "blizz_blood", position = "RIGHT", color = { 0.86, 0.42, 1.00 },
-		priority = 86, sound = "proc", defaultEnabled = true,
+		priority = 86, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "rog_remorseless",
@@ -733,7 +733,7 @@ ns.RULES = {
 		iconSpellId = 686,
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_Twilight",
 		art = "blizz_nightfall", position = "BOTH", color = { 0.72, 0.32, 1.00 },
-		priority = 100, sound = "proc", defaultEnabled = true,
+		priority = 100, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "lock_decimation",
@@ -748,7 +748,7 @@ ns.RULES = {
 		iconSpellId = 6353,
 		fallbackIcon = "Interface\\Icons\\Spell_Fire_Fireball02",
 		art = "blizz_top_feltop", position = "TOP", color = { 1.00, 0.24, 0.24 },
-		priority = 97, sound = "proc", defaultEnabled = true,
+		priority = 97, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "lock_drain_soul",
@@ -782,7 +782,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Spell_Holy_SurgeOfLight",
 		art = "blizz_holy", position = "BOTH", color = { 1.00, 0.94, 0.62 },
 		estDuration = 10,
-		priority = 98, sound = "proc", defaultEnabled = true,
+		priority = 98, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "pri_inner_focus",
@@ -798,7 +798,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Spell_Frost_WindWalkOn",
 		art = "blizz_top_handlight", position = "TOP", color = { 1.00, 0.96, 0.72 },
 		noTimer = true,
-		priority = 92, sound = "proc", defaultEnabled = true,
+		priority = 92, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "pri_blackout",
@@ -814,7 +814,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_GatherShadows",
 		art = "blizz_top_backlash", position = "TOP", color = { 0.68, 0.30, 1.00 },
 		outerOffset = 0.48,
-		priority = 88, sound = "alert", defaultEnabled = true,
+		priority = 88, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "pri_focused_casting",
@@ -847,7 +847,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Spell_Arcane_StarFire",
 		art = "blizz_whitetiger", position = "BOTH", color = { 0.56, 0.78, 1.00 },
 		estDuration = 15,
-		priority = 100, sound = "proc", defaultEnabled = true,
+		priority = 100, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "dru_omen_of_clarity",
@@ -862,7 +862,7 @@ ns.RULES = {
 		iconSpellId = 16870,
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_ManaBurn",
 		art = "blizz_top_predatory", position = "TOP", color = { 0.34, 0.96, 0.48 },
-		priority = 98, sound = "proc", defaultEnabled = true,
+		priority = 98, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "dru_natures_grace",
@@ -893,7 +893,7 @@ ns.RULES = {
 		iconSpellId = 22568,
 		fallbackIcon = "Interface\\Icons\\Ability_Druid_FerociousBite",
 		art = "blizz_top_berserk", position = "BOTTOM", color = { 1.00, 0.52, 0.18 },
-		priority = 86, sound = "alert", defaultEnabled = true,
+		priority = 86, sound = "none", defaultEnabled = true,
 	},
 
 	-- ==================== SHAMAN (4 verified Forever / Era procs) ====================
@@ -913,7 +913,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Spell_Shaman_MaelstromWeapon",
 		art = "blizz_whitetiger", position = "BOTH", color = { 0.22, 0.78, 1.00 },
 		estDuration = 30,
-		priority = 100, sound = "proc", defaultEnabled = true,
+		priority = 100, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "sha_em_ns",
@@ -930,7 +930,7 @@ ns.RULES = {
 		art = "blizz_top_stars", position = "TOP", color = { 0.45, 0.86, 1.00 },
 		outerOffset = 0.48,
 		noTimer = true,
-		priority = 94, sound = "proc", defaultEnabled = true,
+		priority = 94, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "sha_clearcasting",
@@ -945,7 +945,7 @@ ns.RULES = {
 		iconSpellId = 16246,
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_ManaBurn",
 		art = "blizz_top_maelstrom", position = "TOP", color = { 0.30, 0.70, 1.00 },
-		priority = 92, sound = "alert", defaultEnabled = true,
+		priority = 92, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "sha_eye_of_the_storm",
@@ -978,7 +978,7 @@ ns.RULES = {
 		iconSpellId = 24275,
 		fallbackIcon = "Interface\\Icons\\Ability_ThunderClap",
 		art = "blizz_top_handlight", position = "TOP", color = { 1.00, 0.82, 0.24 },
-		priority = 100, sound = "bell", defaultEnabled = true,
+		priority = 100, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "pal_infusion_of_light",
@@ -994,7 +994,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Ability_Paladin_InfusionofLight",
 		art = "blizz_holy", position = "BOTH", color = { 1.00, 0.78, 0.68 },
 		estDuration = 15,
-		priority = 96, sound = "proc", defaultEnabled = true,
+		priority = 96, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "pal_unsealed_wrath",
@@ -1012,7 +1012,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Ability_Paladin_ArtofWar",
 		art = "blizz_artofwar", position = "BOTH", color = { 1.00, 0.86, 0.34 },
 		outerOffset = 0.56,
-		priority = 95, sound = "proc", defaultEnabled = true,
+		priority = 95, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "pal_divine_favor",
@@ -1029,7 +1029,7 @@ ns.RULES = {
 		art = "blizz_top_serendipity", position = "TOP", color = { 1.00, 0.94, 0.56 },
 		outerOffset = 0.48,
 		noTimer = true,
-		priority = 92, sound = "bell", defaultEnabled = true,
+		priority = 92, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "pal_exorcism_target",
@@ -1074,7 +1074,7 @@ ns.RULES = {
 		iconSpellId = 19306,
 		fallbackIcon = "Interface\\Icons\\Ability_Warrior_Challange",
 		art = "blizz_nature", position = "BOTH", color = { 0.58, 0.94, 0.34 },
-		priority = 100, sound = "blade", defaultEnabled = true,
+		priority = 100, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "hun_mongoose_bite",
@@ -1091,7 +1091,7 @@ ns.RULES = {
 		iconSpellId = 1495,
 		fallbackIcon = "Interface\\Icons\\Ability_Hunter_SwiftStrike",
 		art = "blizz_feral", position = "LEFT", color = { 0.48, 0.88, 0.34 },
-		priority = 96, sound = "blade", defaultEnabled = true,
+		priority = 96, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "hun_quick_shots",
@@ -1123,7 +1123,7 @@ ns.RULES = {
 		glowSpellNames = {},
 		fallbackIcon = "Interface\\Icons\\Spell_Arcane_StarFire",
 		art = "blizz_top_stars", position = "TOP", color = { 0.74, 0.88, 1.00 },
-		priority = 78, sound = "alert", defaultEnabled = true,
+		priority = 78, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "all_bloodlust",
@@ -1138,7 +1138,7 @@ ns.RULES = {
 		iconSpellId = 2825,
 		fallbackIcon = "Interface\\Icons\\Spell_Nature_BloodLust",
 		art = "blizz_top_impact", position = "TOP", color = { 1.00, 0.28, 0.22 },
-		priority = 75, sound = "horn", defaultEnabled = false,
+		priority = 75, sound = "none", defaultEnabled = false,
 	},
 	{
 		id = "all_crusader",
@@ -1189,8 +1189,8 @@ ns.DEFAULTS = {
 	stripSize = "medium", -- "small" | "medium" | "large"
 	stripLocked = false,
 	stripPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = -135 },
-	-- Sound settings
-	soundEnabled = true,
+	-- Sound settings (off by default so WoW's original spell proc sounds play untouched)
+	soundEnabled = false,
 	soundThrottle = 1.2,
 	-- Mouse Cursor HUD settings (unified across all classes/characters unless user explicitly picks class_auto)
 	cursorEnabled = true,
