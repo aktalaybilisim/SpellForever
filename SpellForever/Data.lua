@@ -563,6 +563,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Spell_Nature_EnchantArmor",
 		art = "blizz_top_serendipity", position = "TOP", color = { 0.62, 0.78, 1.00 },
 		outerOffset = 0.48,
+		noTimer = true,
 		priority = 92, sound = "proc", defaultEnabled = true,
 	},
 	{
@@ -796,6 +797,7 @@ ns.RULES = {
 		iconSpellId = 14751,
 		fallbackIcon = "Interface\\Icons\\Spell_Frost_WindWalkOn",
 		art = "blizz_top_handlight", position = "TOP", color = { 1.00, 0.96, 0.72 },
+		noTimer = true,
 		priority = 92, sound = "proc", defaultEnabled = true,
 	},
 	{
@@ -927,6 +929,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Spell_Nature_WispHeal",
 		art = "blizz_top_stars", position = "TOP", color = { 0.45, 0.86, 1.00 },
 		outerOffset = 0.48,
+		noTimer = true,
 		priority = 94, sound = "proc", defaultEnabled = true,
 	},
 	{
@@ -1025,6 +1028,7 @@ ns.RULES = {
 		fallbackIcon = "Interface\\Icons\\Spell_Holy_Heal",
 		art = "blizz_top_serendipity", position = "TOP", color = { 1.00, 0.94, 0.56 },
 		outerOffset = 0.48,
+		noTimer = true,
 		priority = 92, sound = "bell", defaultEnabled = true,
 	},
 	{
