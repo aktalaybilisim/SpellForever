@@ -13,7 +13,7 @@ World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştiri
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Sürüm 0.1.1. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
+Sürüm 0.1.2. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
 
 ---
 
@@ -90,7 +90,7 @@ Sürüm 0.1.1. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
   - **2 -> 1 Yükte Solgun Siluet:** *Fingers of Frost* gibi 2 yüklü proc'larda her iki taraf parlak yanar; ilk büyü atıldığında harcanan taraf aniden kaybolmak yerine **solgun bir siluete (`%34`)** dönüşür, kalan son yük parlak kalır.
   - **Gizli Değer Güvenli `Hot Streak` & `Maelstrom Weapon` Algılama:** Savaşta `Pyroblast`/`Fireball` cast süresi oranıyla *Hot Streak*'i ve anında/bedava büyü kontrolüyle 5 yük *Maelstrom Weapon*'ı yakalar.
 - **Blizzard Cooldown Manager İkonlarını Otomatik Gizleme:** Spell Forever aktifken Blizzard'ın kafa karıştıran `BuffIconCooldownViewer` / `BuffBarCooldownViewer` ikonlarını güvenli `SetAlpha(0)` ile gizler (Edit Mode açıldığında veya eklenti kapatıldığında anında geri gelir; **Görünüm** sekmesinden açıp kapatabilirsiniz).
-- **Mesafeli Çok Katmanlı Yerleşim & Tek Tıkla Spec Setleri:** Aynı anda birden fazla yan proc geldiğinde üst üste binmek yerine mesafeli yan yana katmanlarda (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`) dizilir. Her sınıf için ayrı skill görsellerine sahip tek tıkla Spec Setleri hazırdır.
+- **Mesafeli Çok Katmanlı Yerleşim, Net Geri Sayım Sayaçları & Tek Tıkla Spec Setleri:** Aynı anda birden fazla yan proc geldiğinde üst üste binmek yerine mesafeli yan yana katmanlarda (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`) dizilir; 1. katman sayacı solda, 2. katman sayacı sağda açılarak sıfır çakışma sağlar. Yumuşak koyu kapsüllü kalın `FRIZQT__` sayaçlar ve **Görünüm** sekmesindeki canlı **Süre Yazı Boyutu** (`14px`–`40px`) ayarıyla her zemin üstünde rahatça okunur. Her sınıf için ayrı skill görsellerine sahip tek tıkla Spec Setleri hazırdır.
 - **Duruş Farkındalıklı Reaktif ve Execute Pencereleri:** Kısıtlı `COMBAT_LOG_EVENT_UNFILTERED` olmadan `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) ve `UNIT_SPELLCAST_SUCCEEDED` üzerinden *Overpower*, *Revenge*, *Riposte*, *Counterattack* ve *Mongoose Bite* için tam 5 sn pencere + *Battle Stance / Defensive Stance* ipucu verir.
 - **Sıfır-Taint Aksiyon Barı Parlatma:** Blizzard barları, **Bartender4**, **ElvUI**, **Dominos** ve **Makro** (`#showtooltip`) butonları için 4 animasyonlu parlama stili (`Klasik Parlama`, `Piksel Çerçeve`, `Yıldız Parıltısı`, `Yumuşak Nabız`).
 - **Sürüklenebilir Aktif Proc Çubuğu, Canlı Buff Yakalayıcı ve Oturum İstatistikleri:** Net piksel boyutlu Proc Çubuğu (`Küçük` / `Orta` / `Büyük`), tek tıkla özel proc/trinket ekleyen Canlı Buff Yakalayıcı ve tepki süresi / kullanım verimi analizi.

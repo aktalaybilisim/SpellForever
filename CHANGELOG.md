@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2
+
+- **Crisp, Balanced Countdown Timers (`Templates.xml`, `AuraEngine.lua`, `Overlay.lua`, `UI.lua`):**
+  - Replaced thin small countdown text with bold `FRIZQT__.TTF` `THICKOUTLINE` + drop shadow, `"s"` suffix (`12s`), and a soft-feathered dark obsidian `Timer_Pill.tga` halo so remaining durations stay effortlessly legible over any bright raid or dungeon background.
+  - Added a live **Timer Size** (`14px`–`40px`, default `22px`) stepper on the **Display** tab that updates both native `AuraEngine` timers and Lua overlays immediately (with a one-time `timerSizeBalancedV5` rebalance for profiles that tested `32px`).
+  - **Zero Side-Arc Badge Collisions:** Alternating side placement assigns Layer 1 side badges to the **Left** arc and Layer 2 side badges to the **Right** arc across both `Overlay.lua` and `AuraEngine.lua`, eliminating horizontal overlap when multiple side procs fire together; Top/Bottom crown timers sit snugly above/below the glowing arch crest.
+  - **Clean Active Proc Strip Numerals:** Rebalanced strip tile timer, keybind, and stack fonts (`OUTLINE`) so corner keybinds and stacks never touch the centered countdown.
+  - Suppressed empty timer pill backdrops on untimed next-spell buffs (*Presence of Mind*, *Inner Focus*, *Elemental Mastery / Nature's Swiftness*, *Divine Favor*).
+
 ## 0.1.1
 
 - **Smart Blizzard-Compatible Mouse HUD (`CursorHUD.lua`, `UI.lua`):**

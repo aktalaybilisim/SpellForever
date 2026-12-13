@@ -13,7 +13,7 @@ An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Version 0.1.1. Everything runs inside the game. No external desktop app and no internet connection required.
+Version 0.1.2. Everything runs inside the game. No external desktop app and no internet connection required.
 
 ---
 
@@ -90,7 +90,7 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
   - **Dimmed Spent-Stack Silhouette (2 -> 1 Stacks):** On 2-charge procs like *Fingers of Frost*, both sides light brightly at 2 stacks; spending 1 stack dims the spent side into a clean faded silhouette (`~34%`) instead of vanishing abruptly, while the remaining stack stays bright until spent.
   - **Secret-Safe `Hot Streak` & `Maelstrom Weapon` Detection:** Tracks *Hot Streak* via cast-time ratio (`Pyroblast` vs `Fireball`) and 5-stack *Maelstrom Weapon* via instant/zero-cost spell checks even in locked combat.
 - **Hide Duplicate Blizzard Cooldown Manager Icons:** Automatically fades Blizzard's `BuffIconCooldownViewer` / `BuffBarCooldownViewer` via zero-taint `SetAlpha(0)` while Spell Forever is active (restores immediately when Edit Mode opens or disabled; toggleable in **Display**).
-- **Concentric Spaced Multi-Layer Layout & 1-Click Spec Sets:** Multiple simultaneous side procs sit side-by-side in spaced concentric rings (`LEFT_1..3` / `RIGHT_1..3`) and stacked crowns (`TOP_1..2` / `BOTTOM_1..2`) without stealing each other's slots. Every class also gets 1-click Spec Sets (*Frost*, *Fire*, *Arcane*, *Frostfire*, *Arms*, *Fury*, *Prot*, etc.) with distinct art per skill.
+- **Concentric Spaced Multi-Layer Layout, Crisp Countdown Timers & 1-Click Spec Sets:** Multiple simultaneous side procs sit side-by-side in spaced concentric rings (`LEFT_1..3` / `RIGHT_1..3`) and stacked crowns (`TOP_1..2` / `BOTTOM_1..2`) without stealing each other's slots, with alternating Left/Right badge placement so simultaneous side timers never collide. Bold `FRIZQT__` countdown timers with a soft-feathered dark `Timer_Pill` halo and live **Timer Size** (`14px`–`40px`) stepper on the **Display** tab keep every second readable over any terrain. Every class also gets 1-click Spec Sets (*Frost*, *Fire*, *Arcane*, *Frostfire*, *Arms*, *Fury*, *Prot*, etc.) with distinct art per skill.
 - **Stance-Aware Reactive & Execute Windows:** Tracks `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) and `UNIT_SPELLCAST_SUCCEEDED` (never registers restricted `COMBAT_LOG_EVENT_UNFILTERED`) for exact 5-second windows on *Overpower*, *Revenge*, *Riposte*, *Counterattack*, and *Mongoose Bite* — including *Battle Stance* / *Defensive Stance* hints.
 - **Zero-Taint Action Bar Glow Engine:** 4 selectable animated glow styles (`Blizzard Glow`, `Pixel Chase`, `Autocast Sparkle`, `Soft Pulse`) supporting Blizzard bars, **Bartender4**, **ElvUI**, **Dominos**, and **Macros** (`#showtooltip`). Uses screen-coordinate overlays parented to `UIParent` and never touches Blizzard's secure buttons.
 - **Draggable Active Proc Strip, Live Buff Catcher & Session Analytics:** Crisp pixel-preset Active Proc Strip (`Small` / `Medium` / `Large`), 1-click Live Buff Catcher for custom WoW Forever procs/trinkets, and Session Proc Reaction Analytics (fired, used, expired, efficiency %, avg reaction time).
