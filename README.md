@@ -13,7 +13,7 @@ An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Version 0.1.2. Everything runs inside the game. No external desktop app and no internet connection required.
+Version 0.1.3. Everything runs inside the game. No external desktop app and no internet connection required.
 
 ---
 

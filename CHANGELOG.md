@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- **Preserve Original WoW Spell Proc Sounds by Default (`Data.lua`, `Core.lua`, `Parser.lua`, `UI.lua`):**
+  - All 42 built-in class rules, dynamic server overlays, and newly added custom rules now default to `"none"` (**Original** / **Orijinal**), and `soundEnabled` defaults to `false` so WoW's native spell proc audio plays untouched out of the box.
+  - Added a one-time `origProcSoundsV6` migration so existing saved profiles switch cleanly to original game sounds on `/reload`.
+  - Optional extra alert chimes remain available per spell on the **Spells** tab (picking any non-Original sound on a rule automatically enables extra alerts only for that spell, while all other spells stay on Original game audio).
+
 ## 0.1.2
 
 - **Crisp, Balanced Countdown Timers (`Templates.xml`, `AuraEngine.lua`, `Overlay.lua`, `UI.lua`):**
