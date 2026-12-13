@@ -58,7 +58,7 @@ local function ensureFormatter()
 				threshold = 0,
 				step = 1,
 				rounding = (Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Up) or 0,
-				format = "%.0f",
+				format = "%.0fs",
 			})
 			durationFormatter = fmt
 		end
@@ -224,19 +224,33 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		pendingApply = true
 	end
 
-	-- Clean single countdown text on primary slot ONLY (alpha=0 guarantees Blizzard internal :Show() never leaks it!)
+	-- Clean single countdown text on primary slot ONLY (bold FRIZQT__ THICKOUTLINE + soft dark Timer_Pill halo; alpha=0 guarantees Blizzard internal :Show() never leaks it!)
 	local dText = appBar.durationText
+	local dBg = appBar.durationBg
 	if dText then
+		local tSize = math.max(20, math.min(52, math.floor((settings.timerSize or 32) + 0.5)))
+		if dText.SetFont then pcall(dText.SetFont, dText, "Fonts\\FRIZQT__.TTF", tSize, "THICKOUTLINE") end
+		if dText.SetTextColor then pcall(dText.SetTextColor, dText, 1, 0.96, 0.78, 1) end
+		if dText.SetShadowColor then pcall(dText.SetShadowColor, dText, 0, 0, 0, 1) end
+		if dText.SetShadowOffset then pcall(dText.SetShadowOffset, dText, 2, -2) end
 		dText:ClearAllPoints()
 		if side == "TOP" then
-			dText:SetPoint("BOTTOM", btn, "TOP", 0, -6)
+			dText:SetPoint("BOTTOM", btn, "TOP", 0, -18)
 		elseif side == "BOTTOM" then
-			dText:SetPoint("TOP", btn, "BOTTOM", 0, 6)
+			dText:SetPoint("TOP", btn, "BOTTOM", 0, 18)
 		else
-			dText:SetPoint("TOP", btn, "BOTTOM", 0, 10)
+			dText:SetPoint("TOP", btn, "BOTTOM", 0, 6)
 		end
 		dText:SetAlpha(showTimer and 1 or 0)
 		dText:SetShown(showTimer)
+	end
+	if dBg and dText then
+		dBg:ClearAllPoints()
+		dBg:SetPoint("TOPLEFT", dText, "TOPLEFT", -16, 6)
+		dBg:SetPoint("BOTTOMRIGHT", dText, "BOTTOMRIGHT", 16, -6)
+		local showBg = showTimer and (eff.noTimer ~= true)
+		dBg:SetAlpha(showBg and 0.92 or 0)
+		dBg:SetShown(showBg)
 	end
 end
 
@@ -291,6 +305,10 @@ local function initSlotFrame(btn, entry, isSecondary)
 		else
 			dText:SetAlpha(0)
 			dText:Hide()
+			if appBar.durationBg then
+				appBar.durationBg:SetAlpha(0)
+				appBar.durationBg:Hide()
+			end
 		end
 	end
 

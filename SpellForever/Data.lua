@@ -40,6 +40,7 @@ ns.TEX = {
 	glow_spark = OV .. "Glow_Spark",
 	mask_v     = OV .. "Mask_V",
 	mask_h     = OV .. "Mask_H",
+	timer_pill = OV .. "Timer_Pill",
 	-- Mouse Cursor HUD center/ring geometries + sweep mask + 10 comet/sparkle trail particles
 	cursor_rune_ring   = CU .. "Cursor_RuneRing",
 	cursor_reticle     = CU .. "Cursor_Reticle",
@@ -1172,6 +1173,7 @@ ns.DEFAULTS = {
 	overlayOffsetY = 0,
 	overlaySpread = 128,
 	showTimer = true,
+	timerSize = 32,             -- bold countdown font size in px (20..52) across AuraEngine & Overlay
 	showStacks = true,
 	showKeybind = true,
 	urgencySeconds = 2.5,

@@ -9,6 +9,7 @@ local Overlay = {}
 ns.Overlay = Overlay
 
 local FONT = "Fonts\\ARIALN.TTF"
+local NUM_FONT = "Fonts\\FRIZQT__.TTF"
 local WHITE8 = "Interface\\Buttons\\WHITE8X8"
 local ROUND_EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
 local STRIP_MAX = 6
@@ -25,22 +26,38 @@ local currentSettings = {}
 local animTime = 0
 local slotBirth = {}  -- [slotKey] = { id, t } for crisp pop-in animation
 
-local function makeFont(name, size, r, g, b, flags)
+local function makeFont(name, size, r, g, b, flags, fontFile, shX, shY)
 	local f = CreateFont(name)
-	f:SetFont(FONT, size, flags or "OUTLINE")
+	f:SetFont(fontFile or FONT, size, flags or "THICKOUTLINE")
 	f:SetTextColor(r, g, b)
+	if f.SetShadowColor then f:SetShadowColor(0, 0, 0, 1) end
+	if f.SetShadowOffset then f:SetShadowOffset(shX or 2, shY or -2) end
 	return f
 end
 
-local F_TIMER     = makeFont("SpellForeverOvTimer", 20, 1, 0.96, 0.80, "OUTLINE")
-local F_TIMER_URG = makeFont("SpellForeverOvTimerUrg", 22, 1, 0.25, 0.20, "OUTLINE")
-local F_STACK     = makeFont("SpellForeverOvStack", 22, 1, 0.86, 0.22, "OUTLINE")
-local F_KEY       = makeFont("SpellForeverOvKey", 13, 0.92, 0.96, 1, "OUTLINE")
-local F_HINT      = makeFont("SpellForeverOvHint", 13, 1, 0.84, 0.30, "OUTLINE")
-local F_STRIP_T   = makeFont("SpellForeverStripTimer", 14, 1, 1, 1, "OUTLINE")
-local F_STRIP_K   = makeFont("SpellForeverStripKey", 11, 0.90, 0.96, 1, "OUTLINE")
-local F_STRIP_S   = makeFont("SpellForeverStripStack", 13, 1, 0.86, 0.22, "OUTLINE")
-local F_STRIP_HDR = makeFont("SpellForeverStripHdr", 11, 1, 0.86, 0.35, "OUTLINE")
+local F_TIMER     = makeFont("SpellForeverOvTimer", 32, 1, 0.96, 0.78, "THICKOUTLINE", NUM_FONT, 2, -2)
+local F_TIMER_URG = makeFont("SpellForeverOvTimerUrg", 36, 1, 0.25, 0.18, "THICKOUTLINE", NUM_FONT, 2, -2)
+local F_STACK     = makeFont("SpellForeverOvStack", 24, 1, 0.88, 0.20, "THICKOUTLINE", NUM_FONT, 2, -2)
+local F_KEY       = makeFont("SpellForeverOvKey", 16, 0.94, 0.98, 1, "THICKOUTLINE", NUM_FONT, 1, -1)
+local F_HINT      = makeFont("SpellForeverOvHint", 14, 1, 0.86, 0.30, "THICKOUTLINE", FONT, 1, -1)
+local F_STRIP_T   = makeFont("SpellForeverStripTimer", 16, 1, 1, 1, "THICKOUTLINE", NUM_FONT, 2, -2)
+local F_STRIP_K   = makeFont("SpellForeverStripKey", 11, 0.92, 0.97, 1, "THICKOUTLINE", NUM_FONT, 1, -1)
+local F_STRIP_S   = makeFont("SpellForeverStripStack", 13, 1, 0.88, 0.20, "THICKOUTLINE", NUM_FONT, 1, -1)
+local F_STRIP_HDR = makeFont("SpellForeverStripHdr", 12, 1, 0.86, 0.35, "OUTLINE", FONT, 1, -1)
+
+local function applyTimerFonts(settings)
+	local s = settings or currentSettings
+	local sz = math.max(20, math.min(52, math.floor((s.timerSize or 32) + 0.5)))
+	F_TIMER:SetFont(NUM_FONT, sz, "THICKOUTLINE")
+	F_TIMER_URG:SetFont(NUM_FONT, sz + 4, "THICKOUTLINE")
+	F_STACK:SetFont(NUM_FONT, math.max(18, math.floor(sz * 0.76 + 0.5)), "THICKOUTLINE")
+	F_KEY:SetFont(NUM_FONT, math.max(14, math.floor(sz * 0.50 + 0.5)), "THICKOUTLINE")
+end
+
+local function formatOverlayTimer(rem)
+	local raw = P.formatTimer(rem)
+	return raw ~= "" and (raw .. "s") or ""
+end
 
 -- Strict aspect-ratio safety across all 53 overlays (shared with Data.lua):
 -- LEFT / RIGHT (1:2 vertical slots) ONLY use vertical Arc_*.tga textures (never squish a 2:1 crown sideways!).
@@ -143,19 +160,19 @@ local function createSlotFrame(slotKey)
 		end
 	end
 
-	-- Clean floating text badge (countdown + optional keybind / stance hint — NO duplicate spell icon!)
+	-- Clean floating text badge (bold countdown + soft dark Timer_Pill halo + optional keybind / stance hint)
 	local badge = CreateFrame("Frame", nil, f)
 	badge:EnableMouse(false)
-	badge:SetSize(84, 34)
+	badge:SetSize(140, 56)
 	badge:SetFrameLevel(f:GetFrameLevel() + 10)
 	if side == "LEFT" then
-		badge:SetPoint("TOP", f, "BOTTOM", -6, 10)
+		badge:SetPoint("TOP", f, "BOTTOM", -6, 8)
 	elseif side == "RIGHT" then
-		badge:SetPoint("TOP", f, "BOTTOM", 6, 10)
+		badge:SetPoint("TOP", f, "BOTTOM", 6, 8)
 	elseif side == "TOP" then
-		badge:SetPoint("BOTTOM", f, "TOP", 0, -10)
+		badge:SetPoint("BOTTOM", f, "TOP", 0, -16)
 	else
-		badge:SetPoint("TOP", f, "BOTTOM", 0, 10)
+		badge:SetPoint("TOP", f, "BOTTOM", 0, 16)
 	end
 	f.badge = badge
 
@@ -163,6 +180,14 @@ local function createSlotFrame(slotKey)
 	timer:SetFontObject(F_TIMER)
 	timer:SetPoint("CENTER", badge, "CENTER", 0, 2)
 	badge.timer = timer
+
+	local timerBg = badge:CreateTexture(nil, "BACKGROUND")
+	timerBg:SetTexture(ns.TEX and ns.TEX.timer_pill or WHITE8)
+	timerBg:SetPoint("TOPLEFT", timer, "TOPLEFT", -16, 6)
+	timerBg:SetPoint("BOTTOMRIGHT", timer, "BOTTOMRIGHT", 16, -6)
+	timerBg:SetVertexColor(1, 1, 1, 0.92)
+	timerBg:Hide()
+	badge.timerBg = timerBg
 
 	local stack = badge:CreateFontString(nil, "OVERLAY")
 	stack:SetFontObject(F_STACK)
@@ -315,6 +340,15 @@ local function createStripSlot(index)
 	barFill:SetTexture(WHITE8)
 	btn.barFill = barFill
 
+	-- Subtle dark center scrim so bold countdown numerals pop cleanly even over bright ice/holy icons
+	local scrim = btn:CreateTexture(nil, "ARTWORK", nil, 2)
+	scrim:SetPoint("TOPLEFT", icon, "TOPLEFT", 0, 0)
+	scrim:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 0, 0)
+	scrim:SetTexture(WHITE8)
+	scrim:SetVertexColor(0, 0, 0, 0.38)
+	scrim:Hide()
+	btn.scrim = scrim
+
 	local timer = btn:CreateFontString(nil, "OVERLAY")
 	timer:SetFontObject(F_STRIP_T)
 	timer:SetPoint("CENTER", icon, "CENTER", 0, 1)
@@ -341,9 +375,9 @@ function Overlay.layoutStrip(settings)
 	local sz, pad = preset.icon, preset.pad
 
 	strip:SetSize(STRIP_MAX * (sz + pad) + pad, sz + pad * 2)
-	F_STRIP_T:SetFont(FONT, preset.font, "OUTLINE")
-	F_STRIP_K:SetFont(FONT, math.max(9, preset.font - 3), "OUTLINE")
-	F_STRIP_S:SetFont(FONT, math.max(10, preset.font - 1), "OUTLINE")
+	F_STRIP_T:SetFont(NUM_FONT, preset.font + 3, "THICKOUTLINE")
+	F_STRIP_K:SetFont(NUM_FONT, math.max(10, preset.font - 2), "THICKOUTLINE")
+	F_STRIP_S:SetFont(NUM_FONT, preset.font, "THICKOUTLINE")
 
 	for i = 1, STRIP_MAX do
 		local slot = stripSlots[i]
@@ -512,8 +546,10 @@ local function onOverlayUpdate(_, elapsed)
 			-- Live countdown tick between events
 			if f.badge:IsShown() and act.duration and act.duration > 0 and act._expires then
 				if s.showTimer ~= false then
+					local tStr = formatOverlayTimer(rem)
 					f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
-					f.badge.timer:SetText(P.formatTimer(rem))
+					f.badge.timer:SetText(tStr)
+					if f.badge.timerBg then f.badge.timerBg:SetShown(tStr ~= "") end
 				end
 			end
 		end
@@ -601,6 +637,7 @@ end
 function Overlay.applySettings(settings)
 	currentSettings = settings or {}
 	if not root then Overlay.init() end
+	applyTimerFonts(currentSettings)
 	positionSlots(currentSettings)
 	Overlay.layoutStrip(currentSettings)
 	if currentSettings.stripPos then
@@ -653,9 +690,10 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, showStripG
 				-- Show clean text badge once per unique activation (no duplicate icon next to the proc strip!)
 				if not badgedRule[act.id] then
 					badgedRule[act.id] = true
-					local tStr = (currentSettings.showTimer ~= false) and P.formatTimer(act.remaining) or ""
+					local tStr = (currentSettings.showTimer ~= false) and formatOverlayTimer(act.remaining) or ""
 					f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
 					f.badge.timer:SetText(tStr)
+					if f.badge.timerBg then f.badge.timerBg:SetShown(tStr ~= "") end
 
 					local stStr = ""
 					if currentSettings.showStacks ~= false and act.stacks and act.stacks > 0 then
@@ -740,7 +778,8 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, showStripG
 
 				local tStr = (currentSettings.showTimer ~= false) and P.formatTimer(act.remaining) or ""
 				slot.timer:SetText(tStr)
-				if act.urgent then slot.timer:SetTextColor(1, 0.28, 0.22) else slot.timer:SetTextColor(1, 1, 1) end
+				if slot.scrim then slot.scrim:SetShown(tStr ~= "") end
+				if act.urgent then slot.timer:SetTextColor(1, 0.28, 0.20) else slot.timer:SetTextColor(1, 1, 1) end
 
 				local kb = (currentSettings.showKeybind ~= false and keybindFn) and keybindFn(act) or ""
 				slot.key:SetText(kb)

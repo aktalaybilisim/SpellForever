@@ -1660,48 +1660,51 @@ end
 
 local function buildDisplayPage(p)
 	label(p, L("Merkez Ekran Overlay", "Center-Screen Overlays"), 0, -2, F_HEAD)
-	check(p, L("Ekran Yayları", "Show Overlays"), 0, -22, "overlayEnabled")
-	check(p, L("Eriyen Süre Efekti", "Draining Timer Arc"), 142, -22, "overlayDrain")
-	check(p, L("Süre Sayacı", "Countdown"), 312, -22, "showTimer")
-	check(p, L("Yük", "Stacks"), 442, -22, "showStacks")
-	check(p, L("Tuş", "Key"), 540, -22, "showKeybind")
+	check(p, L("Ekran Yayları", "Show Overlays"), 0, -20, "overlayEnabled")
+	check(p, L("Eriyen Süre Efekti", "Draining Timer Arc"), 142, -20, "overlayDrain")
+	check(p, L("Süre Sayacı", "Countdown"), 312, -20, "showTimer")
+	check(p, L("Yük", "Stacks"), 442, -20, "showStacks")
+	check(p, L("Tuş", "Key"), 540, -20, "showKeybind")
 
-	stepper(p, L("Ölçek", "Scale"), 4, -54, "overlayScale", 0.1, 0.5, 1.8, function(v)
+	stepper(p, L("Ölçek", "Scale"), 4, -48, "overlayScale", 0.1, 0.5, 1.8, function(v)
 		return format("%d%%", math.floor(v * 100 + 0.5))
 	end, 140)
-	stepper(p, L("Saydamlık", "Opacity"), 336, -54, "overlayAlpha", 0.05, 0.30, 1.0, function(v)
+	stepper(p, L("Saydamlık", "Opacity"), 336, -48, "overlayAlpha", 0.05, 0.30, 1.0, function(v)
 		return format("%d%%", math.floor(v * 100 + 0.5))
 	end, 140)
-	stepper(p, L("Yay Açıklığı", "Arc Spread"), 4, -84, "overlaySpread", 10, 90, 320, nil, 140)
-	stepper(p, L("Acil Uyarı", "Urgency Flash"), 336, -84, "urgencySeconds", 0.5, 0.5, 6.0, function(v)
+	stepper(p, L("Yay Açıklığı", "Arc Spread"), 4, -76, "overlaySpread", 10, 90, 320, nil, 140)
+	stepper(p, L("Acil Uyarı", "Urgency Flash"), 336, -76, "urgencySeconds", 0.5, 0.5, 6.0, function(v)
 		return format("%.1fs", v)
 	end, 140)
-	stepper(p, L("Yatay Kaydırma X", "Offset X"), 4, -114, "overlayOffsetX", 10, -400, 400, nil, 140)
-	stepper(p, L("Dikey Kaydırma Y", "Offset Y"), 336, -114, "overlayOffsetY", 10, -300, 300, nil, 140)
+	stepper(p, L("Yatay Kaydırma X", "Offset X"), 4, -104, "overlayOffsetX", 10, -400, 400, nil, 140)
+	stepper(p, L("Dikey Kaydırma Y", "Offset Y"), 336, -104, "overlayOffsetY", 10, -300, 300, nil, 140)
+	stepper(p, L("Süre Yazı Boyutu", "Timer Size"), 4, -132, "timerSize", 2, 20, 52, function(v)
+		return format("%dpx", math.floor(v + 0.5))
+	end, 140)
 
-	label(p, L("Aksiyon Barı Parlama Stili (Sıfır-Taint)", "Action Bar Glow Style (Zero-Taint)"), 0, -152, F_HEAD)
-	check(p, L("Aksiyon Butonlarını Parlat (Blizzard, Bartender4, ElvUI, Dominos, Makro)", "Glow Action Buttons (Blizzard, Bartender4, ElvUI, Dominos, Macros)"), 0, -172, "glowEnabled")
+	label(p, L("Aksiyon Barı Parlama Stili (Sıfır-Taint)", "Action Bar Glow Style (Zero-Taint)"), 0, -164, F_HEAD)
+	check(p, L("Aksiyon Butonlarını Parlat (Blizzard, Bartender4, ElvUI, Dominos, Makro)", "Glow Action Buttons (Blizzard, Bartender4, ElvUI, Dominos, Macros)"), 0, -182, "glowEnabled")
 	for i, gs in ipairs(ns.GLOW_STYLES) do
 		local b = button(p, ns.isTr() and gs.nameTr or gs.name, 158, 22, function()
 			db.glowStyle = gs.id
 			Core.changed()
 		end)
-		at(b, p, (i - 1) * 165, -200)
+		at(b, p, (i - 1) * 165, -208)
 		b.valId = gs.id
 		glowStyleBtns[#glowStyleBtns + 1] = b
 	end
 
-	label(p, L("Aktif Proc Çubuğu", "Active Proc Strip"), 0, -238, F_HEAD)
-	check(p, L("Çubuğu Göster", "Show Proc Strip"), 0, -258, "stripEnabled")
-	check(p, L("Konumu Kilitle (sürüklemeyi kapat)", "Lock Position (disable dragging)"), 210, -258, "stripLocked")
+	label(p, L("Aktif Proc Çubuğu", "Active Proc Strip"), 0, -242, F_HEAD)
+	check(p, L("Çubuğu Göster", "Show Proc Strip"), 0, -260, "stripEnabled")
+	check(p, L("Konumu Kilitle (sürüklemeyi kapat)", "Lock Position (disable dragging)"), 210, -260, "stripLocked")
 
-	label(p, L("Çubuk boyutu", "Strip size"), 4, -292)
+	label(p, L("Çubuk boyutu", "Strip size"), 4, -293)
 	for i, ss in ipairs(ns.STRIP_SIZES) do
 		local b = button(p, ns.isTr() and ss.nameTr or ss.name, 96, 22, function()
 			db.stripSize = ss.id
 			Core.changed()
 		end)
-		at(b, p, 144 + (i - 1) * 102, -289)
+		at(b, p, 144 + (i - 1) * 102, -290)
 		b.valId = ss.id
 		stripSizeBtns[#stripSizeBtns + 1] = b
 	end
@@ -1709,9 +1712,9 @@ local function buildDisplayPage(p)
 	local resetBtn = button(p, L("Konumları Sıfırla", "Reset Positions"), 150, 22, function()
 		Core.resetPositions()
 	end)
-	at(resetBtn, p, 0, -330)
+	at(resetBtn, p, 0, -326)
 
-	check(p, L("Blizzard Cooldown Manager ikonlarını gizle (çift ikon önleme)", "Hide Blizzard Cooldown Manager icons (prevent duplicate icons)"), 172, -329, "hideBlizzardCdm")
+	check(p, L("Blizzard Cooldown Manager ikonlarını gizle (çift ikon önleme)", "Hide Blizzard Cooldown Manager icons (prevent duplicate icons)"), 172, -325, "hideBlizzardCdm")
 end
 
 -- ---------------------------------------------------------------------------------------------

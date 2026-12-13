@@ -29,7 +29,20 @@
 									</Animations>
 								</Texture>
 								<MaskTexture parentKey="durationMask" file="Interface\AddOns\SpellForever\Media\Overlays\Mask_V" hWrapMode="CLAMP" vWrapMode="CLAMP"/>
-								<FontString parentKey="durationText" font="NumberFontNormalLarge" justifyH="CENTER" justifyV="MIDDLE">
+							</Layer>
+							<Layer level="OVERLAY" textureSubLevel="1">
+								<Texture parentKey="durationBg" file="Interface\AddOns\SpellForever\Media\Overlays\Timer_Pill" hidden="true"/>
+							</Layer>
+							<Layer level="OVERLAY" textureSubLevel="2">
+								<FontString parentKey="durationText" font="Fonts\FRIZQT__.TTF" outline="THICK" justifyH="CENTER" justifyV="MIDDLE">
+									<FontHeight>
+										<AbsValue val="32"/>
+									</FontHeight>
+									<Color r="1.0" g="0.96" b="0.78"/>
+									<Shadow>
+										<Offset x="2" y="-2"/>
+										<Color r="0" g="0" b="0" a="1"/>
+									</Shadow>
 									<Anchors>
 										<Anchor point="BOTTOM" x="0" y="-12"/>
 									</Anchors>

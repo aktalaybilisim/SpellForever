@@ -84,6 +84,7 @@ function Parser.effectiveRule(rule, override)
 		creatureTypes = rule.creatureTypes,
 		resourceThreshold = rule.resourceThreshold,
 		estDuration = rule.estDuration or 0,
+		noTimer = rule.noTimer or false,
 		freeInstantSpellId = rule.freeInstantSpellId,
 		castTimeRatio = rule.castTimeRatio,
 		splitByStacks = rule.splitByStacks or false,

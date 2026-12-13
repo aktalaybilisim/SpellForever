@@ -110,6 +110,22 @@ def write_drain_masks():
     mh_rgba[..., 3] = np.clip(mh * 255.0, 0, 255).astype(np.uint8)
     write_tga(os.path.join(OUT_DIR, "Mask_H.tga"), Image.fromarray(mh_rgba, "RGBA"))
 
+    # Soft dark obsidian capsule behind floating countdown timers so bold "12s" numerals pop over any terrain
+    pw, ph = 128, 64
+    py, px = np.mgrid[0:ph, 0:pw].astype(np.float32)
+    nx = (px / (pw - 1)) * 2.0 - 1.0
+    ny = (py / (ph - 1)) * 2.0 - 1.0
+    d = np.power(np.abs(nx) ** 2.6 + np.abs(ny) ** 2.6, 1.0 / 2.6)
+    body = np.clip((0.96 - d) / 0.32, 0.0, 1.0)
+    body = body * body * (3.0 - 2.0 * body)
+    rim = np.exp(-(((d - 0.76) / 0.08) ** 2)) * 0.24
+    pill = np.zeros((ph, pw, 4), dtype=np.uint8)
+    pill[..., 0] = np.clip(10 + rim * 210, 0, 255).astype(np.uint8)
+    pill[..., 1] = np.clip(12 + rim * 180, 0, 255).astype(np.uint8)
+    pill[..., 2] = np.clip(20 + rim * 120, 0, 255).astype(np.uint8)
+    pill[..., 3] = np.clip(body * 210, 0, 255).astype(np.uint8)
+    write_tga(os.path.join(OUT_DIR, "Timer_Pill.tga"), Image.fromarray(pill, "RGBA"))
+
 
 def extract_black_keyed_rgba(img_rgb, target_size, name=""):
     arr = np.asarray(img_rgb.convert("RGB"), dtype=np.float32) / 255.0
