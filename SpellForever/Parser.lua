@@ -222,6 +222,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 				local resolved = state.resolvedNames and state.resolvedNames[rule.id]
 				local fired, remaining, duration, stacks, icon, stanceHint = false, 0, 0, 0, nil, nil
 				local matchedUnknownId = false
+				local matchedViaFallback = false
 				local triggeredAt = now
 
 				if rule.trigger == "buff" then
@@ -256,9 +257,11 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						end
 					elseif state.freeInstantRules and state.freeInstantRules[rule.id] then
 						fired = true
+						matchedViaFallback = true
 						stacks = rule.maxStacks or 0
 					elseif state.castTimeRules and state.castTimeRules[rule.id] then
 						fired = true
+						matchedViaFallback = true
 					end
 
 				elseif rule.trigger == "debuff" then
@@ -353,8 +356,9 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					local pos = rule.position
 					-- Stack-split rules (e.g. Fingers of Frost): at 1 stack Left stays bright while Right fades/dims!
 					local spentRight = (rule.splitByStacks == true and pos == "BOTH" and stacks == 1)
-					-- Suppress Lua overlay only when AuraEngine registered this rule AND we didn't match an unlisted custom ID!
+					-- Suppress Lua overlay/glow only when AuraEngine natively handles this rule (and not via unknown ID or fallback)!
 					local handledNative = (not matchedUnknownId) and state.auraEngineRules and state.auraEngineRules[rule.id] == true
+					local handledNativeGlow = (not matchedUnknownId) and (not matchedViaFallback) and state.auraEngineGlowRules and state.auraEngineGlowRules[rule.id] == true
 					active[#active + 1] = {
 						id = rule.id,
 						rule = rule,
@@ -374,7 +378,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						stanceHintTr = stanceHint and rule.stanceHintTr or nil,
 						sound = rule.sound,
 						showOverlay = (not handledNative) and rule.showOverlay and pos ~= "NONE",
-						showGlow = rule.showGlow,
+						showGlow = (not handledNativeGlow) and rule.showGlow,
 						priority = rule.priority,
 						triggeredAt = triggeredAt,
 					}

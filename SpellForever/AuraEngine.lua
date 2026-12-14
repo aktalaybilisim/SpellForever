@@ -21,9 +21,11 @@ local inCombatNow = false
 local targetValidHostile = false
 local durationFormatter = nil
 
-local entries = {}          -- [ruleId] = { id, raw, container, unit, filter, keyA, keyB, btnA, btnB, maskA, maskB, autoOuter }
+local entries = {}          -- [ruleId] = { id, raw, container, unit, filter, keyA, keyB, btnA, btnB, maskA, maskB, autoOuter, glowFrames, nativeGlowActive, nativeGlowCount }
 local entryOrder = {}       -- ordered list of ruleIds
 local latestSettings = {}
+local latestResolvedGlows = {}
+local WHITE8 = "Interface\\Buttons\\WHITE8X8"
 local pendingApply = false
 local pendingRegs = {}      -- deferred registerRule calls queued during combat lockdown
 local pendingRemovals = {}  -- deferred removeRule calls queued during combat lockdown
@@ -78,15 +80,211 @@ local function texForArt(art, side)
 	return ns.TEX[sk] or ns.TEX.arcane
 end
 
-local function computeWantOn(eff, settings)
+local function computeWantOverlay(eff, settings)
 	local allowBurst = (eff.category ~= "burst") or (settings.showBurst ~= false)
-	return (not paused)
-		and (settings.enabled ~= false)
+	return (settings.enabled ~= false)
 		and (settings.overlayEnabled ~= false)
 		and eff.enabled
 		and eff.showOverlay
 		and allowBurst
 		and (eff.position ~= "NONE")
+end
+
+local function computeWantGlow(eff, settings)
+	local allowBurst = (eff.category ~= "burst") or (settings.showBurst ~= false)
+	return (settings.enabled ~= false)
+		and (settings.glowEnabled ~= false)
+		and eff.enabled
+		and eff.showGlow
+		and allowBurst
+end
+
+local function addAlphaPulse(region, fromA, toA, dur, startDelay)
+	if not (region and region.CreateAnimationGroup) then return nil end
+	local ok, ag = pcall(region.CreateAnimationGroup, region)
+	if not (ok and ag and ag.CreateAnimation) then return nil end
+	if ag.SetLooping then pcall(ag.SetLooping, ag, "BOUNCE") end
+	local ok2, a = pcall(ag.CreateAnimation, ag, "Alpha")
+	if ok2 and a then
+		if a.SetFromAlpha then pcall(a.SetFromAlpha, a, fromA) end
+		if a.SetToAlpha then pcall(a.SetToAlpha, a, toA) end
+		if a.SetDuration then pcall(a.SetDuration, a, dur) end
+		if a.SetSmoothing then pcall(a.SetSmoothing, a, "IN_OUT") end
+		if startDelay and startDelay > 0 and a.SetStartDelay then pcall(a.SetStartDelay, a, startDelay) end
+	end
+	pcall(ag.Play, ag)
+	return ag
+end
+
+local function ensureNativeGlowFrame(entry, appBar, idx)
+	if not entry.glowFrames then entry.glowFrames = {} end
+	local gf = entry.glowFrames[idx]
+	if gf then return gf end
+
+	-- Child of our own non-secure applicationBar (NEVER parented to Blizzard's protected ActionButton!)
+	-- Anchored strictly to UIParent screen coordinates; Blizzard C++ AuraContainer shows/hides appBar
+	-- automatically whenever the secret combat aura (e.g. Frost Nova / Frostbite / Fingers of Frost) is active!
+	gf = CreateFrame("Frame", nil, appBar)
+	gf:EnableMouse(false)
+	gf:SetSize(48, 48)
+
+	local ants = gf:CreateTexture(nil, "OVERLAY")
+	ants:SetAllPoints(gf)
+	ants:SetTexture(ns.TEX and ns.TEX.glow_ants or WHITE8)
+	ants:SetBlendMode("ADD")
+	addAlphaPulse(ants, 0.72, 1.0, 0.95, 0)
+	gf.ants = ants
+
+	local bloom = gf:CreateTexture(nil, "ARTWORK")
+	bloom:SetPoint("TOPLEFT", gf, "TOPLEFT", 4, -4)
+	bloom:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -4, 4)
+	bloom:SetTexture(ns.TEX and ns.TEX.glow_ants or WHITE8)
+	bloom:SetBlendMode("ADD")
+	addAlphaPulse(bloom, 0.24, 0.44, 0.95, 0)
+	gf.bloom = bloom
+
+	gf.edges = {}
+	local tTop = gf:CreateTexture(nil, "OVERLAY")
+	tTop:SetTexture(WHITE8)
+	tTop:SetPoint("TOPLEFT", gf, "TOPLEFT", 5, -5)
+	tTop:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -5, -5)
+	tTop:SetHeight(2)
+	addAlphaPulse(tTop, 0.45, 1.0, 0.85, 0)
+	gf.edges[1] = tTop
+
+	local tBot = gf:CreateTexture(nil, "OVERLAY")
+	tBot:SetTexture(WHITE8)
+	tBot:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 5, 5)
+	tBot:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -5, 5)
+	tBot:SetHeight(2)
+	addAlphaPulse(tBot, 0.45, 1.0, 0.85, 0.42)
+	gf.edges[2] = tBot
+
+	local tLeft = gf:CreateTexture(nil, "OVERLAY")
+	tLeft:SetTexture(WHITE8)
+	tLeft:SetPoint("TOPLEFT", gf, "TOPLEFT", 5, -5)
+	tLeft:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 5, 5)
+	tLeft:SetWidth(2)
+	addAlphaPulse(tLeft, 0.45, 1.0, 0.85, 0.21)
+	gf.edges[3] = tLeft
+
+	local tRight = gf:CreateTexture(nil, "OVERLAY")
+	tRight:SetTexture(WHITE8)
+	tRight:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -5, -5)
+	tRight:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -5, 5)
+	tRight:SetWidth(2)
+	addAlphaPulse(tRight, 0.45, 1.0, 0.85, 0.63)
+	gf.edges[4] = tRight
+
+	local corners = {
+		{ "TOPLEFT", 5, -5, 0.00 },
+		{ "TOPRIGHT", -5, -5, 0.25 },
+		{ "BOTTOMRIGHT", -5, 5, 0.50 },
+		{ "BOTTOMLEFT", 5, 5, 0.75 },
+	}
+	gf.sparks = {}
+	for i = 1, 4 do
+		local c = corners[i]
+		local sp = gf:CreateTexture(nil, "OVERLAY")
+		sp:SetTexture(ns.TEX and ns.TEX.glow_spark or WHITE8)
+		sp:SetBlendMode("ADD")
+		sp:SetSize(13, 13)
+		sp:SetPoint("CENTER", gf, c[1], c[2], c[3])
+		addAlphaPulse(sp, 0.35, 0.98, 0.90, c[4])
+		gf.sparks[i] = sp
+	end
+
+	gf:Hide()
+	entry.glowFrames[idx] = gf
+	return gf
+end
+
+local function styleNativeGlowFrame(gf, style, color)
+	local c = color or { 0.45, 0.88, 1.00 }
+	local r, g, b = c[1] or 1, c[2] or 0.8, c[3] or 0.2
+	local showAnts = (style == "ants" or style == "pulse")
+	local showEdges = (style == "pixel" or style == "sparkle")
+	local showSparks = (style == "sparkle" or style == "ants")
+
+	if showAnts then
+		gf.ants:SetVertexColor(r, g, b, 0.92)
+		gf.bloom:SetVertexColor(r, g, b, 0.36)
+		gf.ants:Show()
+		gf.bloom:Show()
+	else
+		gf.ants:Hide()
+		gf.bloom:Hide()
+	end
+	for i = 1, 4 do
+		if showEdges then
+			gf.edges[i]:SetVertexColor(r, g, b, style == "sparkle" and 0.48 or 0.92)
+			gf.edges[i]:Show()
+		else
+			gf.edges[i]:Hide()
+		end
+	end
+	for i = 1, 4 do
+		if showSparks then
+			if style == "sparkle" then
+				gf.sparks[i]:SetVertexColor(r * 0.5 + 0.5, g * 0.5 + 0.5, b * 0.5 + 0.5, 0.92)
+			else
+				gf.sparks[i]:SetVertexColor(1, 0.96, 0.85, 0.86)
+			end
+			gf.sparks[i]:Show()
+		else
+			gf.sparks[i]:Hide()
+		end
+	end
+end
+
+local function hideEntryGlows(entry)
+	entry.nativeGlowActive = false
+	entry.nativeGlowCount = 0
+	if type(entry.glowFrames) == "table" then
+		for i = 1, #entry.glowFrames do
+			entry.glowFrames[i]:Hide()
+		end
+	end
+end
+
+local function syncEntryGlows(entry, eff, settings, wantGlow)
+	if inLockdown() then
+		pendingApply = true
+		return entry.nativeGlowActive == true
+	end
+	local appBar = entry.btnA and entry.btnA.pulsableItem and entry.btnA.pulsableItem.applicationBar
+	if (not appBar) or (not wantGlow) or (not (ns.Glow and ns.Glow.getMatchingButtonRects)) then
+		hideEntryGlows(entry)
+		return false
+	end
+
+	local rects = ns.Glow.getMatchingButtonRects(eff, latestResolvedGlows and latestResolvedGlows[entry.id])
+	if #rects == 0 then
+		hideEntryGlows(entry)
+		return false
+	end
+
+	local style = (settings and settings.glowStyle) or "ants"
+	for i = 1, #rects do
+		local rect = rects[i]
+		local gf = ensureNativeGlowFrame(entry, appBar, i)
+		styleNativeGlowFrame(gf, style, eff.color)
+		gf:ClearAllPoints()
+		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rect.px, rect.py)
+		gf:SetSize(rect.bw + 12, rect.bh + 12)
+		if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, rect.strata or "MEDIUM") end
+		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, (rect.level or 4) + 8) end
+		gf:Show()
+	end
+	if type(entry.glowFrames) == "table" then
+		for i = #rects + 1, #entry.glowFrames do
+			entry.glowFrames[i]:Hide()
+		end
+	end
+
+	entry.nativeGlowActive = true
+	entry.nativeGlowCount = #rects
+	return true
 end
 
 local function wantTimerOnSecondary(eff, outer)
@@ -95,7 +293,7 @@ local function wantTimerOnSecondary(eff, outer)
 	return eff.position == "BOTH" and (not eff.splitByStacks) and (outer > 0.25 and outer < 0.85)
 end
 
-local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerOffset, settings, showTimerText, minApps, showSpentGhost)
+local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerOffset, settings, showTimerText, minApps, showSpentGhost, showOverlayVisual)
 	if not btn then return end
 	local pi = btn.pulsableItem
 	local appBar = pi and pi.applicationBar
@@ -106,7 +304,8 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	if scale < 0.5 then scale = 0.5 elseif scale > 1.8 then scale = 1.8 end
 	local alpha = settings.overlayAlpha or 0.92
 	local useDrain = settings.overlayDrain ~= false
-	local showTimer = showTimerText and (settings.showTimer ~= false)
+	local visOverlay = (showOverlayVisual ~= false)
+	local showTimer = visOverlay and showTimerText and (settings.showTimer ~= false)
 
 	local shortSide = math.floor(118 * scale + 0.5)
 	local longSide = math.floor(236 * scale + 0.5)
@@ -141,10 +340,11 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	if ctex then
 		ctex:SetTexture(texPath)
 		ctex:SetTexCoord(u0, u1, v0, v1)
-		ctex:SetVertexColor(1, 1, 1, alpha)
+		ctex:SetVertexColor(1, 1, 1, visOverlay and alpha or 0)
+		ctex:SetShown(visOverlay)
 	end
 	if sghost then
-		if showSpentGhost then
+		if visOverlay and showSpentGhost then
 			-- Sits outside applicationBar: when stacks drop 2 -> 1, Blizzard hides applicationBar
 			-- and reveals this faded/desaturated silhouette until the last stack is spent!
 			sghost:SetTexture(texPath)
@@ -159,7 +359,7 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	if gtex then
 		gtex:SetTexture(texPath)
 		gtex:SetTexCoord(u0, u1, v0, v1)
-		local showInnerGhost = useDrain and (not showSpentGhost)
+		local showInnerGhost = visOverlay and useDrain and (not showSpentGhost)
 		gtex:SetVertexColor(1, 1, 1, showInnerGhost and (alpha * 0.22) or 0)
 		gtex:SetShown(showInnerGhost)
 	end
@@ -320,17 +520,19 @@ local function initSlotFrame(btn, entry, isSecondary)
 	-- Configure immediately in case Blizzard lazily initialized or recycled this pooled frame!
 	if entry.raw and latestSettings then
 		local eff = P.effectiveRule(entry.raw, latestSettings.rules and latestSettings.rules[entry.id])
-		local wantOn = computeWantOn(eff, latestSettings)
+		local wantOverlay = computeWantOverlay(eff, latestSettings)
+		local wantGlow = computeWantGlow(eff, latestSettings)
 		local outer = eff.outerOffset or entry.autoOuter or 0
 		local timerOnB = wantTimerOnSecondary(eff, outer)
 		if isSecondary then
 			local appsB = (eff.position == "BOTH" and eff.splitByStacks) and 2 or (eff.minStacks or 0)
-			local showGhost = wantOn and eff.position == "BOTH" and eff.splitByStacks == true
-			configureButtonVisuals(btn, entry, true, eff, "RIGHT", outer, latestSettings, timerOnB, appsB, showGhost)
+			local showGhost = wantOverlay and eff.position == "BOTH" and eff.splitByStacks == true
+			configureButtonVisuals(btn, entry, true, eff, "RIGHT", outer, latestSettings, timerOnB, appsB, showGhost, wantOverlay)
 		else
 			local sideA = (eff.position == "BOTH" or eff.position == "NONE") and "LEFT" or eff.position
 			local appsA = (eff.position == "BOTH" and eff.splitByStacks) and 1 or (eff.minStacks or 0)
-			configureButtonVisuals(btn, entry, false, eff, sideA, outer, latestSettings, not timerOnB, appsA, false)
+			configureButtonVisuals(btn, entry, false, eff, sideA, outer, latestSettings, not timerOnB, appsA, false, wantOverlay)
+			syncEntryGlows(entry, eff, latestSettings, wantGlow)
 		end
 	end
 end
@@ -370,7 +572,7 @@ end
 
 local function updateContainerAlpha()
 	if not anchor then return end
-	if paused or latestSettings.enabled == false or latestSettings.overlayEnabled == false then
+	if paused or latestSettings.enabled == false or (latestSettings.overlayEnabled == false and latestSettings.glowEnabled == false) then
 		anchor:SetAlpha(0)
 	elseif latestSettings.combatOnly and not inCombatNow then
 		anchor:SetAlpha(0)
@@ -384,7 +586,9 @@ end
 
 local function applyEntry(entry, settings)
 	local eff = P.effectiveRule(entry.raw, settings.rules and settings.rules[entry.id])
-	local wantOn = computeWantOn(eff, settings)
+	local wantOverlay = computeWantOverlay(eff, settings)
+	local wantGlow = computeWantGlow(eff, settings)
+	local hasGlows = syncEntryGlows(entry, eff, settings, wantGlow)
 
 	local c = entry.container
 	local pos = eff.position
@@ -394,7 +598,7 @@ local function applyEntry(entry, settings)
 	local onA, sideA, appsA = false, "LEFT", baseApps
 	local onB, sideB, appsB = false, "RIGHT", baseApps
 
-	if wantOn then
+	if wantOverlay then
 		if pos == "BOTH" then
 			onA, sideA = true, "LEFT"
 			onB, sideB = true, "RIGHT"
@@ -405,15 +609,20 @@ local function applyEntry(entry, settings)
 		elseif pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM" then
 			onA, sideA = true, pos
 		end
+	elseif hasGlows then
+		-- Glow Only mode (or Show Overlays unchecked): keep slot A enabled for native action bar glows!
+		onA = true
+		sideA = (pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM") and pos or "LEFT"
+		if pos == "BOTH" and eff.splitByStacks then appsA = 1 end
 	end
 
-	local spentGhostB = (wantOn and pos == "BOTH" and eff.splitByStacks == true)
+	local spentGhostB = (wantOverlay and pos == "BOTH" and eff.splitByStacks == true)
 	local timerOnB = (entry.btnB ~= nil) and wantTimerOnSecondary(eff, outer)
 	if entry.btnA then
-		configureButtonVisuals(entry.btnA, entry, false, eff, sideA, outer, settings, not timerOnB, appsA, false)
+		configureButtonVisuals(entry.btnA, entry, false, eff, sideA, outer, settings, not timerOnB, appsA, false, wantOverlay)
 	end
 	if entry.btnB then
-		configureButtonVisuals(entry.btnB, entry, true, eff, sideB, outer, settings, timerOnB, appsB, spentGhostB)
+		configureButtonVisuals(entry.btnB, entry, true, eff, sideB, outer, settings, timerOnB, appsB, spentGhostB, wantOverlay)
 	end
 
 	if not inLockdown() and c and c.SetAuraSlotEnabled then
@@ -469,6 +678,43 @@ end
 
 function AuraEngine.handlesRule(ruleId)
 	return active == true and entries[ruleId] ~= nil
+end
+
+function AuraEngine.handlesGlow(ruleId)
+	if not active or paused then return false end
+	local entry = entries[ruleId]
+	return entry ~= nil and entry.nativeGlowActive == true
+end
+
+function AuraEngine.setResolvedGlowNames(resolvedGlowMap)
+	if type(resolvedGlowMap) == "table" then
+		latestResolvedGlows = resolvedGlowMap
+	end
+end
+
+function AuraEngine.syncButtonGlows(settings, resolvedGlowMap)
+	if settings then latestSettings = settings end
+	if type(resolvedGlowMap) == "table" then latestResolvedGlows = resolvedGlowMap end
+	if not active then return end
+	if inLockdown() then
+		pendingApply = true
+		return
+	end
+	for _, id in ipairs(entryOrder) do
+		local entry = entries[id]
+		if entry then applyEntry(entry, latestSettings) end
+	end
+	updateContainerAlpha()
+end
+
+function AuraEngine.getNativeGlowCount()
+	local n = 0
+	for _, entry in pairs(entries) do
+		if entry.nativeGlowActive and entry.nativeGlowCount then
+			n = n + entry.nativeGlowCount
+		end
+	end
+	return n
 end
 
 function AuraEngine.registerRule(rule, settings, autoOuter)
@@ -570,6 +816,7 @@ function AuraEngine.removeRule(ruleId)
 		pcall(entry.container.RemoveAuraSlot, entry.container, entry.keyA)
 		pcall(entry.container.RemoveAuraSlot, entry.container, entry.keyB)
 	end
+	hideEntryGlows(entry)
 	entries[ruleId] = nil
 	for i = #entryOrder, 1, -1 do
 		if entryOrder[i] == ruleId then table.remove(entryOrder, i) end

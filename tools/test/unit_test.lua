@@ -101,12 +101,14 @@ local fof1State = {
 	playerDebuffs = {}, targetDebuffs = {},
 	castTimeRules = { mage_hot_streak = true },
 	auraEngineRules = { mage_hot_streak = true },
+	auraEngineGlowRules = { mage_hot_streak = true, mage_fingers_of_frost = true },
 }
 local fof1Acts = P.evaluateRules(ns.RULES, {}, fof1State, ns.DEFAULTS)
 case(#fof1Acts, 2, "Forever FoF 400670 + secret-safe Hot Streak castTimeRatio both fire")
 case(fof1Acts[1].id, "mage_hot_streak", "Hot Streak fires via castTimeRatio")
 case(fof1Acts[1].showOverlay, false, "AuraEngine-handled rule suppresses duplicate Lua overlay")
-case(fof1Acts[1].showGlow, true, "AuraEngine-handled rule still keeps action bar glow active")
+case(fof1Acts[1].showGlow, true, "Fallback castTimeRatio rule keeps Lua action bar glow active even when AuraEngine glow exists")
+case(fof1Acts[2].showGlow, false, "Direct aura rule suppresses duplicate Lua glow when AuraEngine renders native button glow")
 case(fof1Acts[2].position, "BOTH", "Fingers of Frost at 1 stack keeps BOTH slots for dimmed spent ghost")
 case(fof1Acts[2].spentRight, true, "Fingers of Frost at 1 stack flags RIGHT arc as dimmed/faded spent stack")
 

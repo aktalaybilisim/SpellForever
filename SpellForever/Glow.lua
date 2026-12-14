@@ -261,21 +261,12 @@ local function applyStyleVisibility(gf, style)
 	end
 end
 
-local function syncGlowPosition(gf, btn)
-	if not (btn and btn.IsVisible) then
-		gf:Hide()
-		return false, 36, 36
-	end
+local function readButtonRect(btn)
+	if not (btn and btn.IsVisible) then return nil end
 	local okV, vis = pcall(btn.IsVisible, btn)
-	if not okV or isSecret(vis) or not vis then
-		gf:Hide()
-		return false, 36, 36
-	end
+	if not okV or isSecret(vis) or not vis then return nil end
 	local okC, cx, cy = pcall(btn.GetCenter, btn)
-	if not okC or isSecret(cx) or isSecret(cy) or type(cx) ~= "number" or type(cy) ~= "number" then
-		gf:Hide()
-		return false, 36, 36
-	end
+	if not okC or isSecret(cx) or isSecret(cy) or type(cx) ~= "number" or type(cy) ~= "number" then return nil end
 	local uiScale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
 	local okS, bScale = false, nil
 	if btn.GetEffectiveScale then okS, bScale = pcall(btn.GetEffectiveScale, btn) end
@@ -287,28 +278,48 @@ local function syncGlowPosition(gf, btn)
 	if btn.GetHeight then okH, rawH = pcall(btn.GetHeight, btn) end
 	local bw = ((okW and not isSecret(rawW) and type(rawW) == "number" and rawW) or 36) * ratio
 	local bh = ((okH and not isSecret(rawH) and type(rawH) == "number" and rawH) or 36) * ratio
-	local px, py = cx * ratio, cy * ratio
-
-	if gf._lastPx ~= px or gf._lastPy ~= py or gf._lastW ~= bw or gf._lastH ~= bh then
-		gf._lastPx, gf._lastPy, gf._lastW, gf._lastH = px, py, bw, bh
-		gf:ClearAllPoints()
-		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", px, py)
-		gf:SetSize(bw + 12, bh + 12)
-		if btn.GetFrameStrata and gf.SetFrameStrata then
-			local okSt, bStrata = pcall(btn.GetFrameStrata, btn)
-			if okSt and (not isSecret(bStrata)) and type(bStrata) == "string" and bStrata ~= "" then
-				pcall(gf.SetFrameStrata, gf, bStrata)
-			end
-		end
-		if btn.GetFrameLevel and gf.SetFrameLevel then
-			local okLv, bLvl = pcall(btn.GetFrameLevel, btn)
-			if okLv and (not isSecret(bLvl)) and type(bLvl) == "number" then
-				pcall(gf.SetFrameLevel, gf, bLvl + 8)
-			end
+	local strata = "MEDIUM"
+	if btn.GetFrameStrata then
+		local okSt, bStrata = pcall(btn.GetFrameStrata, btn)
+		if okSt and (not isSecret(bStrata)) and type(bStrata) == "string" and bStrata ~= "" then
+			strata = bStrata
 		end
 	end
+	local level = 4
+	if btn.GetFrameLevel then
+		local okLv, bLvl = pcall(btn.GetFrameLevel, btn)
+		if okLv and (not isSecret(bLvl)) and type(bLvl) == "number" then
+			level = bLvl
+		end
+	end
+	return {
+		btn = btn,
+		px = cx * ratio,
+		py = cy * ratio,
+		bw = bw,
+		bh = bh,
+		strata = strata,
+		level = level,
+	}
+end
+
+local function syncGlowPosition(gf, btn)
+	local r = readButtonRect(btn)
+	if not r then
+		gf:Hide()
+		return false, 36, 36
+	end
+	if gf._lastPx ~= r.px or gf._lastPy ~= r.py or gf._lastW ~= r.bw or gf._lastH ~= r.bh or gf._lastStrata ~= r.strata or gf._lastLevel ~= r.level then
+		gf._lastPx, gf._lastPy, gf._lastW, gf._lastH = r.px, r.py, r.bw, r.bh
+		gf._lastStrata, gf._lastLevel = r.strata, r.level
+		gf:ClearAllPoints()
+		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", r.px, r.py)
+		gf:SetSize(r.bw + 12, r.bh + 12)
+		if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, r.strata) end
+		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, r.level + 8) end
+	end
 	if not gf:IsShown() then gf:Show() end
-	return true, bw, bh
+	return true, r.bw, r.bh
 end
 
 local function perimeterPoint(u, w, h)
@@ -446,6 +457,21 @@ end
 
 function Glow.getScannedCount()
 	return #scannedButtons
+end
+
+function Glow.getMatchingButtonRects(rule, resolvedGlowNames)
+	local out = {}
+	if not rule then return out end
+	local seen = {}
+	for i = 1, #scannedButtons do
+		local info = scannedButtons[i]
+		if info.btn and (not seen[info.btn]) and P.matchesGlowSpell(rule, info.spellId, info.spellName, resolvedGlowNames) then
+			seen[info.btn] = true
+			local rect = readButtonRect(info.btn)
+			if rect then out[#out + 1] = rect end
+		end
+	end
+	return out
 end
 
 function Glow.getScannedSpellIds()

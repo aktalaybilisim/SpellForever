@@ -253,10 +253,14 @@ btn1.HotKey = frameStub(); btn1.HotKey:SetText("SHIFT-Q")
 local btn2 = CreateFrame("CheckButton", "ActionButton2", UIParent, "SecureActionButtonTemplate")
 btn2.action = 2
 btn2.HotKey = frameStub(); btn2.HotKey:SetText("F")
+local btn3 = CreateFrame("CheckButton", "ActionButton3", UIParent, "SecureActionButtonTemplate")
+btn3.action = 3
+btn3.HotKey = frameStub(); btn3.HotKey:SetText("E")
 
 GetActionInfo = function(slot)
 	if slot == 1 then return "spell", 11366 end           -- Pyroblast
 	if slot == 2 then return "macro", 30455, "spell" end  -- WoW 10.2+ / Forever 1.60 spell macro -> Ice Lance!
+	if slot == 3 then return "spell", 120 end             -- Cone of Cold!
 	return nil
 end
 GetMacroSpell = function(id)
@@ -281,7 +285,7 @@ fire("PLAYER_ENTERING_WORLD", true, false)
 runTimers()
 
 expect(ns.Core.db() ~= nil, "SpellForeverDB initialized on PLAYER_LOGIN")
-expect(ns.Glow.getScannedCount() == 2, "Scanned both spell button and macro button")
+expect(ns.Glow.getScannedCount() == 3, "Scanned Pyroblast, Ice Lance macro, and Cone of Cold buttons")
 expect(ns.CursorHUD.isVisible() == false, "Mouse HUD starts hidden out of combat by default (combat mode)")
 expect(ns.CursorHUD.currentStyle() == "comet_star", "Default unified Mouse HUD is comet_star across all classes")
 expectNoCombatViolations("clean login with no protected combat calls")
@@ -298,7 +302,7 @@ fakeBuffs = {
 fire("UNIT_AURA", "player")
 expect(ns.Overlay.getVisibleSlotCount() == 4, "Hot Streak (L1+R1) + Fingers of Frost (spaced L2+R2) show 4 concentric side slots")
 expect(ns.Overlay.isStripShown() == true, "Active Proc Strip shown in combat")
-expect(ns.Glow.getActiveCount() == 2, "Zero-taint glow lights BOTH Pyroblast button and Ice Lance macro button")
+expect(ns.Glow.getActiveCount() == 3, "Zero-taint glow lights Pyroblast, Ice Lance macro, and Cone of Cold buttons")
 expect(#playedSounds == 0, "Default procs keep original WoW audio (zero extra addon sounds)")
 ns.Core.db().soundEnabled = true
 ns.Core.playSound("proc")
@@ -362,7 +366,7 @@ BuffIconCooldownViewer.itemFramePool = {
 }
 fire("UNIT_AURA", "player")
 expect(ns.Overlay.getVisibleSlotCount() == 2, "WoW Forever 1.60 Fingers of Frost (400669) triggers Left+Right Frost arcs via Cooldown Manager even when auras are secret!")
-expect(ns.Glow.getActiveCount() == 1, "Ice Lance macro button glows during CDM Fingers of Frost proc!")
+expect(ns.Glow.getActiveCount() == 2, "Ice Lance macro and Cone of Cold buttons glow during CDM Fingers of Frost proc!")
 expectNoCombatViolations("ZERO combat-lockdown violations on protected Blizzard BuffIconCooldownViewer during combat!")
 -- Leave combat briefly to verify out-of-combat Blizzard CDM alpha fade & Edit Mode restore!
 inCombat = false
@@ -638,7 +642,7 @@ do
 	-- Reload AuraEngine cleanly inside simulated Forever environment
 	local aeChunk = assert(loadfile(dir .. "/AuraEngine.lua"))
 	local aeNs = {
-		Parser = ns.Parser, RULES = ns.RULES, TEX = ns.TEX,
+		Parser = ns.Parser, Glow = ns.Glow, RULES = ns.RULES, TEX = ns.TEX,
 		CROWN_FOR_ART = ns.CROWN_FOR_ART, SIDE_FOR_CROWN = ns.SIDE_FOR_CROWN,
 		ART_BY_ID = ns.ART_BY_ID, hasNativeBlizzOverlays = ns.hasNativeBlizzOverlays,
 		resolveArtTexture = ns.resolveArtTexture,
@@ -660,6 +664,26 @@ do
 	local frzA = tCont._slots["sf_mage_shatter_frozen_A"]
 	expect(frzA ~= nil and frzA.filter == "HARMFUL", "Frozen Target (Frostbite/Nova) registers on TARGET HARMFUL AuraContainer")
 	expect(frzA.opts.candidateFilters.includeSpellIDs[12494] == true, "Frozen Target includes Frostbite (12494) for Top Crown display")
+	expect(frzA.opts.candidateFilters.includeSpellIDs[122] == true and frzA.opts.candidateFilters.includeSpellIDs[10230] == true, "Frozen Target includes Frost Nova ranks (122..10230) on TARGET HARMFUL AuraContainer")
+	expect(aeNs.AuraEngine.handlesGlow("mage_shatter_frozen") == true, "Frozen Target (Frost Nova / Frostbite) drives native secret-safe action bar glows in combat!")
+	expect(aeNs.AuraEngine.getNativeGlowCount() >= 4, "Native AuraEngine glows bind Ice Lance + Cone of Cold for both Frost Nova and Fingers of Frost!")
+
+	-- Verify Glow Only (overlayEnabled = false) hides overlay art while keeping native action bar glows active!
+	local glowOnlyCfg = {}
+	for k, v in pairs(ns.Core.db()) do glowOnlyCfg[k] = v end
+	glowOnlyCfg.overlayEnabled = false
+	glowOnlyCfg.glowEnabled = true
+	aeNs.AuraEngine.applySettings(glowOnlyCfg)
+	expect(tCont._enabled["sf_mage_shatter_frozen_A"] == true, "Frost Nova target slot stays active when Show Overlays is off and Glow Action Buttons is on")
+	expect(frzA.btn.pulsableItem.applicationBar.customTexture:IsShown() == false, "Overlay art stays hidden in Glow Only mode while native button glows remain active")
+	expect(aeNs.AuraEngine.handlesGlow("mage_shatter_frozen") == true, "Native Frost Nova button glows remain active in Glow Only mode")
+	aeNs.AuraEngine.applySettings(ns.Core.db())
+
+	-- Verify combat-lockdown safety when syncButtonGlows runs during combat!
+	inCombat = true
+	aeNs.AuraEngine.syncButtonGlows(ns.Core.db(), {})
+	expectNoCombatViolations("ZERO combat lockdown violations during native AuraEngine action bar glow sync!")
+	inCombat = false
 
 	CreateFrame = origCreateFrame
 	C_Secrets = nil; C_AddOns = nil; Enum = nil; AuraContainerSortMethod = nil; AuraContainerSortDirection = nil; C_StringUtil = nil

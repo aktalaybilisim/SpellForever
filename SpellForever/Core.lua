@@ -409,7 +409,11 @@ function Core.syncBlizzardCdmVisibility()
 	if EditModeManagerFrame and not editModeHooked and EditModeManagerFrame.HookScript then
 		editModeHooked = true
 		pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnShow", function() Core.syncBlizzardCdmVisibility() end)
-		pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnHide", function() Core.syncBlizzardCdmVisibility() end)
+		pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnHide", function()
+			Core.syncBlizzardCdmVisibility()
+			if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons) end
+			if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then pcall(ns.AuraEngine.syncButtonGlows, db, resolvedGlowNames) end
+		end)
 	end
 	local inEditMode = EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() or false
 	local wantHide = (db.enabled ~= false) and (db.overlayEnabled ~= false) and (db.hideBlizzardCdm ~= false) and (not inEditMode)
@@ -638,6 +642,9 @@ function Core.rebuildNameCache()
 	for _, r in ipairs(ns.RULES) do indexRule(r) end
 	if db and type(db.customRules) == "table" then
 		for _, r in ipairs(db.customRules) do indexRule(r) end
+	end
+	if ns.AuraEngine and ns.AuraEngine.setResolvedGlowNames then
+		ns.AuraEngine.setResolvedGlowNames(resolvedGlowNames)
 	end
 end
 
@@ -1018,14 +1025,18 @@ function Core.evaluate(forceCombat)
 		local freeMap = collectFreeInstantRules()
 		local castMap = collectCastTimeRules()
 		local nativeHandled = nil
+		local nativeGlowHandled = nil
 		if ns.AuraEngine and ns.AuraEngine.isActive and ns.AuraEngine.isActive() then
 			nativeHandled = {}
+			nativeGlowHandled = {}
 			for _, r in ipairs(ns.RULES) do
 				if ns.AuraEngine.handlesRule(r.id) then nativeHandled[r.id] = true end
+				if ns.AuraEngine.handlesGlow and ns.AuraEngine.handlesGlow(r.id) then nativeGlowHandled[r.id] = true end
 			end
 			if type(db.customRules) == "table" then
 				for _, r in ipairs(db.customRules) do
 					if ns.AuraEngine.handlesRule(r.id) then nativeHandled[r.id] = true end
+					if ns.AuraEngine.handlesGlow and ns.AuraEngine.handlesGlow(r.id) then nativeGlowHandled[r.id] = true end
 				end
 			end
 		end
@@ -1051,6 +1062,7 @@ function Core.evaluate(forceCombat)
 			freeInstantRules = freeMap,
 			castTimeRules = castMap,
 			auraEngineRules = nativeHandled,
+			auraEngineGlowRules = nativeGlowHandled,
 			usableSpells = usable,
 			knownSpells = known,
 			resolvedNames = resolvedNames,
@@ -1574,8 +1586,10 @@ local function onSlash(raw)
 		local srv = collectServerOverlaySpells()
 		local cdm = readCooldownManagerProcs(true)
 		local aeCount = (ns.AuraEngine and ns.AuraEngine.isActive and ns.AuraEngine.isActive()) and ns.AuraEngine.getRegisteredCount() or 0
-		Print(format("class=%s enabled=%s auraEngine=%d aurasLocked=%s active=%d secretAuras=%d",
-			tostring(playerClass), tostring(db.enabled), aeCount, tostring(aurasAreLocked()),
+		local aeGlows = (ns.AuraEngine and ns.AuraEngine.getNativeGlowCount) and ns.AuraEngine.getNativeGlowCount() or 0
+		local scannedCnt = (ns.Glow and ns.Glow.getScannedCount) and ns.Glow.getScannedCount() or 0
+		Print(format("class=%s enabled=%s auraEngine=%d nativeGlows=%d scannedBtns=%d aurasLocked=%s active=%d secretAuras=%d",
+			tostring(playerClass), tostring(db.enabled), aeCount, aeGlows, scannedCnt, tostring(aurasAreLocked()),
 			#currentActivations, (secB or 0) + (secD or 0)))
 		local bNames = {}
 		for i = 1, #buffs do
@@ -1663,8 +1677,12 @@ on("PLAYER_LOGIN", function()
 	combatFlag = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false
 	setCombatTicker(combatFlag)
 	Core.rebuildNameCache()
+	if ns.Glow and ns.Glow.scanButtons then
+		ns.Glow.scanButtons()
+	end
 	if ns.AuraEngine and ns.AuraEngine.init then
 		if ns.AuraEngine.init() then
+			ns.AuraEngine.setResolvedGlowNames(resolvedGlowNames)
 			ns.AuraEngine.registerClassRules(playerClass, db.customRules, db)
 			ns.AuraEngine.applySettings(db)
 		end
@@ -1677,21 +1695,24 @@ on("PLAYER_LOGIN", function()
 	if ns.CursorHUD and ns.CursorHUD.init then
 		ns.CursorHUD.init()
 	end
-	if ns.Glow and ns.Glow.scanButtons then
-		ns.Glow.scanButtons()
-	end
 	if ns.UI and ns.UI.init then
 		ns.UI.init()
 	end
 
 	local function scheduleGlowScan()
 		if ns.Glow and ns.Glow.scanButtons then ns.Glow.scanButtons() end
+		if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
+			ns.AuraEngine.syncButtonGlows(db, resolvedGlowNames)
+		end
 		Core.evaluate()
 		if not pendingGlowScan and C_Timer and C_Timer.After then
 			pendingGlowScan = true
 			C_Timer.After(0, function()
 				pendingGlowScan = false
 				if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons) end
+				if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
+					pcall(ns.AuraEngine.syncButtonGlows, db, resolvedGlowNames)
+				end
 				pcall(Core.evaluate)
 			end)
 		end
@@ -1770,6 +1791,7 @@ on("PLAYER_LOGIN", function()
 		setCombatTicker(false)
 		if ns.AuraEngine and ns.AuraEngine.init and ns.AuraEngine.isActive and not ns.AuraEngine.isActive() then
 			if ns.AuraEngine.init() then
+				ns.AuraEngine.setResolvedGlowNames(resolvedGlowNames)
 				ns.AuraEngine.registerClassRules(playerClass, db.customRules, db)
 				ns.AuraEngine.applySettings(db)
 			end
@@ -1809,6 +1831,18 @@ on("PLAYER_LOGIN", function()
 		setCombatTicker(combatFlag)
 		Core.rebuildNameCache()
 		if ns.Glow then ns.Glow.scanButtons() end
+		if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
+			ns.AuraEngine.syncButtonGlows(db, resolvedGlowNames)
+		end
+		if C_Timer and C_Timer.After then
+			C_Timer.After(0.5, function()
+				if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons) end
+				if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
+					pcall(ns.AuraEngine.syncButtonGlows, db, resolvedGlowNames)
+				end
+				pcall(Core.evaluate)
+			end)
+		end
 		Core.evaluate()
 	end)
 
