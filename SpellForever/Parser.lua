@@ -392,6 +392,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 	-- and updates coveredIds after each match so simultaneous OVERLAY_SHOW + GLOW_SHOW never cross-fire unrelated rules.
 	if type(state.serverOverlaySpells) == "table" then
 		local coveredIds = {}
+		local coveredNames = {}
 		local activeRuleIds = {}
 		local function markRuleCovered(r)
 			if type(r.spellIds) == "table" then
@@ -399,6 +400,18 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 			end
 			if type(r.glowSpellIds) == "table" then
 				for j = 1, #r.glowSpellIds do coveredIds[r.glowSpellIds[j]] = true end
+			end
+			if type(r.auraNames) == "table" then
+				for j = 1, #r.auraNames do
+					local n = Parser.normName(r.auraNames[j])
+					if n ~= "" then coveredNames[n] = true end
+				end
+			end
+			if type(r.glowSpellNames) == "table" then
+				for j = 1, #r.glowSpellNames do
+					local n = Parser.normName(r.glowSpellNames[j])
+					if n ~= "" then coveredNames[n] = true end
+				end
 			end
 		end
 		for i = 1, #active do
@@ -435,7 +448,8 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 		for idx = 1, #sids do
 			local sid = sids[idx]
 			local info = state.serverOverlaySpells[sid]
-			if info and not coveredIds[sid] then
+			local sNorm = Parser.normName(type(info) == "table" and info.name or "")
+			if info and (not coveredIds[sid]) and (sNorm == "" or not coveredNames[sNorm]) then
 				local bestRule, bestScore = nil, -1
 				for i = 1, #allRules do
 					local rawRule = allRules[i]
@@ -443,8 +457,8 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					if classOk then
 						local eff = Parser.effectiveRule(rawRule, overrides and overrides[rawRule.id])
 						if not activeRuleIds[eff.id] then
-							local exact = listHasId(eff.spellIds, sid)
-							local glowHit = (not exact) and listHasId(eff.glowSpellIds, sid)
+							local exact = listHasId(eff.spellIds, sid) or (sNorm ~= "" and listHasName(eff.auraNames, sNorm))
+							local glowHit = (not exact) and (listHasId(eff.glowSpellIds, sid) or (sNorm ~= "" and listHasName(eff.glowSpellNames, sNorm)))
 							if exact or glowHit then
 								local score = (exact and 1000 or 0) + (eff.priority or 80)
 								if score > bestScore then
@@ -463,6 +477,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					if bestRule.enabled and allowBurst then
 						activeRuleIds[bestRule.id] = true
 						local handledNative = state.auraEngineRules and state.auraEngineRules[bestRule.id] == true
+						local handledNativeGlow = state.auraEngineGlowRules and state.auraEngineGlowRules[bestRule.id] == true
 						active[#active + 1] = {
 							id = bestRule.id,
 							rule = bestRule,
@@ -479,7 +494,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 							urgent = false,
 							sound = bestRule.sound,
 							showOverlay = (not handledNative) and bestRule.showOverlay and bestRule.position ~= "NONE",
-							showGlow = bestRule.showGlow,
+							showGlow = (not handledNativeGlow) and bestRule.showGlow,
 							priority = bestRule.priority,
 							triggeredAt = (type(info) == "table" and info.triggeredAt) or now,
 						}

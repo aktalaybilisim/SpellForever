@@ -132,55 +132,55 @@ local function ensureNativeGlowFrame(entry, appBar, idx)
 	ants:SetAllPoints(gf)
 	ants:SetTexture(ns.TEX and ns.TEX.glow_ants or WHITE8)
 	ants:SetBlendMode("ADD")
-	addAlphaPulse(ants, 0.72, 1.0, 0.95, 0)
+	addAlphaPulse(ants, 0.62, 0.88, 0.95, 0)
 	gf.ants = ants
 
+	-- Coincident subtle shimmer layer (SetAllPoints — NEVER inset, so there is strictly ONE crisp border, never a double box!)
 	local bloom = gf:CreateTexture(nil, "ARTWORK")
-	bloom:SetPoint("TOPLEFT", gf, "TOPLEFT", 4, -4)
-	bloom:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -4, 4)
+	bloom:SetAllPoints(gf)
 	bloom:SetTexture(ns.TEX and ns.TEX.glow_ants or WHITE8)
 	bloom:SetBlendMode("ADD")
-	addAlphaPulse(bloom, 0.24, 0.44, 0.95, 0)
+	addAlphaPulse(bloom, 0.10, 0.22, 0.95, 0)
 	gf.bloom = bloom
 
 	gf.edges = {}
 	local tTop = gf:CreateTexture(nil, "OVERLAY")
 	tTop:SetTexture(WHITE8)
-	tTop:SetPoint("TOPLEFT", gf, "TOPLEFT", 5, -5)
-	tTop:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -5, -5)
+	tTop:SetPoint("TOPLEFT", gf, "TOPLEFT", 4, -4)
+	tTop:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -4, -4)
 	tTop:SetHeight(2)
-	addAlphaPulse(tTop, 0.45, 1.0, 0.85, 0)
+	addAlphaPulse(tTop, 0.45, 0.95, 0.85, 0)
 	gf.edges[1] = tTop
 
 	local tBot = gf:CreateTexture(nil, "OVERLAY")
 	tBot:SetTexture(WHITE8)
-	tBot:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 5, 5)
-	tBot:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -5, 5)
+	tBot:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 4, 4)
+	tBot:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -4, 4)
 	tBot:SetHeight(2)
-	addAlphaPulse(tBot, 0.45, 1.0, 0.85, 0.42)
+	addAlphaPulse(tBot, 0.45, 0.95, 0.85, 0.42)
 	gf.edges[2] = tBot
 
 	local tLeft = gf:CreateTexture(nil, "OVERLAY")
 	tLeft:SetTexture(WHITE8)
-	tLeft:SetPoint("TOPLEFT", gf, "TOPLEFT", 5, -5)
-	tLeft:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 5, 5)
+	tLeft:SetPoint("TOPLEFT", gf, "TOPLEFT", 4, -4)
+	tLeft:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 4, 4)
 	tLeft:SetWidth(2)
-	addAlphaPulse(tLeft, 0.45, 1.0, 0.85, 0.21)
+	addAlphaPulse(tLeft, 0.45, 0.95, 0.85, 0.21)
 	gf.edges[3] = tLeft
 
 	local tRight = gf:CreateTexture(nil, "OVERLAY")
 	tRight:SetTexture(WHITE8)
-	tRight:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -5, -5)
-	tRight:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -5, 5)
+	tRight:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -4, -4)
+	tRight:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -4, 4)
 	tRight:SetWidth(2)
-	addAlphaPulse(tRight, 0.45, 1.0, 0.85, 0.63)
+	addAlphaPulse(tRight, 0.45, 0.95, 0.85, 0.63)
 	gf.edges[4] = tRight
 
 	local corners = {
-		{ "TOPLEFT", 5, -5, 0.00 },
-		{ "TOPRIGHT", -5, -5, 0.25 },
-		{ "BOTTOMRIGHT", -5, 5, 0.50 },
-		{ "BOTTOMLEFT", 5, 5, 0.75 },
+		{ "TOPLEFT", 4, -4, 0.00 },
+		{ "TOPRIGHT", -4, -4, 0.25 },
+		{ "BOTTOMRIGHT", -4, 4, 0.50 },
+		{ "BOTTOMLEFT", 4, 4, 0.75 },
 	}
 	gf.sparks = {}
 	for i = 1, 4 do
@@ -188,9 +188,9 @@ local function ensureNativeGlowFrame(entry, appBar, idx)
 		local sp = gf:CreateTexture(nil, "OVERLAY")
 		sp:SetTexture(ns.TEX and ns.TEX.glow_spark or WHITE8)
 		sp:SetBlendMode("ADD")
-		sp:SetSize(13, 13)
+		sp:SetSize(11, 11)
 		sp:SetPoint("CENTER", gf, c[1], c[2], c[3])
-		addAlphaPulse(sp, 0.35, 0.98, 0.90, c[4])
+		addAlphaPulse(sp, 0.25, 0.78, 0.90, c[4])
 		gf.sparks[i] = sp
 	end
 
@@ -207,8 +207,8 @@ local function styleNativeGlowFrame(gf, style, color)
 	local showSparks = (style == "sparkle" or style == "ants")
 
 	if showAnts then
-		gf.ants:SetVertexColor(r, g, b, 0.92)
-		gf.bloom:SetVertexColor(r, g, b, 0.36)
+		gf.ants:SetVertexColor(r, g, b, 0.84)
+		gf.bloom:SetVertexColor(r, g, b, 0.18)
 		gf.ants:Show()
 		gf.bloom:Show()
 	else
@@ -271,7 +271,7 @@ local function syncEntryGlows(entry, eff, settings, wantGlow)
 		styleNativeGlowFrame(gf, style, eff.color)
 		gf:ClearAllPoints()
 		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rect.px, rect.py)
-		gf:SetSize(rect.bw + 12, rect.bh + 12)
+		gf:SetSize(rect.bw + 10, rect.bh + 10)
 		if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, rect.strata or "MEDIUM") end
 		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, (rect.level or 4) + 8) end
 		gf:Show()
