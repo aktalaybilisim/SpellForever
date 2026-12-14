@@ -13,7 +13,7 @@ World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştiri
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Sürüm 0.1.3. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
+Sürüm 0.1.4. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
 
 ---
 
@@ -31,6 +31,10 @@ Sürüm 0.1.3. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 ---
 
 ## Oyun İçi Ekran Görüntüleri ve Görsel Önizlemeler
+
+### WoW Forever 1.60 Canlı Savaş — Frostbite Tacı + Fingers of Frost (2 → 1 Solgun Yük) + Gizli Aura Güvenli Aksiyon Barı Parlaması (`Ice Lance` & `Cone of Cold`) + Mouse HUD
+
+<p align="center"><img src="media/shot_mage_frost_combat.png" alt="Spell Forever canlı Frost Mage savaşı — Frostbite tacı, Fingers of Frost, solgun harcanmış yay, Mouse HUD ve parlayan Ice Lance ile Cone of Cold butonları"></p>
 
 **WoW Forever 1.60** içinden canlı çekilmiş ekran görüntüleri — Mage (*Frost*, *Fire*, *Arcane*, *Frostfire*), Warrior (*Arms*, *Fury* ve duruş uyarıları), Paladin (*Ret*, *Prot*) Spec Setleri, mesafeli çok katmanlı yaylar, üst taçlar, aktif proc çubuğu ve Mouse HUD:
 
@@ -92,7 +96,7 @@ Sürüm 0.1.3. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 - **Blizzard Cooldown Manager İkonlarını Otomatik Gizleme:** Spell Forever aktifken Blizzard'ın kafa karıştıran `BuffIconCooldownViewer` / `BuffBarCooldownViewer` ikonlarını güvenli `SetAlpha(0)` ile gizler (Edit Mode açıldığında veya eklenti kapatıldığında anında geri gelir; **Görünüm** sekmesinden açıp kapatabilirsiniz).
 - **Mesafeli Çok Katmanlı Yerleşim, Net Geri Sayım Sayaçları & Tek Tıkla Spec Setleri:** Aynı anda birden fazla yan proc geldiğinde üst üste binmek yerine mesafeli yan yana katmanlarda (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`) dizilir; 1. katman sayacı solda, 2. katman sayacı sağda açılarak sıfır çakışma sağlar. Yumuşak koyu kapsüllü kalın `FRIZQT__` sayaçlar ve **Görünüm** sekmesindeki canlı **Süre Yazı Boyutu** (`14px`–`40px`) ayarıyla her zemin üstünde rahatça okunur. Her sınıf için ayrı skill görsellerine sahip tek tıkla Spec Setleri hazırdır.
 - **Duruş Farkındalıklı Reaktif ve Execute Pencereleri:** Kısıtlı `COMBAT_LOG_EVENT_UNFILTERED` olmadan `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) ve `UNIT_SPELLCAST_SUCCEEDED` üzerinden *Overpower*, *Revenge*, *Riposte*, *Counterattack* ve *Mongoose Bite* için tam 5 sn pencere + *Battle Stance / Defensive Stance* ipucu verir.
-- **Sıfır-Taint Aksiyon Barı Parlatma:** Blizzard barları, **Bartender4**, **ElvUI**, **Dominos** ve **Makro** (`#showtooltip`) butonları için 4 animasyonlu parlama stili (`Klasik Parlama`, `Piksel Çerçeve`, `Yıldız Parıltısı`, `Yumuşak Nabız`).
+- **Sıfır-Taint Aksiyon Barı Parlatma (Savaş İçi Yerel `AuraContainer` Desteği):** Blizzard barları, **Bartender4**, **ElvUI**, **Dominos** ve **Makro** (`#showtooltip`) butonları için 4 animasyonlu parlama stili (`Klasik Parlama`, `Piksel Çerçeve`, `Yıldız Parıltısı`, `Yumuşak Nabız`). WoW Forever 1.60'ta doğrudan yerel `AuraContainer` motoruyla beslendiği için **Frost Nova / Frostbite** ile donan hedeflerde bile savaş içinde *Ice Lance*, *Cone of Cold* ve *Deep Freeze* butonlarını anında parlatır (Sadece Parlat modunda da çalışır).
 - **Sürüklenebilir Aktif Proc Çubuğu, Canlı Buff Yakalayıcı ve Oturum İstatistikleri:** Net piksel boyutlu Proc Çubuğu (`Küçük` / `Orta` / `Büyük`), tek tıkla özel proc/trinket ekleyen Canlı Buff Yakalayıcı ve tepki süresi / kullanım verimi analizi.
 - **Yumuşak & Yavaş Animasyonlar + %100 Sabit Önizleme (`/sf ss`):** Tüm yaylar, Mouse HUD, kuyruk izi ve buton parlamaları göz yormayan akıcı hızdadır; erime maskeleri (`Mask_V` / `Mask_H`) yumuşak kenarlıdır. Tüm önizlemeler (*Canlı Önizle*, *Spec Seti*, tekil *Test*, *Görsel Seçici*, `/sf test`, `/sf ss`) siz kapatana kadar %100 dolu ve sabit kalır.
 - **Forever Ailesi Arayüz & Türkçe / İngilizce Destek:** `PortalForever` çizgisinde Blizzard portre pencereli 6 sekmeli ayar ekranı (`Büyüler`, `Mouse HUD`, `Özel / Yakala`, `Görünüm`, `İstatistik`, `Ayarlar`), sürüklenebilir Minimap madalyonu, Addon Compartment, `Esc > Options > AddOns` sayfası ve oyun fontlarına uyumlu Türkçe harf desteği (`/sf harf`).

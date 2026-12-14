@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.1.3"
+ns.VERSION = "0.1.4"
 ns.ADDON = ADDON
 ns.LOGO = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Logo"
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4
+
+- **Native Secret-Safe `AuraContainer` Action Bar Glows (`AuraEngine.lua`, `Glow.lua`, `Core.lua`, `Parser.lua`):**
+  - Added native zero-taint action bar glow frames directly inside Blizzard's `AuraContainer` slots (anchored strictly to `UIParent` coordinates, never parented to protected action buttons) so **Frost Nova**, **Frostbite**, **Freeze**, **Deep Freeze**, and all `AuraEngine`-tracked class buffs light up matching action bar buttons (*Ice Lance*, *Cone of Cold*, *Deep Freeze*, etc.) even when combat target debuffs or buffs are secret — and even if Blizzard Cooldown Manager is disabled.
+  - Glows turn on the exact frame a target freezes and turn off the exact frame the freeze breaks, expires, or you switch targets; supports all 4 glow styles (*Blizzard Glow*, *Pixel Chase*, *Autocast Sparkle*, *Soft Pulse*) and **Glow Only** (`position = "NONE"` / `Show Overlays` off) mode, with automatic coordinate resync on bar/macro/spec/Edit Mode changes.
+  - Preserved the vibrant luminous `ADD` glow frame (naturally bolder when overlapping procs like *Fingers of Frost* + *Frost Nova / Frostbite* fire together) while eliminating redundant server-glow + Lua double-stacking (`handledNativeGlow` and `coveredNames`).
+- **WoW Forever Frost Shatter Spell IDs (`Data.lua`):**
+  - Added WoW Forever trainer **Ice Lance** (`1240042`–`1240047`), **Cone of Cold** (`120`–`42931`), **Ring of Frost** (`82691`), and **Ice Nova** (`157997`) IDs; focused `mage_shatter_frozen` bar glows cleanly on *Ice Lance*, *Cone of Cold*, and *Deep Freeze*.
+
 ## 0.1.3
 
 - **Preserve Original WoW Spell Proc Sounds by Default (`Data.lua`, `Core.lua`, `Parser.lua`, `UI.lua`):**

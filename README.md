@@ -13,7 +13,7 @@ An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Version 0.1.3. Everything runs inside the game. No external desktop app and no internet connection required.
+Version 0.1.4. Everything runs inside the game. No external desktop app and no internet connection required.
 
 ---
 
@@ -31,6 +31,10 @@ Version 0.1.3. Everything runs inside the game. No external desktop app and no i
 ---
 
 ## In-Game Screenshots & Visual Previews
+
+### Live Combat in WoW Forever 1.60 — Frostbite Crown + Fingers of Frost (2 → 1 Dimmed Stack) + Secret-Safe Action Bar Glows (`Ice Lance` & `Cone of Cold`) + Mouse HUD
+
+<p align="center"><img src="media/shot_mage_frost_combat.png" alt="Spell Forever live Frost Mage combat with Frostbite, Fingers of Frost, dimmed spent stack, Mouse HUD, and glowing Ice Lance and Cone of Cold buttons"></p>
 
 Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (*Frost*, *Fire*, *Arcane*, *Frostfire*), Warrior (*Arms*, *Fury* with stance hints), and Paladin (*Retribution*, *Protection*) Spec Sets, concentric multi-layer arcs, top crowns, active proc strip, and Mouse Cursor HUD:
 
@@ -92,7 +96,7 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 - **Hide Duplicate Blizzard Cooldown Manager Icons:** Automatically fades Blizzard's `BuffIconCooldownViewer` / `BuffBarCooldownViewer` via zero-taint `SetAlpha(0)` while Spell Forever is active (restores immediately when Edit Mode opens or disabled; toggleable in **Display**).
 - **Concentric Spaced Multi-Layer Layout, Crisp Countdown Timers & 1-Click Spec Sets:** Multiple simultaneous side procs sit side-by-side in spaced concentric rings (`LEFT_1..3` / `RIGHT_1..3`) and stacked crowns (`TOP_1..2` / `BOTTOM_1..2`) without stealing each other's slots, with alternating Left/Right badge placement so simultaneous side timers never collide. Bold `FRIZQT__` countdown timers with a soft-feathered dark `Timer_Pill` halo and live **Timer Size** (`14px`–`40px`) stepper on the **Display** tab keep every second readable over any terrain. Every class also gets 1-click Spec Sets (*Frost*, *Fire*, *Arcane*, *Frostfire*, *Arms*, *Fury*, *Prot*, etc.) with distinct art per skill.
 - **Stance-Aware Reactive & Execute Windows:** Tracks `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) and `UNIT_SPELLCAST_SUCCEEDED` (never registers restricted `COMBAT_LOG_EVENT_UNFILTERED`) for exact 5-second windows on *Overpower*, *Revenge*, *Riposte*, *Counterattack*, and *Mongoose Bite* — including *Battle Stance* / *Defensive Stance* hints.
-- **Zero-Taint Action Bar Glow Engine:** 4 selectable animated glow styles (`Blizzard Glow`, `Pixel Chase`, `Autocast Sparkle`, `Soft Pulse`) supporting Blizzard bars, **Bartender4**, **ElvUI**, **Dominos**, and **Macros** (`#showtooltip`). Uses screen-coordinate overlays parented to `UIParent` and never touches Blizzard's secure buttons.
+- **Zero-Taint Action Bar Glow Engine (incl. Native Secret-Safe Combat Glows):** 4 selectable animated glow styles (`Blizzard Glow`, `Pixel Chase`, `Autocast Sparkle`, `Soft Pulse`) supporting Blizzard bars, **Bartender4**, **ElvUI**, **Dominos**, and **Macros** (`#showtooltip`). Powered natively inside `AuraContainer` on WoW Forever 1.60 so even secret target debuffs like **Frost Nova** / **Frostbite** light up *Ice Lance*, *Cone of Cold*, and *Deep Freeze* instantly in combat (including **Glow Only** mode) — anchored strictly to `UIParent`, never touching Blizzard's secure buttons.
 - **Draggable Active Proc Strip, Live Buff Catcher & Session Analytics:** Crisp pixel-preset Active Proc Strip (`Small` / `Medium` / `Large`), 1-click Live Buff Catcher for custom WoW Forever procs/trinkets, and Session Proc Reaction Analytics (fired, used, expired, efficiency %, avg reaction time).
 - **Soft, Silky Animations & 100% Frozen Previews (`/sf ss`):** Smooth, slow-breathing animations across overlays, Mouse HUD, comet trails, and button glows, plus soft-feathered drain masks (`Mask_V` / `Mask_H`). Every preview mode (*Live Preview*, *Spec Set*, single-spell *Test*, *Visual Picker*, `/sf test`, `/sf ss`) stays 100% full and frozen until you stop it or enter combat, with a 1-click toggle for looping drain preview and strip dragging.
 - **Forever Family UI + Bilingual EN/TR:** Native Blizzard portrait-framed 6-tab window (`Spells`, `Mouse HUD`, `Custom`, `Display`, `Stats`, `Settings`), draggable Minimap medallion, Addon Compartment, `Esc > Options > AddOns` entry, and full English & Turkish interface (`/sf lang tr` | `/sf lang en`, `/sf harf` for custom fonts).
