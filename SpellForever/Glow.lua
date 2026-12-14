@@ -190,46 +190,47 @@ local function ensureGlowFrame(btn)
 	gf:EnableMouse(false)
 	gf:SetSize(48, 48)
 
+	-- Single crisp colored border in BLEND mode (never blows out to white or bleeds onto adjacent buttons!)
 	local ants = gf:CreateTexture(nil, "OVERLAY")
 	ants:SetAllPoints(gf)
 	ants:SetTexture(ns.TEX.glow_ants)
-	ants:SetBlendMode("ADD")
+	ants:SetBlendMode("BLEND")
 	gf.ants = ants
 
-	-- Coincident subtle shimmer layer (SetAllPoints — strictly ONE crisp border, never a double box!)
+	-- Subtle soft shimmer used only by Soft Pulse style
 	local bloom = gf:CreateTexture(nil, "ARTWORK")
 	bloom:SetAllPoints(gf)
 	bloom:SetTexture(ns.TEX.glow_ants)
-	bloom:SetBlendMode("ADD")
+	bloom:SetBlendMode("BLEND")
 	gf.bloom = bloom
 
-	-- 4 crisp pixel edges anchored strictly to gf (inset 4px so edges align flush on the button rim)
+	-- 4 crisp pixel edges anchored strictly to gf (inset 3px so edges align flush on the button rim)
 	gf.edges = {}
 	local tTop = gf:CreateTexture(nil, "OVERLAY")
 	tTop:SetTexture(WHITE8)
-	tTop:SetPoint("TOPLEFT", gf, "TOPLEFT", 4, -4)
-	tTop:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -4, -4)
+	tTop:SetPoint("TOPLEFT", gf, "TOPLEFT", 3, -3)
+	tTop:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -3, -3)
 	tTop:SetHeight(2)
 	gf.edges[1] = tTop
 
 	local tBot = gf:CreateTexture(nil, "OVERLAY")
 	tBot:SetTexture(WHITE8)
-	tBot:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 4, 4)
-	tBot:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -4, 4)
+	tBot:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 3, 3)
+	tBot:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -3, 3)
 	tBot:SetHeight(2)
 	gf.edges[2] = tBot
 
 	local tLeft = gf:CreateTexture(nil, "OVERLAY")
 	tLeft:SetTexture(WHITE8)
-	tLeft:SetPoint("TOPLEFT", gf, "TOPLEFT", 4, -4)
-	tLeft:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 4, 4)
+	tLeft:SetPoint("TOPLEFT", gf, "TOPLEFT", 3, -3)
+	tLeft:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 3, 3)
 	tLeft:SetWidth(2)
 	gf.edges[3] = tLeft
 
 	local tRight = gf:CreateTexture(nil, "OVERLAY")
 	tRight:SetTexture(WHITE8)
-	tRight:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -4, -4)
-	tRight:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -4, 4)
+	tRight:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -3, -3)
+	tRight:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -3, 3)
 	tRight:SetWidth(2)
 	gf.edges[4] = tRight
 
@@ -237,8 +238,8 @@ local function ensureGlowFrame(btn)
 	for i = 1, 4 do
 		local sp = gf:CreateTexture(nil, "OVERLAY")
 		sp:SetTexture(ns.TEX.glow_spark)
-		sp:SetBlendMode("ADD")
-		sp:SetSize(14, 14)
+		sp:SetBlendMode("BLEND")
+		sp:SetSize(9, 9)
 		gf.sparks[i] = sp
 	end
 
@@ -252,7 +253,13 @@ local function applyStyleVisibility(gf, style)
 	local showEdges = (style == "pixel" or style == "sparkle")
 	local showSparks = (style == "sparkle" or style == "ants")
 
-	if showAnts then gf.ants:Show(); gf.bloom:Show() else gf.ants:Hide(); gf.bloom:Hide() end
+	if showAnts then
+		gf.ants:Show()
+		if style == "pulse" then gf.bloom:Show() else gf.bloom:Hide() end
+	else
+		gf.ants:Hide()
+		gf.bloom:Hide()
+	end
 	for i = 1, 4 do
 		if showEdges then gf.edges[i]:Show() else gf.edges[i]:Hide() end
 	end
@@ -314,7 +321,7 @@ local function syncGlowPosition(gf, btn)
 		gf._lastStrata, gf._lastLevel = r.strata, r.level
 		gf:ClearAllPoints()
 		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", r.px, r.py)
-		gf:SetSize(r.bw + 10, r.bh + 10)
+		gf:SetSize(r.bw + 6, r.bh + 6)
 		if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, r.strata) end
 		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, r.level + 8) end
 	end
@@ -352,18 +359,17 @@ local function onAnimUpdate(_, elapsed)
 			local style = entry.style
 
 			if style == "ants" then
-				gf.ants:SetVertexColor(r, g, b, 0.68 + 0.20 * pulse)
-				gf.bloom:SetVertexColor(r, g, b, 0.12 + 0.12 * pulse)
+				gf.ants:SetVertexColor(r, g, b, 0.72 + 0.22 * pulse)
 				for i = 1, 4 do
-					local px, py = perimeterPoint(animTime * (entry.urgent and 0.34 or 0.20) + (i - 1) * 0.25, w + 2, h + 2)
+					local px, py = perimeterPoint(animTime * (entry.urgent and 0.34 or 0.20) + (i - 1) * 0.25, w, h)
 					gf.sparks[i]:ClearAllPoints()
 					gf.sparks[i]:SetPoint("CENTER", gf, "CENTER", px, py)
-					gf.sparks[i]:SetSize(11, 11)
-					gf.sparks[i]:SetVertexColor(1, 0.96, 0.85, 0.40 + 0.32 * pulse)
+					gf.sparks[i]:SetSize(9, 9)
+					gf.sparks[i]:SetVertexColor(r * 0.55 + 0.45, g * 0.55 + 0.45, b * 0.55 + 0.45, 0.35 + 0.35 * pulse)
 				end
 			elseif style == "pulse" then
-				gf.ants:SetVertexColor(r, g, b, 0.56 + 0.34 * pulse)
-				gf.bloom:SetVertexColor(r, g, b, 0.12 + 0.16 * pulse)
+				gf.ants:SetVertexColor(r, g, b, 0.58 + 0.34 * pulse)
+				gf.bloom:SetVertexColor(r, g, b, 0.14 + 0.16 * pulse)
 			elseif style == "pixel" then
 				for i = 1, 4 do
 					local phase = 0.62 + 0.36 * math.sin(animTime * speed + i * 1.57)
@@ -371,15 +377,15 @@ local function onAnimUpdate(_, elapsed)
 				end
 			elseif style == "sparkle" then
 				for i = 1, 4 do
-					gf.edges[i]:SetVertexColor(r, g, b, 0.36 + 0.18 * pulse)
+					gf.edges[i]:SetVertexColor(r, g, b, 0.40 + 0.18 * pulse)
 				end
 				for i = 1, 4 do
-					local px, py = perimeterPoint(animTime * (entry.urgent and 0.42 or 0.26) + (i - 1) * 0.25, w + 4, h + 4)
+					local px, py = perimeterPoint(animTime * (entry.urgent and 0.42 or 0.26) + (i - 1) * 0.25, w + 2, h + 2)
 					gf.sparks[i]:ClearAllPoints()
 					gf.sparks[i]:SetPoint("CENTER", gf, "CENTER", px, py)
-					local sz = 13 + 2.5 * math.sin(animTime * 2.8 + i)
+					local sz = 10 + 2.0 * math.sin(animTime * 2.8 + i)
 					gf.sparks[i]:SetSize(sz, sz)
-					gf.sparks[i]:SetVertexColor(r * 0.5 + 0.5, g * 0.5 + 0.5, b * 0.5 + 0.5, 0.88)
+					gf.sparks[i]:SetVertexColor(r * 0.5 + 0.5, g * 0.5 + 0.5, b * 0.5 + 0.5, 0.80)
 				end
 			end
 		end

@@ -128,52 +128,53 @@ local function ensureNativeGlowFrame(entry, appBar, idx)
 	gf:EnableMouse(false)
 	gf:SetSize(48, 48)
 
+	-- Single crisp colored border in BLEND mode (never blows out to white even when Frost Nova + Fingers of Frost overlap!)
 	local ants = gf:CreateTexture(nil, "OVERLAY")
 	ants:SetAllPoints(gf)
 	ants:SetTexture(ns.TEX and ns.TEX.glow_ants or WHITE8)
-	ants:SetBlendMode("ADD")
-	addAlphaPulse(ants, 0.62, 0.88, 0.95, 0)
+	ants:SetBlendMode("BLEND")
+	addAlphaPulse(ants, 0.72, 0.96, 1.05, 0)
 	gf.ants = ants
 
-	-- Coincident subtle shimmer layer (SetAllPoints — NEVER inset, so there is strictly ONE crisp border, never a double box!)
+	-- Subtle soft shimmer used only by Soft Pulse style (never stacks a second border in Blizzard Glow!)
 	local bloom = gf:CreateTexture(nil, "ARTWORK")
 	bloom:SetAllPoints(gf)
 	bloom:SetTexture(ns.TEX and ns.TEX.glow_ants or WHITE8)
-	bloom:SetBlendMode("ADD")
-	addAlphaPulse(bloom, 0.10, 0.22, 0.95, 0)
+	bloom:SetBlendMode("BLEND")
+	addAlphaPulse(bloom, 0.14, 0.30, 1.05, 0)
 	gf.bloom = bloom
 
 	gf.edges = {}
 	local tTop = gf:CreateTexture(nil, "OVERLAY")
 	tTop:SetTexture(WHITE8)
-	tTop:SetPoint("TOPLEFT", gf, "TOPLEFT", 4, -4)
-	tTop:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -4, -4)
+	tTop:SetPoint("TOPLEFT", gf, "TOPLEFT", 3, -3)
+	tTop:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -3, -3)
 	tTop:SetHeight(2)
-	addAlphaPulse(tTop, 0.45, 0.95, 0.85, 0)
+	addAlphaPulse(tTop, 0.48, 0.95, 0.85, 0)
 	gf.edges[1] = tTop
 
 	local tBot = gf:CreateTexture(nil, "OVERLAY")
 	tBot:SetTexture(WHITE8)
-	tBot:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 4, 4)
-	tBot:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -4, 4)
+	tBot:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 3, 3)
+	tBot:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -3, 3)
 	tBot:SetHeight(2)
-	addAlphaPulse(tBot, 0.45, 0.95, 0.85, 0.42)
+	addAlphaPulse(tBot, 0.48, 0.95, 0.85, 0.42)
 	gf.edges[2] = tBot
 
 	local tLeft = gf:CreateTexture(nil, "OVERLAY")
 	tLeft:SetTexture(WHITE8)
-	tLeft:SetPoint("TOPLEFT", gf, "TOPLEFT", 4, -4)
-	tLeft:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 4, 4)
+	tLeft:SetPoint("TOPLEFT", gf, "TOPLEFT", 3, -3)
+	tLeft:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 3, 3)
 	tLeft:SetWidth(2)
-	addAlphaPulse(tLeft, 0.45, 0.95, 0.85, 0.21)
+	addAlphaPulse(tLeft, 0.48, 0.95, 0.85, 0.21)
 	gf.edges[3] = tLeft
 
 	local tRight = gf:CreateTexture(nil, "OVERLAY")
 	tRight:SetTexture(WHITE8)
-	tRight:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -4, -4)
-	tRight:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -4, 4)
+	tRight:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -3, -3)
+	tRight:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -3, 3)
 	tRight:SetWidth(2)
-	addAlphaPulse(tRight, 0.45, 0.95, 0.85, 0.63)
+	addAlphaPulse(tRight, 0.48, 0.95, 0.85, 0.63)
 	gf.edges[4] = tRight
 
 	local corners = {
@@ -187,10 +188,10 @@ local function ensureNativeGlowFrame(entry, appBar, idx)
 		local c = corners[i]
 		local sp = gf:CreateTexture(nil, "OVERLAY")
 		sp:SetTexture(ns.TEX and ns.TEX.glow_spark or WHITE8)
-		sp:SetBlendMode("ADD")
-		sp:SetSize(11, 11)
+		sp:SetBlendMode("BLEND")
+		sp:SetSize(9, 9)
 		sp:SetPoint("CENTER", gf, c[1], c[2], c[3])
-		addAlphaPulse(sp, 0.25, 0.78, 0.90, c[4])
+		addAlphaPulse(sp, 0.22, 0.62, 0.95, c[4])
 		gf.sparks[i] = sp
 	end
 
@@ -207,17 +208,21 @@ local function styleNativeGlowFrame(gf, style, color)
 	local showSparks = (style == "sparkle" or style == "ants")
 
 	if showAnts then
-		gf.ants:SetVertexColor(r, g, b, 0.84)
-		gf.bloom:SetVertexColor(r, g, b, 0.18)
+		gf.ants:SetVertexColor(r, g, b, 0.90)
 		gf.ants:Show()
-		gf.bloom:Show()
+		if style == "pulse" then
+			gf.bloom:SetVertexColor(r, g, b, 0.28)
+			gf.bloom:Show()
+		else
+			gf.bloom:Hide()
+		end
 	else
 		gf.ants:Hide()
 		gf.bloom:Hide()
 	end
 	for i = 1, 4 do
 		if showEdges then
-			gf.edges[i]:SetVertexColor(r, g, b, style == "sparkle" and 0.48 or 0.92)
+			gf.edges[i]:SetVertexColor(r, g, b, style == "sparkle" and 0.55 or 0.92)
 			gf.edges[i]:Show()
 		else
 			gf.edges[i]:Hide()
@@ -226,9 +231,11 @@ local function styleNativeGlowFrame(gf, style, color)
 	for i = 1, 4 do
 		if showSparks then
 			if style == "sparkle" then
-				gf.sparks[i]:SetVertexColor(r * 0.5 + 0.5, g * 0.5 + 0.5, b * 0.5 + 0.5, 0.92)
+				gf.sparks[i]:SetSize(11, 11)
+				gf.sparks[i]:SetVertexColor(r * 0.5 + 0.5, g * 0.5 + 0.5, b * 0.5 + 0.5, 0.85)
 			else
-				gf.sparks[i]:SetVertexColor(1, 0.96, 0.85, 0.86)
+				gf.sparks[i]:SetSize(9, 9)
+				gf.sparks[i]:SetVertexColor(r * 0.55 + 0.45, g * 0.55 + 0.45, b * 0.55 + 0.45, 0.72)
 			end
 			gf.sparks[i]:Show()
 		else
@@ -271,7 +278,7 @@ local function syncEntryGlows(entry, eff, settings, wantGlow)
 		styleNativeGlowFrame(gf, style, eff.color)
 		gf:ClearAllPoints()
 		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rect.px, rect.py)
-		gf:SetSize(rect.bw + 10, rect.bh + 10)
+		gf:SetSize(rect.bw + 6, rect.bh + 6)
 		if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, rect.strata or "MEDIUM") end
 		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, (rect.level or 4) + 8) end
 		gf:Show()
