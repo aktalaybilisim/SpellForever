@@ -239,13 +239,22 @@ local function findRawRule(ruleId)
 	return raw
 end
 
+local function displayArtId(id)
+	if ns.hasNativeBlizzOverlays and not ns.hasNativeBlizzOverlays() then
+		local st = ns.ART_BY_ID and ns.ART_BY_ID[id]
+		if st and st.fallback then return st.fallback end
+	end
+	return id
+end
+
 local function catalogName(catalog, id)
+	local lookup = (catalog == ns.ART_STYLES) and displayArtId(id) or id
 	for i = 1, #catalog do
-		if catalog[i].id == id then
+		if catalog[i].id == lookup then
 			return ns.isTr() and (catalog[i].nameTr or catalog[i].name) or catalog[i].name
 		end
 	end
-	return tostring(id or "")
+	return tostring(lookup or "")
 end
 
 local function artKindOf(artId)
@@ -457,7 +466,8 @@ local function buildArtPicker()
 	f:RegisterForDrag("LeftButton")
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
-	f:SetScript("OnHide", function()
+	f:SetScript("OnHide", function(self)
+		if self.StopMovingOrSizing then self:StopMovingOrSizing() end
 		if not closingArtPickerInternal and Core and Core.isPreviewActive and Core.isPreviewActive()
 			and not (previewBar and previewBar:IsShown()) then
 			Core.stopPreview()
@@ -819,8 +829,9 @@ local function buildSpellsPage(p)
 		if Core.isTestMode() then
 			Core.stopPreview()
 		else
-			UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
-			Core.setTestMode(true, selectedClass)
+			if Core.setTestMode(true, selectedClass) then
+				UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
+			end
 		end
 	end)
 	previewBtn:SetPoint("LEFT", masterBtn, "RIGHT", 8, 0)
@@ -849,8 +860,9 @@ local function buildSpellsPage(p)
 		local sb = button(p, "", 132, 22, function(self)
 			if self.specId then
 				Core.applySpecSet(selectedClass, self.specId)
-				UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
-				Core.setTestMode(true, selectedClass)
+				if Core.setTestMode(true, selectedClass) then
+					UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
+				end
 			end
 		end)
 		at(sb, p, 82 + (i - 1) * 138, -81)
@@ -939,12 +951,13 @@ local function buildSpellsPage(p)
 			local nextPos = nextInCatalog(ns.POSITIONS, eff.position)
 			local isNowHoriz = (nextPos == "TOP" or nextPos == "BOTTOM")
 			local curKind = artKindOf(eff.art)
+			local patch = { position = nextPos }
 			if isNowHoriz and curKind ~= "crown" then
-				Core.setRuleOverride(r.ruleId, "art", (ns.CROWN_FOR_ART and ns.CROWN_FOR_ART[eff.art]) or "crown_frostfire")
+				patch.art = (ns.CROWN_FOR_ART and ns.CROWN_FOR_ART[eff.art]) or "crown_frostfire"
 			elseif (not isNowHoriz) and nextPos ~= "NONE" and curKind == "crown" then
-				Core.setRuleOverride(r.ruleId, "art", (ns.SIDE_FOR_CROWN and ns.SIDE_FOR_CROWN[eff.art]) or "arcane")
+				patch.art = (ns.SIDE_FOR_CROWN and ns.SIDE_FOR_CROWN[eff.art]) or "arcane"
 			end
-			Core.setRuleOverride(r.ruleId, "position", nextPos)
+			Core.setRuleOverrides(r.ruleId, patch)
 		end, true)
 		posBtn:SetPoint("LEFT", artBtn, "RIGHT", 4, 0)
 		r.posBtn = posBtn
@@ -968,9 +981,8 @@ local function buildSpellsPage(p)
 		r.sndBtn = sndBtn
 
 		local tBtn = button(r, L("Test", "Test"), 48, 22, function()
-			if r.ruleId then
+			if r.ruleId and Core.previewRule(r.ruleId) ~= false then
 				UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
-				Core.previewRule(r.ruleId)
 			end
 		end, true)
 		tBtn:SetPoint("LEFT", sndBtn, "RIGHT", 4, 0)
@@ -1099,7 +1111,10 @@ local function buildCursorStylePicker()
 		cursorStyleCards[#cursorStyleCards + 1] = card
 	end
 
-	f:SetScript("OnHide", function() if Core and Core.evaluate then Core.evaluate() end end)
+	f:SetScript("OnHide", function(self)
+		if self.StopMovingOrSizing then self:StopMovingOrSizing() end
+		if Core and Core.evaluate then Core.evaluate() end
+	end)
 	f:Hide()
 	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverCursorStylePicker") end
 	cursorStylePicker = f
@@ -1200,7 +1215,10 @@ local function buildCursorTrailPicker()
 		cursorTrailCards[#cursorTrailCards + 1] = card
 	end
 
-	f:SetScript("OnHide", function() if Core and Core.evaluate then Core.evaluate() end end)
+	f:SetScript("OnHide", function(self)
+		if self.StopMovingOrSizing then self:StopMovingOrSizing() end
+		if Core and Core.evaluate then Core.evaluate() end
+	end)
 	f:Hide()
 	if UISpecialFrames then tinsert(UISpecialFrames, "SpellForeverCursorTrailPicker") end
 	cursorTrailPicker = f
@@ -1563,8 +1581,9 @@ local function buildCustomPage(p)
 	customGlowEdit:SetScript("OnEnterPressed", doSaveCustom)
 	customGlowEdit:SetScript("OnTabPressed", function() customNameEdit:SetFocus() end)
 
+	customArtIdx = indexOfId(ns.ART_STYLES, displayArtId(ns.ART_STYLES[customArtIdx].id))
 	customArtBtn = button(p, L("Görsel: ", "Art: ") .. catalogName(ns.ART_STYLES, ns.ART_STYLES[customArtIdx].id), 154, 22, function()
-		local curArt = ns.ART_STYLES[customArtIdx].id
+		local curArt = displayArtId(ns.ART_STYLES[customArtIdx].id)
 		openArtPickerWith({
 			title = L("Özel Kural", "Custom Rule"),
 			currentArt = curArt,
@@ -1591,10 +1610,10 @@ local function buildCustomPage(p)
 		local curArt = ns.ART_STYLES[customArtIdx].id
 		local curKind = artKindOf(curArt)
 		if (nextPos == "TOP" or nextPos == "BOTTOM") and curKind ~= "crown" then
-			local mapped = (ns.CROWN_FOR_ART and ns.CROWN_FOR_ART[curArt]) or "blizz_top_rime"
+			local mapped = displayArtId((ns.CROWN_FOR_ART and ns.CROWN_FOR_ART[curArt]) or "blizz_top_rime")
 			customArtIdx = indexOfId(ns.ART_STYLES, mapped)
 		elseif nextPos ~= "TOP" and nextPos ~= "BOTTOM" and nextPos ~= "NONE" and curKind == "crown" then
-			local mapped = (ns.SIDE_FOR_CROWN and ns.SIDE_FOR_CROWN[curArt]) or "blizz_arcane"
+			local mapped = displayArtId((ns.SIDE_FOR_CROWN and ns.SIDE_FOR_CROWN[curArt]) or "blizz_arcane")
 			customArtIdx = indexOfId(ns.ART_STYLES, mapped)
 		end
 		customArtBtn:SetText(L("Görsel: ", "Art: ") .. catalogName(ns.ART_STYLES, ns.ART_STYLES[customArtIdx].id))
@@ -1637,9 +1656,8 @@ local function buildCustomPage(p)
 		r.text = fs
 
 		local tBtn = button(r, L("Test", "Test"), 54, 20, function()
-			if r.ruleId then
+			if r.ruleId and Core.previewRule(r.ruleId) ~= false then
 				UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
-				Core.previewRule(r.ruleId)
 			end
 		end, true)
 		tBtn:SetPoint("RIGHT", r, "RIGHT", -66, 0)
@@ -1650,6 +1668,12 @@ local function buildCustomPage(p)
 		delBtn:SetPoint("RIGHT", r, "RIGHT", -6, 0)
 		customRows[i] = r
 	end
+
+	p:HookScript("OnHide", function()
+		if customNameEdit and customNameEdit.ClearFocus then customNameEdit:ClearFocus() end
+		if customAuraEdit and customAuraEdit.ClearFocus then customAuraEdit:ClearFocus() end
+		if customGlowEdit and customGlowEdit.ClearFocus then customGlowEdit:ClearFocus() end
+	end)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1686,7 +1710,11 @@ local function buildDisplayPage(p)
 	end, 140)
 
 	label(p, L("Aksiyon Barı Parlama Stili (Sıfır-Taint)", "Action Bar Glow Style (Zero-Taint)"), 0, -164, F_HEAD)
-	check(p, L("Aksiyon Butonlarını Parlat (Blizzard, Bartender4, ElvUI, Dominos, Makro)", "Glow Action Buttons (Blizzard, Bartender4, ElvUI, Dominos, Macros)"), 0, -182, "glowEnabled")
+	check(p, L("Aksiyon Butonlarını Parlat (Tüm Bar UI & Makrolar)", "Glow Action Buttons (All Action Bar UIs & Macros)"), 0, -182, "glowEnabled")
+	local scanBarsBtn = button(p, L("Barları Tara", "Rescan Bars"), 102, 20, function()
+		if Core and Core.rescanActionBars then Core.rescanActionBars() end
+	end, true)
+	at(scanBarsBtn, p, PAGE_W - 104, -182)
 	for i, gs in ipairs(ns.GLOW_STYLES) do
 		local b = button(p, ns.isTr() and gs.nameTr or gs.name, 158, 22, function()
 			db.glowStyle = gs.id
@@ -1807,8 +1835,8 @@ local function buildSettingsPage(p)
 	langEnBtn:SetPoint("LEFT", langTrBtn, "RIGHT", 8, 0)
 
 	label(p, L("Komutlar & Tuş Atama", "Commands & Key Bindings"), 0, -284, F_HEAD)
-	local note = label(p, L("Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf mouse (mouse HUD), /sf lock (çubuk), /sf harf, /sf log\nTuş Atama: Esc > Key Bindings > Spell Forever. Sıfır-taint tasarım: savaşta kilitlenmez.",
-		"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot), /sf mouse (mouse HUD), /sf lock (strip), /sf harf, /sf log\nKey Bindings: Esc > Key Bindings > Spell Forever. Zero-taint design: combat-lockdown safe."), 0, -304, F_SMALL)
+	local note = label(p, L("Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf scan (barları tara), /sf mouse (mouse HUD), /sf lock (çubuk), /sf harf, /sf log\nTuş Atama: Esc > Key Bindings > Spell Forever. Sıfır-taint tasarım: savaşta kilitlenmez.",
+		"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot), /sf scan (rescan bars), /sf mouse (mouse HUD), /sf lock (strip), /sf harf, /sf log\nKey Bindings: Esc > Key Bindings > Spell Forever. Zero-taint design: combat-lockdown safe."), 0, -304, F_SMALL)
 	note:SetWidth(PAGE_W)
 	note:SetJustifyH("LEFT")
 end
@@ -1885,7 +1913,11 @@ local function buildMainWindow()
 		UI.loadControls()
 		UI.refresh()
 	end)
-	main:SetScript("OnHide", function()
+	main:SetScript("OnHide", function(self)
+		if self.StopMovingOrSizing then self:StopMovingOrSizing() end
+		if customNameEdit and customNameEdit.ClearFocus then customNameEdit:ClearFocus() end
+		if customAuraEdit and customAuraEdit.ClearFocus then customAuraEdit:ClearFocus() end
+		if customGlowEdit and customGlowEdit.ClearFocus then customGlowEdit:ClearFocus() end
 		if not restoreMainAfterPicker and artPicker then
 			closingArtPickerInternal = true
 			artPicker:Hide()
@@ -2012,8 +2044,8 @@ local function buildOptionsPanel()
 	help:SetPoint("TOPLEFT", logo, "BOTTOMLEFT", 0, -100)
 	help:SetWidth(560)
 	help:SetJustifyH("LEFT")
-	help:SetText(L("Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf mouse (mouse HUD), /sf lock (çubuk), /sf help.\n",
-		"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot), /sf mouse (mouse HUD), /sf lock (strip), /sf help.\n")
+	help:SetText(L("Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf scan (barları tara), /sf mouse (mouse HUD), /sf lock (çubuk), /sf help.\n",
+		"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot), /sf scan (rescan bars), /sf mouse (mouse HUD), /sf lock (strip), /sf help.\n")
 		.. L("Tuş atama: Esc > Key Bindings > Spell Forever.", "Key binding: Esc > Key Bindings > Spell Forever."))
 
 	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then

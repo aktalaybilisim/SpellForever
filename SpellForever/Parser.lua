@@ -38,9 +38,9 @@ function Parser.shortenKeybind(k)
 	s = s:gsub("MOUSEWHEELDOWN", "MWD")
 	s = s:gsub("MIDDLEMOUSE", "M3")
 	s = s:gsub("BUTTON(%d+)", "M%1")
+	s = s:gsub("BACKSPACE", "BS")
 	s = s:gsub("SPACEBAR", "SPC")
 	s = s:gsub("SPACE", "SPC")
-	s = s:gsub("BACKSPACE", "BS")
 	s = s:gsub("CAPSLOCK", "CAP")
 	return s
 end
@@ -88,6 +88,8 @@ function Parser.effectiveRule(rule, override)
 		freeInstantSpellId = rule.freeInstantSpellId,
 		castTimeRatio = rule.castTimeRatio,
 		splitByStacks = rule.splitByStacks or false,
+		mineOnly = rule.mineOnly or false,
+		combatOnly = rule.combatOnly or false,
 		outerOffset = rule.outerOffset,
 		iconSpellId = rule.iconSpellId,
 		fallbackIcon = rule.fallbackIcon or "Interface\\Icons\\INV_Misc_QuestionMark",
@@ -148,6 +150,7 @@ function Parser.matchesAura(rule, aura, resolvedNames)
 end
 
 -- Checks if an action bar slot's spell matches a rule's glow target spells.
+-- Handles Classic/Forever macro rank suffixes like "Cone of Cold(Rank 5)", "Ice Lance()", and "!Pyroblast".
 function Parser.matchesGlowSpell(rule, spellId, spellName, resolvedGlowNames)
 	if not rule then return false end
 	if spellId and listHasId(rule.glowSpellIds, spellId) then return true end
@@ -155,24 +158,39 @@ function Parser.matchesGlowSpell(rule, spellId, spellName, resolvedGlowNames)
 	if n == "" then return false end
 	if listHasName(rule.glowSpellNames, n) then return true end
 	if resolvedGlowNames and resolvedGlowNames[n] then return true end
+	local base = n:gsub("^!+", ""):gsub("%s*%([^()]*%)%s*$", ""):gsub("[%s,;:.!?]+$", "")
+	base = strtrim(base)
+	if base ~= "" and base ~= n then
+		if listHasName(rule.glowSpellNames, base) then return true end
+		if resolvedGlowNames and resolvedGlowNames[base] then return true end
+	end
 	return false
 end
 
 -- Parses user input in the Custom Rule builder:
---   "48108"                  -> spellIds={48108}, auraNames={}
+--   "48108" / "#48108"       -> spellIds={48108}, auraNames={}
 --   "Hot Streak"             -> spellIds={}, auraNames={"Hot Streak"}
 --   "48108, Hot Streak"      -> spellIds={48108}, auraNames={"Hot Streak"}
+--   "|Hspell:48108|h[...]|h" -> spellIds={48108}, auraNames={}
 function Parser.parseCustomInput(raw)
 	local ids, names = {}, {}
 	if type(raw) ~= "string" then return ids, names end
 	for part in raw:gmatch("[^,;]+") do
 		local s = strtrim(part)
 		if s ~= "" then
-			local num = tonumber(s)
-			if num and num > 0 and math.floor(num) == num then
-				ids[#ids + 1] = num
+			local linkId = s:match("|Hspell:(%d+)")
+			if linkId then
+				local num = tonumber(linkId)
+				if num and num > 0 then ids[#ids + 1] = num end
 			else
-				names[#names + 1] = s
+				local clean = strtrim(Parser.stripEscapes(s))
+				local digits = clean:match("^#?(%d+)$")
+				if digits then
+					local num = tonumber(digits)
+					if num and num > 0 then ids[#ids + 1] = num end
+				elseif clean ~= "" then
+					names[#names + 1] = clean
+				end
 			end
 		end
 	end
@@ -317,7 +335,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 
 				elseif rule.trigger == "usable" then
 					local known = not state.knownSpells or state.knownSpells[rule.id] ~= false
-					if known and state.usableSpells and state.usableSpells[rule.id] == true then
+					if known and (not rule.combatOnly or state.inCombat) and state.usableSpells and state.usableSpells[rule.id] == true then
 						fired = true
 					end
 
@@ -457,8 +475,10 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					if classOk then
 						local eff = Parser.effectiveRule(rawRule, overrides and overrides[rawRule.id])
 						if not activeRuleIds[eff.id] then
-							local exact = listHasId(eff.spellIds, sid) or (sNorm ~= "" and listHasName(eff.auraNames, sNorm))
-							local glowHit = (not exact) and (listHasId(eff.glowSpellIds, sid) or (sNorm ~= "" and listHasName(eff.glowSpellNames, sNorm)))
+							local rNames = state.resolvedNames and state.resolvedNames[eff.id]
+							local gNames = state.resolvedGlowNames and state.resolvedGlowNames[eff.id]
+							local exact = listHasId(eff.spellIds, sid) or (sNorm ~= "" and (listHasName(eff.auraNames, sNorm) or (rNames and rNames[sNorm])))
+							local glowHit = (not exact) and (listHasId(eff.glowSpellIds, sid) or (sNorm ~= "" and (listHasName(eff.glowSpellNames, sNorm) or (gNames and gNames[sNorm]))))
 							if exact or glowHit then
 								local score = (exact and 1000 or 0) + (eff.priority or 80)
 								if score > bestScore then

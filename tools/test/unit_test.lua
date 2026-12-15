@@ -45,6 +45,7 @@ ns.realLetters = false
 case(P.shortenKeybind("SHIFT-Q"), "S-Q", "shorten SHIFT-Q")
 case(P.shortenKeybind("CTRL-BUTTON4"), "C-M4", "shorten CTRL-BUTTON4")
 case(P.shortenKeybind("MOUSEWHEELDOWN"), "MWD", "shorten MOUSEWHEELDOWN")
+case(P.shortenKeybind("BACKSPACE"), "BS", "shorten BACKSPACE -> BS (not BACKSPC!)")
 case(P.shortenKeybind("●"), "", "ignore WoW range dot")
 case(P.formatTimer(4.24), "4.2", "formatTimer under 10s uses 1 decimal")
 case(P.formatTimer(9.96), "10", "formatTimer rounds 9.96 cleanly to 10 (not 10.0)")
@@ -57,6 +58,12 @@ local ids, names = P.parseCustomInput("48108, Hot Streak; 12536")
 case(#ids, 2, "parseCustomInput extracts 2 numeric IDs")
 case(ids[1], 48108, "parseCustomInput first ID")
 case(names[1], "Hot Streak", "parseCustomInput extracts name")
+local ids2, names2 = P.parseCustomInput("#48108, |Hspell:12536|h[Clearcasting]|h, inf")
+case(#ids2, 2, "parseCustomInput handles #id and spell links cleanly")
+case(names2[1], "inf", "parseCustomInput does not treat 'inf' as a numeric spell ID")
+local fofRule = ns.RULE_BY_ID["mage_fingers_of_frost"]
+case(P.matchesGlowSpell(fofRule, nil, "Cone of Cold(Rank 5)"), true, "matchesGlowSpell strips Classic/Forever (Rank X) suffix")
+case(P.matchesGlowSpell(fofRule, nil, "!Ice Lance()"), true, "matchesGlowSpell strips ! prefix and empty () suffix")
 
 -- 4. Mage procs & smart non-overlapping slot assignment
 local mageState = {
@@ -135,7 +142,7 @@ case(ns.resolveArtTexture("blizz_top_rime", "TOP"), 450930, "WoW Forever resolve
 C_Secrets = nil
 
 -- 4c. Verify trimmed Forever/Era catalog count and zero duplicate default art within ANY class
-case(#ns.RULES, 42, "Rule catalog holds 42 verified WoW Forever / Classic Era procs")
+case(#ns.RULES, 49, "Rule catalog holds 49 verified WoW Forever / Classic Era procs & synergies")
 local classArts, classDups = {}, 0
 for _, r in ipairs(ns.RULES) do
 	classArts[r.class] = classArts[r.class] or {}
@@ -171,6 +178,28 @@ case(#warActs, 2, "Warrior fires Overpower (even in Berserker!) + Execute")
 case(warActs[1].id, "war_overpower", "Overpower highest priority")
 case(warActs[1].stanceHint, "Battle Stance", "Overpower warns Battle Stance when in Berserker")
 case(warActs[2].id, "war_execute", "Execute fires at 16% target HP")
+
+-- 5b. WoW Forever active synergies: Warrior Bloodthrill + Raging Blow (Berserker Rage) & Shaman Stormstrike target debuff
+local warForever = P.evaluateRules(ns.RULES, {}, {
+	now = 2100, inCombat = true, playerClass = "WARRIOR",
+	playerBuffs = {
+		{ spellId = 1289681, name = "Bloodthrill", stacks = 0, duration = 6, expirationTime = 2105 },
+		{ spellId = 18499, name = "Berserker Rage", stacks = 0, duration = 10, expirationTime = 2108 },
+	},
+	playerDebuffs = {}, targetDebuffs = {},
+}, ns.DEFAULTS)
+case(#warForever, 2, "Warrior Bloodthrill + Berserker Rage (Raging Blow) both fire cleanly")
+case(warForever[1].id, "war_bloodthrill", "Bloodthrill triggers Overpower alert on Rend proc")
+case(warForever[2].id, "war_raging_blow", "Berserker Rage unlocks Raging Blow alert")
+
+local shaStorm = P.evaluateRules(ns.RULES, {}, {
+	now = 2100, inCombat = true, playerClass = "SHAMAN",
+	targetExists = true, targetHostile = true, targetDead = false,
+	playerBuffs = {}, playerDebuffs = {},
+	targetDebuffs = { { spellId = 17364, name = "Stormstrike", stacks = 0, duration = 12, expirationTime = 2110 } },
+}, ns.DEFAULTS)
+case(#shaStorm, 1, "Shaman Stormstrike target debuff (+20% Nature) fires cleanly")
+case(shaStorm[1].id, "sha_stormstrike_debuff", "Winning Shaman debuff rule is sha_stormstrike_debuff")
 
 -- 6. Mouse Cursor HUD & Comet Sparkle Studio resolution (unified across ALL classes by default!)
 local curMageIdle = P.resolveCursorHUD(ns.DEFAULTS, "MAGE", nil, false, false)

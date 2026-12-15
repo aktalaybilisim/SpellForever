@@ -24,6 +24,9 @@ local pendingCdmSync = false
 local pendingCdmEval = false
 local pendingGlowScan = false
 local pendingCombatGlowScan = false
+local pendingCombatEnumMode = nil
+local pendingEval = false
+local hasExecuteRule = false
 local editModeHooked = false
 local castTimePeakRatio = {} -- [spellId] = highest seen castTime/refCastTime ratio (for secret-safe Hot Streak!)
 local cdmTicker = nil
@@ -385,14 +388,19 @@ end
 
 local function readCdmItemExtras(item)
 	local stacks, icon = 0, nil
-	if type(item.Icon) == "table" and item.Icon.GetTexture then
-		local ok, tex = pcall(item.Icon.GetTexture, item.Icon)
+	local icObj = item.Icon
+	if (not isSecret(icObj)) and type(icObj) == "table" and icObj.GetTexture then
+		local ok, tex = pcall(icObj.GetTexture, icObj)
 		if ok and not isSecret(tex) and tex then icon = tex end
 	end
-	if type(item.Applications) == "table" and type(item.Applications.Applications) == "table" and item.Applications.Applications.GetText then
-		local ok, txt = pcall(item.Applications.Applications.GetText, item.Applications.Applications)
-		if ok and not isSecret(txt) and type(txt) == "string" then
-			stacks = tonumber(txt) or 0
+	local appWrap = item.Applications
+	if (not isSecret(appWrap)) and type(appWrap) == "table" then
+		local appObj = appWrap.Applications
+		if (not isSecret(appObj)) and type(appObj) == "table" and appObj.GetText then
+			local ok, txt = pcall(appObj.GetText, appObj)
+			if ok and not isSecret(txt) and type(txt) == "string" then
+				stacks = tonumber(txt) or 0
+			end
 		end
 	end
 	return stacks, icon
@@ -451,8 +459,11 @@ local function readCooldownManagerProcs(readOnly)
 	end
 
 	local function visitItem(item)
-		if not item then return end
-		if item.IsShown and not item:IsShown() then return end
+		if isSecret(item) or not item then return end
+		if item.IsShown then
+			local okS, shown = pcall(item.IsShown, item)
+			if okS and (not isSecret(shown)) and (not shown) then return end
+		end
 		local cid = item.cooldownID
 		if not isSecret(cid) and type(cid) == "number" then
 			local ruleId = ruleForCooldownID(cid)
@@ -490,7 +501,12 @@ local function readCooldownManagerProcs(readOnly)
 					end
 				end)
 			end
-			if viewer.IsShown and viewer:IsShown() then
+			local vShown = false
+			if viewer.IsShown then
+				local okVS, vs = pcall(viewer.IsShown, viewer)
+				vShown = okVS and (not isSecret(vs)) and vs and true or false
+			end
+			if vShown then
 				local pool = viewer.itemFramePool
 				if pool and pool.EnumerateActive then
 					for item in pool:EnumerateActive() do visitItem(item) end
@@ -535,6 +551,14 @@ local function collectCastTimeRules()
 			local cfg = r.castTimeRatio
 			local spellKnown = (not IsSpellKnown and not IsPlayerSpell and not (C_SpellBook and C_SpellBook.IsSpellKnown))
 				or safeIsSpellKnown(cfg.spellId)
+			if (not spellKnown) and type(r.glowSpellIds) == "table" then
+				for i = 1, #r.glowSpellIds do
+					if safeIsSpellKnown(r.glowSpellIds[i]) then
+						spellKnown = true
+						break
+					end
+				end
+			end
 			if spellKnown then
 				local ct = safeCastTime(cfg.spellId, true)
 				local rt = safeCastTime(cfg.refSpellId, true)
@@ -640,9 +664,20 @@ function Core.rebuildNameCache()
 		resolvedGlowNames[rule.id] = gMap
 	end
 
-	for _, r in ipairs(ns.RULES) do indexRule(r) end
+	hasExecuteRule = false
+	for _, r in ipairs(ns.RULES) do
+		indexRule(r)
+		if r.trigger == "execute" and (r.class == playerClass or r.class == "ALL" or not r.class) then
+			hasExecuteRule = true
+		end
+	end
 	if db and type(db.customRules) == "table" then
-		for _, r in ipairs(db.customRules) do indexRule(r) end
+		for _, r in ipairs(db.customRules) do
+			indexRule(r)
+			if r.trigger == "execute" and (r.class == playerClass or r.class == "ALL" or not r.class) then
+				hasExecuteRule = true
+			end
+		end
 	end
 	if ns.AuraEngine and ns.AuraEngine.setResolvedGlowNames then
 		ns.AuraEngine.setResolvedGlowNames(resolvedGlowNames)
@@ -972,6 +1007,15 @@ local function readPlayerResources()
 	return manaPct, cp, stance
 end
 
+local function keybindOf(act)
+	if ns.Glow and ns.Glow.getKeybindForRule then
+		return ns.Glow.getKeybindForRule(act.rule, resolvedGlowNames[act.id])
+	end
+	return ""
+end
+
+local EMPTY_AURAS = {}
+
 function Core.evaluate(forceCombat)
 	if not db then return end
 	local t = now()
@@ -1011,11 +1055,11 @@ function Core.evaluate(forceCombat)
 
 		local buffs, secB = scanUnitAuras("player", "HELPFUL")
 		local debuffs, secD = scanUnitAuras("player", "HARMFUL")
-		local tDebuffs = scanUnitAuras("target", "HARMFUL")
 		lastAuraSecretCount = (secB or 0) + (secD or 0)
 		recordRecentAuras(buffs, debuffs)
 
 		local tExists, tHostile, tDead, tHpPct, tCreature = readTargetState()
+		local tDebuffs = (tExists and tHostile and not tDead) and scanUnitAuras("target", "HARMFUL") or EMPTY_AURAS
 		if ns.AuraEngine and ns.AuraEngine.onTargetChanged then
 			ns.AuraEngine.onTargetChanged(tExists and tHostile and not tDead)
 		end
@@ -1067,6 +1111,7 @@ function Core.evaluate(forceCombat)
 			usableSpells = usable,
 			knownSpells = known,
 			resolvedNames = resolvedNames,
+			resolvedGlowNames = resolvedGlowNames,
 			customRules = db.customRules,
 		}
 
@@ -1081,13 +1126,6 @@ function Core.evaluate(forceCombat)
 	end
 
 	currentActivations = activations
-
-	local function keybindOf(act)
-		if ns.Glow and ns.Glow.getKeybindForRule then
-			return ns.Glow.getKeybindForRule(act.rule, resolvedGlowNames[act.id])
-		end
-		return ""
-	end
 
 	if ns.Overlay and ns.Overlay.render then
 		ns.Overlay.render(activations, db, keybindOf, isPreview, isPreview and previewDragGuide)
@@ -1152,7 +1190,18 @@ function Core.togglePreviewDragGuide()
 	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
 end
 
+local function isCombatLockedForPreview()
+	return combatFlag
+		or (InCombatLockdown and InCombatLockdown())
+		or (UnitAffectingCombat and UnitAffectingCombat("player"))
+		or false
+end
+
 function Core.setTestMode(on, cls)
+	if on and isCombatLockedForPreview() then
+		Print(L("Savaş sırasında önizleme açılamaz.", "Preview cannot be started during combat."))
+		return false
+	end
 	testMode = on and true or false
 	previewClass = testMode and cls or nil
 	if testMode then
@@ -1168,6 +1217,7 @@ function Core.setTestMode(on, cls)
 		ns.UI.onPreviewEnded()
 	end
 	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
+	return true
 end
 
 function Core.stopPreview()
@@ -1184,11 +1234,16 @@ end
 function Core.togglePreview(cls)
 	if Core.isPreviewActive() then
 		Core.stopPreview()
+		return true
 	else
+		if isCombatLockedForPreview() then
+			Print(L("Savaş sırasında önizleme açılamaz.", "Preview cannot be started during combat."))
+			return false
+		end
 		if ns.UI and ns.UI.hideForPreview then
 			ns.UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel"))
 		end
-		Core.setTestMode(true, cls)
+		return Core.setTestMode(true, cls)
 	end
 end
 
@@ -1196,18 +1251,28 @@ function Core.toggleScreenshotMode(cls)
 	if Core.isPreviewActive() then
 		Core.stopPreview()
 		Print(L("Ekran görüntüsü modu KAPALI.", "Screenshot showcase mode OFF."))
+		return true
 	else
+		if isCombatLockedForPreview() then
+			Print(L("Savaş sırasında ekran görüntüsü modu açılamaz.", "Screenshot showcase mode cannot be started during combat."))
+			return false
+		end
 		if ns.UI and ns.UI.hideAllForScreenshot then
 			ns.UI.hideAllForScreenshot()
 		end
 		Core.setTestMode(true, cls)
 		Print(L("Temiz Ekran Görüntüsü modu AÇIK (100% sabit, bar gizli — çıkmak için /sf ss veya /sf).",
 			"Clean Screenshot mode ON (100% frozen, bar hidden — type /sf ss or /sf to exit)."))
+		return true
 	end
 end
 
 function Core.previewRule(ruleId)
-	if not ruleId then return end
+	if not ruleId then return false end
+	if isCombatLockedForPreview() then
+		Print(L("Savaş sırasında önizleme açılamaz.", "Preview cannot be started during combat."))
+		return false
+	end
 	testMode = false
 	previewClass = nil
 	previewFrozen = true
@@ -1261,6 +1326,10 @@ function Core.clearRuleOverride(ruleId, field, skipChanged)
 		r[field] = nil
 	else
 		db.rules[ruleId] = nil
+	end
+	if (not field or field == "art") and type(db.activeSpecSet) == "table" then
+		local raw = ns.RULE_BY_ID[ruleId]
+		if raw and raw.class then db.activeSpecSet[raw.class] = nil end
 	end
 	if not skipChanged then Core.changed() end
 end
@@ -1317,6 +1386,31 @@ function Core.addCustomRule(spec)
 		names[#names + 1] = spec.auraName
 	end
 	local glowIds, glowNames = P.parseCustomInput(spec.glowInput or "")
+	-- Auto-resolve name-only custom entries to numeric spell IDs so native WoW Forever 1.60 AuraEngine tracks them in combat!
+	local function resolveNamesIntoIds(nameList, idList)
+		local have = {}
+		for i = 1, #idList do have[idList[i]] = true end
+		for i = 1, #nameList do
+			local nm = nameList[i]
+			local sid = nil
+			if C_Spell and C_Spell.GetSpellInfo then
+				local ok, info = pcall(C_Spell.GetSpellInfo, nm)
+				if ok and (not isSecret(info)) and type(info) == "table" and (not isSecret(info.spellID)) and type(info.spellID) == "number" and info.spellID > 0 then
+					sid = info.spellID
+				end
+			end
+			if (not sid) and GetSpellInfo then
+				local ok, _, _, _, _, _, _, s = pcall(GetSpellInfo, nm)
+				if ok and (not isSecret(s)) and type(s) == "number" and s > 0 then sid = s end
+			end
+			if sid and not have[sid] then
+				have[sid] = true
+				idList[#idList + 1] = sid
+			end
+		end
+	end
+	resolveNamesIntoIds(names, ids)
+	resolveNamesIntoIds(glowNames, glowIds)
 	local label = (spec.name and strtrim(spec.name) ~= "" and strtrim(spec.name))
 		or names[1] or (ids[1] and (safeSpellName(ids[1]) or ("Spell #" .. ids[1]))) or "Custom Proc"
 
@@ -1457,7 +1551,8 @@ local function onUnitCombat(unit, action)
 	if hasSecret(unit, action) or not unit or not action then return end
 	if unit == "target" and action == "DODGE" then
 		-- Only open Overpower if we are actually in combat against a hostile enemy target!
-		if not combatFlag then return end
+		local inC = combatFlag or (UnitAffectingCombat and UnitAffectingCombat("player"))
+		if not inC then return end
 		if UnitCanAttack and not UnitCanAttack("player", "target") then return end
 		openReactiveRules("targetDodge", "target")
 	elseif unit == "player" then
@@ -1504,16 +1599,17 @@ frame:SetScript("OnEvent", function(_, event, ...)
 end)
 
 local function onBlocked(kind, addon, fn)
-	if addon ~= ADDON then return end
+	if isSecret(addon) or addon ~= ADDON then return end
+	local fnStr = isSecret(fn) and "<secret>" or tostring(fn)
 	local combat = InCombatLockdown and InCombatLockdown()
-	log("BLOCKED (" .. kind .. "): " .. tostring(fn) .. " [combat=" .. (combat and "yes" or "no") .. "]")
+	log("BLOCKED (" .. tostring(kind) .. "): " .. fnStr .. " [combat=" .. (combat and "yes" or "no") .. "]")
 	if debugstack then
 		local ok, stack = pcall(debugstack, 2, 6, 0)
-		if ok and type(stack) == "string" then log("  " .. stack:gsub("\n", " | ")) end
+		if ok and (not isSecret(stack)) and type(stack) == "string" then log("  " .. stack:gsub("\n", " | ")) end
 	end
 	if combat or now() - lastBlockedSay < 30 then return end
 	lastBlockedSay = now()
-	Print(L("Oyun şu işlemi engelledi: ", "The game blocked this call: ") .. tostring(fn))
+	Print(L("Oyun şu işlemi engelledi: ", "The game blocked this call: ") .. fnStr)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1533,6 +1629,28 @@ local function showReloadPopup()
 end
 Core.showReloadPopup = showReloadPopup
 
+function Core.rescanActionBars()
+	if InCombatLockdown and InCombatLockdown() then
+		pendingCombatGlowScan = true
+		pendingCombatEnumMode = true
+		Print(L(
+			"Savaş bitince aksiyon barları tam yeniden taranacak.",
+			"Full action bar rescan queued for when combat ends."
+		))
+		return
+	end
+	if ns.Glow and ns.Glow.scanButtons then ns.Glow.scanButtons(true) end
+	if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
+		ns.AuraEngine.syncButtonGlows(db, resolvedGlowNames)
+	end
+	Core.evaluate()
+	local st = (ns.Glow and ns.Glow.getDiscoveryStats) and ns.Glow.getDiscoveryStats() or {}
+	Print(format(L(
+		"Aksiyon barları yeniden tarandı: %d buton (Blizz:%d LAB:%d UI:%d Keşif:%d | Kütüphane:%s).",
+		"Action bars rescanned: %d buttons (Blizz:%d LAB:%d UI:%d Enum:%d | Libs:%s)."
+	), st.total or 0, st.blizz or 0, st.lab or 0, st.named3p or 0, st.enum or 0, tostring(st.libs or "-")))
+end
+
 local function onSlash(raw)
 	local cmd, rest = strtrim(raw or ""):match("^(%S*)%s*(.*)$")
 	cmd = (cmd or ""):lower()
@@ -1541,10 +1659,11 @@ local function onSlash(raw)
 	if cmd == "" or cmd == "pencere" or cmd == "window" or cmd == "config" then
 		if ns.UI and ns.UI.toggle then ns.UI.toggle() else Print("v" .. ns.VERSION) end
 	elseif cmd == "test" or cmd == "preview" or cmd == "onizle" then
-		Core.togglePreview()
-		Print(Core.isPreviewActive()
-			and L("Canlı önizleme AÇIK (100% sabit — kapatmak için /sf test veya üst bar).", "Live preview ON (100% frozen — /sf test or top bar to stop).")
-			or L("Canlı önizleme KAPALI.", "Live preview OFF."))
+		if Core.togglePreview() then
+			Print(Core.isPreviewActive()
+				and L("Canlı önizleme AÇIK (100% sabit — kapatmak için /sf test veya üst bar).", "Live preview ON (100% frozen — /sf test or top bar to stop).")
+				or L("Canlı önizleme KAPALI.", "Live preview OFF."))
+		end
 	elseif cmd == "ss" or cmd == "screenshot" or cmd == "sabitle" then
 		Core.toggleScreenshotMode()
 	elseif cmd == "lock" or cmd == "kilit" then
@@ -1582,16 +1701,7 @@ local function onSlash(raw)
 		Core.resetPositions()
 		Print(L("Konumlar ve ölçek varsayılana sıfırlandı.", "Positions and scale reset to defaults."))
 	elseif cmd == "scan" or cmd == "rescan" or cmd == "tara" then
-		if ns.Glow and ns.Glow.scanButtons then ns.Glow.scanButtons(true) end
-		if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
-			ns.AuraEngine.syncButtonGlows(db, resolvedGlowNames)
-		end
-		Core.evaluate()
-		local st = (ns.Glow and ns.Glow.getDiscoveryStats) and ns.Glow.getDiscoveryStats() or {}
-		Print(format(L(
-			"Aksiyon barları yeniden tarandı: %d buton (Blizz:%d LAB:%d UI:%d Keşif:%d | Kütüphane:%s).",
-			"Action bars rescanned: %d buttons (Blizz:%d LAB:%d UI:%d Enum:%d | Libs:%s)."
-		), st.total or 0, st.blizz or 0, st.lab or 0, st.named3p or 0, st.enum or 0, tostring(st.libs or "-")))
+		Core.rescanActionBars()
 	elseif cmd == "debug" or cmd == "tani" then
 		local buffs, secB = scanUnitAuras("player", "HELPFUL")
 		local debuffs, secD = scanUnitAuras("player", "HARMFUL")
@@ -1653,6 +1763,7 @@ on("PLAYER_LOGIN", function()
 				if type(r) == "table" then r.art = nil end
 			end
 		end
+		if type(db.activeSpecSet) == "table" then wipe(db.activeSpecSet) end
 		db.nativeBlizzDefaultV3 = true
 	end
 	if not db.cursorUnifiedV4 then
@@ -1712,27 +1823,57 @@ on("PLAYER_LOGIN", function()
 		ns.UI.init()
 	end
 
-	local function runGlowScan()
-		if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons) end
+	local function runGlowScan(enumMode)
+		if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons, enumMode) end
 		if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
 			if InCombatLockdown and InCombatLockdown() then
 				pendingCombatGlowScan = true
+				if enumMode == true or enumMode == "force" then
+					pendingCombatEnumMode = true
+				elseif enumMode == "auto" and not pendingCombatEnumMode then
+					pendingCombatEnumMode = "auto"
+				end
 			else
 				pcall(ns.AuraEngine.syncButtonGlows, db, resolvedGlowNames)
 			end
 		end
 		pcall(Core.evaluate)
 	end
-	local function scheduleGlowScan()
+	local function scheduleGlowScan(enumMode)
+		if enumMode == true or enumMode == "force" then
+			pendingCombatEnumMode = true
+		elseif enumMode == "auto" and not pendingCombatEnumMode then
+			pendingCombatEnumMode = "auto"
+		end
 		if C_Timer and C_Timer.After then
 			if pendingGlowScan then return end
 			pendingGlowScan = true
 			C_Timer.After(0.06, function()
 				pendingGlowScan = false
-				runGlowScan()
+				local mode = pendingCombatEnumMode
+				if not (InCombatLockdown and InCombatLockdown()) then
+					pendingCombatEnumMode = nil
+				else
+					mode = false
+				end
+				runGlowScan(mode)
 			end)
 		else
-			runGlowScan()
+			local mode = pendingCombatEnumMode
+			pendingCombatEnumMode = nil
+			runGlowScan(mode)
+		end
+	end
+	local function scheduleEval()
+		if C_Timer and C_Timer.After then
+			if pendingEval then return end
+			pendingEval = true
+			C_Timer.After(0.05, function()
+				pendingEval = false
+				pcall(Core.evaluate)
+			end)
+		else
+			Core.evaluate()
 		end
 	end
 	if ns.Glow and ns.Glow.setRescanCallback then
@@ -1777,7 +1918,12 @@ on("PLAYER_LOGIN", function()
 		end
 	end)
 	onUnit("UNIT_AURA", "player", "target", function(unit)
-		if not isSecret(unit) and (unit == "player" or unit == "target") then Core.evaluate() end
+		if isSecret(unit) then return end
+		if unit == "player" then
+			Core.evaluate()
+		elseif unit == "target" then
+			scheduleEval()
+		end
 	end)
 	on("PLAYER_TARGET_CHANGED", function()
 		if ns.AuraEngine and ns.AuraEngine.onTargetChanged then
@@ -1787,13 +1933,13 @@ on("PLAYER_LOGIN", function()
 		Core.evaluate()
 	end)
 	onUnit("UNIT_HEALTH", "target", nil, function(unit)
-		if not isSecret(unit) and unit == "target" then Core.evaluate() end
+		if hasExecuteRule and (not isSecret(unit)) and unit == "target" then scheduleEval() end
 	end)
 	onUnit("UNIT_POWER_UPDATE", "player", nil, function(unit)
-		if not isSecret(unit) and unit == "player" then Core.evaluate() end
+		if (not isSecret(unit)) and unit == "player" then scheduleEval() end
 	end)
 	on("UPDATE_SHAPESHIFT_FORM", scheduleGlowScan)
-	on("SPELL_UPDATE_USABLE", function() Core.evaluate() end)
+	on("SPELL_UPDATE_USABLE", scheduleEval)
 	on("PLAYER_REGEN_DISABLED", function()
 		combatFlag = true
 		-- Immediately cancel any active preview on entering combat so real combat procs are NEVER suppressed!
@@ -1818,9 +1964,9 @@ on("PLAYER_LOGIN", function()
 			end
 		end
 		if pendingCdmSync then Core.syncBlizzardCdmVisibility() end
-		if pendingCombatGlowScan or (ns.Glow and ns.Glow.consumePendingCombatScan and ns.Glow.consumePendingCombatScan()) then
+		if pendingCombatGlowScan or pendingCombatEnumMode or (ns.Glow and ns.Glow.consumePendingCombatScan and ns.Glow.consumePendingCombatScan()) then
 			pendingCombatGlowScan = false
-			scheduleGlowScan()
+			scheduleGlowScan(pendingCombatEnumMode)
 		end
 		Core.evaluate(false)
 	end)
@@ -1836,6 +1982,8 @@ on("PLAYER_LOGIN", function()
 	on("UPDATE_OVERRIDE_ACTIONBAR", scheduleGlowScan)
 	on("UPDATE_MACROS", scheduleGlowScan)
 	on("UPDATE_BINDINGS", scheduleGlowScan)
+	on("UI_SCALE_CHANGED", scheduleGlowScan)
+	on("DISPLAY_SIZE_CHANGED", scheduleGlowScan)
 	on("SPELL_UPDATE_COOLDOWN", function()
 		if ns.CursorHUD and ns.CursorHUD.refreshCooldown then ns.CursorHUD.refreshCooldown() end
 	end)
@@ -1863,6 +2011,11 @@ on("PLAYER_LOGIN", function()
 			local function delayedRescan(enumMode)
 				if InCombatLockdown and InCombatLockdown() then
 					pendingCombatGlowScan = true
+					if enumMode == true or enumMode == "force" then
+						pendingCombatEnumMode = true
+					elseif enumMode == "auto" and not pendingCombatEnumMode then
+						pendingCombatEnumMode = "auto"
+					end
 					return
 				end
 				if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons, enumMode) end

@@ -81,7 +81,17 @@ local function frameMethod(k)
 		return "CENTER", nil, "CENTER", 0, 0
 	end end
 	if k == "GetParent" then return function(self) return rawget(self, "_parent") end end
-	if k == "SetParent" then return function(self, p) self._parent = p end end
+	if k == "SetParent" then return function(self, p)
+		if type(p) == "table" and rawget(p, "_protected") then
+			combatCalls[#combatCalls + 1] = "SetParent to protected frame " .. (rawget(p, "_name") or "frame") .. "\n" .. debug.traceback("", 3)
+		end
+		self._parent = p
+	end end
+	if k == "SetAllPoints" then return function(self, target)
+		if type(target) == "table" and rawget(target, "_protected") then
+			combatCalls[#combatCalls + 1] = "SetAllPoints anchored to protected frame " .. (rawget(target, "_name") or "frame") .. "\n" .. debug.traceback("", 3)
+		end
+	end end
 	if k == "SetFrameStrata" then return function(self, s) self._strata = s end end
 	if k == "GetFrameStrata" then return function(self) return self._strata or "MEDIUM" end end
 	if k == "SetFrameLevel" then return function(self, l) self._level = l end end
@@ -97,7 +107,24 @@ local function frameMethod(k)
 	if k == "GetChecked" then return function(self) return self._checked == true end end
 	if k == "SetAlpha" then return function(self, a) self._alpha = a end end
 	if k == "GetAlpha" then return function(self) return self._alpha ~= nil and self._alpha or 1 end end
-	if k == "IsShown" or k == "IsVisible" then return function(self) return self._shown ~= false end end
+	if k == "IsShown" then return function(self) return self._shown ~= false end end
+	if k == "IsVisible" then return function(self)
+		local p = self
+		while p do
+			if rawget(p, "_shown") == false then return false end
+			p = rawget(p, "_parent")
+		end
+		return true
+	end end
+	if k == "GetEffectiveAlpha" then return function(self)
+		local a, p = 1, self
+		while p do
+			local pa = rawget(p, "_alpha")
+			if pa ~= nil then a = a * pa end
+			p = rawget(p, "_parent")
+		end
+		return a
+	end end
 	if k == "Show" then return function(self)
 		local was = self._shown ~= false
 		self._shown = true
@@ -164,6 +191,7 @@ function strtrim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
 GetTime = function() return clock end
 time, date = os.time, os.date
 UIParent, GameTooltip, Minimap = frameStub("UIParent"), frameStub("GameTooltip"), frameStub("Minimap")
+UIParent:SetSize(1920, 1080)
 CreateFrame = function(_, name, parent, template)
 	-- Catch parenting any addon frame to a protected Blizzard button!
 	if type(parent) == "table" and rawget(parent, "_protected") then
@@ -191,7 +219,13 @@ C_Timer = {
 		return h
 	end,
 }
-DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) print("  [chat] " .. m) end }
+local chatErrors = {}
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, m)
+	print("  [chat] " .. m)
+	if type(m) == "string" and (m:find("Error (", 1, true) or m:find("ERROR (", 1, true)) then
+		chatErrors[#chatErrors + 1] = m
+	end
+end }
 UnitClass = function() return playerClassName, playerClassToken end
 UnitGUID = function() return "Player-1600-000001" end
 UnitExists = function(u) return u == "player" or (u == "target" and targetExists) end
@@ -230,8 +264,14 @@ CombatLogGetCurrentEventInfo = function()
 	return nil
 end
 
--- Secret value simulator for WoW Forever 1.60 / Retail Midnight safety (tests table, string, and number secret primitives!)
-local SECRET_TOKEN = {}
+-- Secret value simulator for WoW Forever 1.60 / Retail Midnight safety (poison metatable catches unguarded ops!)
+local SECRET_TOKEN = setmetatable({}, {
+	__lt = function() error("attempted to compare secret value", 2) end,
+	__le = function() error("attempted to compare secret value", 2) end,
+	__add = function() error("attempted to perform arithmetic on secret value", 2) end,
+	__concat = function() error("attempted to concatenate secret value", 2) end,
+	__index = function() error("attempted to index secret value", 2) end,
+})
 local SECRET_STR = "__SECRET_AURA_NAME__"
 local SECRET_NUM = 987654321
 issecretvalue = function(v) return v == SECRET_TOKEN or v == SECRET_STR or v == SECRET_NUM end
@@ -414,6 +454,11 @@ expect(ns.Overlay.getVisibleSlotCount() == 0, "Hot Streak clears immediately whe
 C_Spell = nil
 
 -- Scenario 4: Spec Set 1-click theme + Cross-Class Visual Overlay Picker + Mouse HUD + Live Preview
+-- First verify combat preview refusal (must NEVER pause AuraEngine / hide real procs in combat!)
+expect(ns.Core.setTestMode(true, "MAGE") == false, "Refuses starting Live Preview during combat so real procs are never hidden")
+expect(ns.Core.isPreviewActive() == false, "Preview remains inactive after combat refusal")
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
 expect(ns.Core.applySpecSet("MAGE", "fire") == true, "1-click Mage Fire Spec Set applies cleanly")
 expect(ns.Core.db().rules.mage_hot_streak.art == "blizz_fire", "Mage Fire Set assigns authentic WoW Hot Streak arc")
 expect(ns.Core.db().rules.mage_fingers_of_frost.art == "blizz_molten", "Mage Fire Set assigns distinct WoW Molten Core arc to 2nd side skill")
@@ -679,8 +724,13 @@ do
 	expect(aeNs.AuraEngine.handlesGlow("mage_shatter_frozen") == true, "Native Frost Nova button glows remain active in Glow Only mode")
 	aeNs.AuraEngine.applySettings(ns.Core.db())
 
-	-- Verify combat-lockdown safety when syncButtonGlows runs during combat!
+	-- Verify lazy mid-combat targetContainer slot initialization (e.g. first Frost Nova cast after reload with no target!)
+	local lazySlot = tCont._slots["sf_mage_shatter_frozen_A"]
 	inCombat = true
+	if lazySlot and lazySlot.opts and lazySlot.opts.initializeFrame then
+		lazySlot.opts.initializeFrame(lazySlot.btn)
+	end
+	expect(aeNs.AuraEngine.handlesGlow("mage_shatter_frozen") == true, "Lazy mid-combat Frost Nova slot init attaches native button glows immediately!")
 	aeNs.AuraEngine.syncButtonGlows(ns.Core.db(), {})
 	expectNoCombatViolations("ZERO combat lockdown violations during native AuraEngine action bar glow sync!")
 	inCombat = false
@@ -689,13 +739,14 @@ do
 	C_Secrets = nil; C_AddOns = nil; Enum = nil; AuraContainerSortMethod = nil; AuraContainerSortDirection = nil; C_StringUtil = nil
 end
 
--- Scenario 7: Universal Zero-Taint Action Bar Discovery (LibActionButton-ElvUI/BT4, EnumerateFrames Neuron/ConsolePort, UIHider, Masque FrameLevel, [combat] Fade Bars)
+-- Scenario 7: Universal Zero-Taint Action Bar Discovery (LibActionButton-ElvUI/BT4, Dominos probe, Rank/Multi-clause/Conditional Macros, UIHider, Masque FrameLevel, [combat] statehidden vs Disabled Bars, Mouseover Fade)
 do
 	-- 7a. Anonymous LibActionButton-1.0-ElvUI button (no global name, uses GetSpellId + GetHotkey + Masque/ElvUI high-level Border!)
+	local elvSpellId = 30455 -- Ice Lance
 	local elvBtn = frameStub(nil, UIParent)
 	elvBtn.GetObjectType = function() return "CheckButton" end
-	elvBtn.GetSpellId = function() return 30455 end -- Ice Lance
-	elvBtn.GetAction = function() return "spell", 30455 end
+	elvBtn.GetSpellId = function() return elvSpellId end
+	elvBtn.GetAction = function() return "spell", elvSpellId end
 	elvBtn.GetHotkey = function() return "SHIFT-F" end
 	elvBtn.GetCenter = function() return 420, 110 end
 	elvBtn.GetWidth = function() return 36 end
@@ -703,9 +754,10 @@ do
 	elvBtn.Border = frameStub()
 	elvBtn.Border:SetFrameLevel(22)
 
-	-- 7b. Out-of-combat hidden [combat] third-party bar button (GetSpellId = Pyroblast)
+	-- 7b. Out-of-combat hidden [combat] third-party bar (parent bar hidden via Blizzard statehidden=true!)
 	local combatBar = frameStub("CustomCombatBar", UIParent)
-	combatBar:SetAttribute("state-visibility", "[combat] show; hide")
+	combatBar:SetAttribute("statehidden", true)
+	combatBar:Hide()
 	local combatBtn = frameStub(nil, combatBar)
 	combatBtn.GetObjectType = function() return "CheckButton" end
 	combatBtn.GetSpellId = function() return 11366 end -- Pyroblast
@@ -713,18 +765,46 @@ do
 	combatBtn.GetCenter = function() return 380, 110 end
 	combatBtn.GetWidth = function() return 36 end
 	combatBtn.GetHeight = function() return 36 end
-	combatBtn:Hide()
 
-	-- 7c. Custom Neuron / ConsolePort macrotext button (no slot, no LibActionButton -> discovered via one-time EnumerateFrames!)
+	-- 7b2. Permanently disabled third-party bar (hidden WITHOUT statehidden / [combat] driver -> must NOT get phantom glow!)
+	local disabledBar = frameStub("ElvUI_DisabledBar", UIParent)
+	disabledBar:Hide()
+	local disabledBtn = frameStub(nil, disabledBar)
+	disabledBtn.GetObjectType = function() return "CheckButton" end
+	disabledBtn.GetSpellId = function() return 11366 end -- Pyroblast
+	disabledBtn.GetAction = function() return "spell", 11366 end
+	disabledBtn.GetCenter = function() return 340, 110 end
+	disabledBtn.GetWidth = function() return 36 end
+	disabledBtn.GetHeight = function() return 36 end
+
+	-- 7c. Custom Neuron / ConsolePort macrotext button with trinket line + ranked semicolon clauses!
 	local neuronBtn = frameStub("NeuronBar1Button4", UIParent)
 	neuronBtn.GetObjectType = function() return "CheckButton" end
-	neuronBtn:SetAttribute("type", "macrotext")
-	neuronBtn:SetAttribute("macrotext", "#showtooltip\n/cast [harm] Cone of Cold")
+	neuronBtn:SetAttribute("*type1", "macrotext")
+	neuronBtn:SetAttribute("*macrotext1", "#showtooltip\n/use 13\n/cast [mod:shift] Frostbolt(Rank 1); [harm] Cone of Cold(Rank 5)")
 	neuronBtn.GetCenter = function() return 460, 110 end
 	neuronBtn.GetWidth = function() return 38 end
 	neuronBtn.GetHeight = function() return 38 end
 
-	-- 7d. Blacklisted SpellBook button must NEVER be picked up by EnumerateFrames!
+	-- 7c2. Dominos Bar 2 button (DominosActionButton1 is nil; probe DominosActionButton13 + conditional GetMacroBody fallback!)
+	local domBtn = frameStub("DominosActionButton13", UIParent)
+	domBtn.GetObjectType = function() return "CheckButton" end
+	domBtn.action = 13
+	domBtn.GetCenter = function() return 500, 110 end
+	domBtn.GetWidth = function() return 36 end
+	domBtn.GetHeight = function() return 36 end
+	_G["DominosActionButton13"] = domBtn
+	local origGetActionInfo = GetActionInfo
+	GetActionInfo = function(slot)
+		if slot == 13 then return "macro", 25 end -- conditional macro where GetMacroSpell returns nil out of combat!
+		return origGetActionInfo(slot)
+	end
+	GetMacroBody = function(idx)
+		if idx == 25 then return "#showtooltip\n/cast [@mouseover,harm,nodead][harm] Ice Lance(Rank 1)" end
+		return nil
+	end
+
+	-- 7d. Blacklisted SpellBook button + click-casting unit frame must NEVER be picked up by EnumerateFrames!
 	local spellbookPanel = frameStub("SpellBookFrame", UIParent)
 	local spellbookBtn = frameStub("SpellButton1", spellbookPanel)
 	spellbookBtn.GetObjectType = function() return "CheckButton" end
@@ -733,6 +813,14 @@ do
 	spellbookBtn.GetWidth = function() return 36 end
 	spellbookBtn.GetHeight = function() return 36 end
 
+	local clickUnitBtn = frameStub("CustomRaidFrame1", UIParent)
+	clickUnitBtn.GetObjectType = function() return "Button" end
+	clickUnitBtn:SetAttribute("unit", "party1")
+	clickUnitBtn:SetAttribute("type1", "spell")
+	clickUnitBtn:SetAttribute("spell1", "Cone of Cold")
+	clickUnitBtn.GetWidth = function() return 42 end
+	clickUnitBtn.GetHeight = function() return 42 end
+
 	-- 7e. Replaced Blizzard ActionButton1 parked inside ElvUI_HiddenParent must NEVER get a ghost glow!
 	local hiddenParent = frameStub("ElvUI_HiddenParent", UIParent)
 	local origBtn1Parent = btn1._parent
@@ -740,8 +828,12 @@ do
 
 	local labCallbacks = {}
 	local fakeLab = {
-		GetAllButtons = function() return { [elvBtn] = true, [combatBtn] = true } end,
-		RegisterCallback = function(_, owner, ev, fn) labCallbacks[ev] = fn end,
+		GetAllButtons = function() return { [elvBtn] = true, [combatBtn] = true, [disabledBtn] = true } end,
+		-- Enforce REAL CallbackHandler-1.0 dot-call signature: (owner, eventName, fn) with NO leading lib arg!
+		RegisterCallback = function(owner, ev, fn)
+			expect(type(ev) == "string", "LAB RegisterCallback uses real CallbackHandler-1.0 signature (eventName is string: " .. tostring(ev) .. ")")
+			labCallbacks[ev] = fn
+		end,
 	}
 	_G.LibStub = setmetatable({
 		IterateLibraries = function()
@@ -752,7 +844,7 @@ do
 		end,
 	}, { __call = function(_, name) if name == "LibActionButton-1.0-ElvUI" then return fakeLab end end })
 
-	local enumList = { spellbookBtn, neuronBtn }
+	local enumList = { spellbookBtn, clickUnitBtn, neuronBtn }
 	_G.EnumerateFrames = function(prev)
 		if prev == nil then return enumList[1] end
 		for i = 1, #enumList do
@@ -764,37 +856,46 @@ do
 	-- Run full discovery via /sf scan (out of combat)
 	SlashCmdList["SPELLFOREVER"]("scan")
 	local st = ns.Glow.getDiscoveryStats()
-	expect(st.lab >= 2, "Universal discovery found anonymous LibActionButton-1.0-ElvUI buttons via LibStub")
-	expect(st.enum == 1, "EnumerateFrames fallback found Neuron macrotext button while rejecting SpellBook button")
-	expect(labCallbacks["OnButtonCreated"] ~= nil and labCallbacks["OnButtonUpdate"] ~= nil, "Subscribed to debounced LibActionButton callbacks")
+	expect(st.lab >= 3, "Universal discovery found anonymous LibActionButton-1.0-ElvUI buttons via LibStub")
+	expect(st.named3p == 1, "DominosActionButton13 discovered cleanly even when DominosActionButton1 is nil (via conditional GetMacroBody!)")
+	expect(st.enum == 1, "EnumerateFrames fallback found Neuron wildcard *macrotext1 button while rejecting SpellBook & click-cast unit frame")
+	expect(labCallbacks["OnButtonCreated"] ~= nil and labCallbacks["OnButtonContentsChanged"] ~= nil and labCallbacks["OnButtonUpdate"] ~= nil, "Subscribed to real CallbackHandler-1.0 LibActionButton callbacks")
 
 	local fofRule = ns.RULE_BY_ID["mage_fingers_of_frost"]
 	local fofRects = ns.Glow.getMatchingButtonRects(fofRule, {})
-	local sawElv, sawNeuron, elvLvl = false, false, 0
+	local sawElv, sawNeuron, sawDom, elvLvl = false, false, false, 0
 	for _, r in ipairs(fofRects) do
 		if r.btn == elvBtn then sawElv = true; elvLvl = r.level end
 		if r.btn == neuronBtn then sawNeuron = true end
+		if r.btn == domBtn then sawDom = true end
 	end
 	expect(sawElv == true, "ElvUI/LibActionButton Ice Lance button matched cleanly for native glow")
 	expect(elvLvl >= 22, "FrameLevel automatically climbs above Masque/ElvUI Border child level (22)")
-	expect(sawNeuron == true, "Neuron/ConsolePort macrotext Cone of Cold button matched cleanly")
+	expect(sawNeuron == true, "Neuron/ConsolePort ranked multi-clause macrotext Cone of Cold(Rank 5) matched cleanly after skipping /use 13")
+	expect(sawDom == true, "Dominos conditional [@mouseover,harm] Ice Lance(Rank 1) macro matched via GetMacroBody fallback!")
 
-	-- Verify Hot Streak skips ElvUI_HiddenParent ActionButton1 and falls back cleanly to on-screen [combat] bar button!
+	-- Verify Hot Streak skips ElvUI_HiddenParent ActionButton1 AND permanently disabled bar, binding ONLY [combat] statehidden bar!
 	local hsRule = ns.RULE_BY_ID["mage_hot_streak"]
 	local hsRects = ns.Glow.getMatchingButtonRects(hsRule, {})
-	expect(#hsRects == 1 and hsRects[1].btn == combatBtn, "Skips ElvUI_HiddenParent Blizzard button and binds [combat] hidden third-party bar cleanly")
+	expect(#hsRects == 1 and hsRects[1].btn == combatBtn, "Skips ElvUI_HiddenParent AND permanently disabled 3P bar, binding ONLY [combat] statehidden bar!")
 
-	-- Verify debounced LAB callback does zero work during combat lockdown and flushes cleanly on combat exit!
-	inCombat = true
-	labCallbacks["OnButtonUpdate"]()
-	expectNoCombatViolations("ZERO combat violations when LibActionButton fires OnButtonUpdate during combat!")
-	inCombat = false
+	-- Verify OnButtonUpdate ignores unchanged cooldown/range ticks (0 rescans!), and rescans ONLY when spell actually changes!
 	local scanCalls = 0
 	local origScan = ns.Glow.scanButtons
 	ns.Glow.scanButtons = function(...) scanCalls = scanCalls + 1; return origScan(...) end
+	labCallbacks["OnButtonUpdate"]("OnButtonUpdate", elvBtn)
+	runTimers()
+	expect(scanCalls == 0, "OnButtonUpdate ignores noisy cooldown/range ticks when bound spell did not change (0 rescans!)")
+
+	-- Now change elvBtn spell during combat -> 0 work in combat, flushes cleanly once out of combat!
+	inCombat = true
+	elvSpellId = 120 -- swapped to Cone of Cold
+	labCallbacks["OnButtonUpdate"]("OnButtonUpdate", elvBtn)
+	expectNoCombatViolations("ZERO combat violations when LibActionButton fires OnButtonUpdate during combat!")
+	inCombat = false
 	fire("PLAYER_REGEN_ENABLED")
 	runTimers()
-	expect(scanCalls == 1, "Deferred in-combat LAB update flushes cleanly once out of combat")
+	expect(scanCalls == 1, "Deferred in-combat LAB spell change flushes cleanly once out of combat")
 
 	-- Verify burst of 50 ACTIONBAR_SLOT_CHANGED events coalesces into ONE single scan (zero login/spec-swap stutter!)
 	scanCalls = 0
@@ -805,10 +906,21 @@ do
 
 	-- Cleanup Scenario 7 stubs
 	btn1._parent = origBtn1Parent
+	GetActionInfo = origGetActionInfo
+	GetMacroBody = nil
+	_G["DominosActionButton13"] = nil
 	_G.LibStub = nil
 	_G.EnumerateFrames = nil
 end
 
 ns.Core.resetStats()
+expect(#chatErrors == 0, "ZERO unhandled runtime/event errors printed to chat across all scenarios")
+do
+	local logErrs = 0
+	for _, line in ipairs((ns.Core.db() and ns.Core.db().log) or {}) do
+		if type(line) == "string" and line:find("ERROR (", 1, true) then logErrs = logErrs + 1 end
+	end
+	expect(logErrs == 0, "ZERO ERROR entries in SpellForeverDB.log")
+end
 expectNoCombatViolations("all scenarios finished with ZERO combat violations")
 print("SIM DONE")

@@ -615,6 +615,9 @@ function Overlay.init()
 		if self.SetUserPlaced then self:SetUserPlaced(false) end
 		saveStripPos()
 	end)
+	strip:SetScript("OnHide", function(self)
+		if self.StopMovingOrSizing then self:StopMovingOrSizing() end
+	end)
 
 	-- Faint unlock backdrop (visible only when unlocked AND showing drag guide)
 	local guideBg = strip:CreateTexture(nil, "BACKGROUND")

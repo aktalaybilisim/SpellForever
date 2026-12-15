@@ -1,5 +1,5 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.blizzard.com/wow/ui/ ..\FrameXML\UI.xsd">
-	<Frame name="SpellForeverAuraSlotTemplate" virtual="true">
+	<Frame name="SpellForeverAuraSlotTemplate" enableMouse="false" virtual="true">
 		<Frames>
 			<Frame parentKey="pulsableItem" setAllPoints="true">
 				<Layers>

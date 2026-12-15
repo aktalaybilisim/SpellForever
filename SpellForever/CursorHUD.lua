@@ -98,7 +98,7 @@ local function spawnParticle(px, py, vx, vy, st)
 	if st.trailColor == "rainbow" then
 		rainbowHue = (rainbowHue + 0.032) % 1.0
 		p.r, p.g, p.b = hsvToRgb(rainbowHue)
-	elseif st.procActive and st.color then
+	elseif st.procReact and st.color then
 		p.r, p.g, p.b = st.color[1], st.color[2], st.color[3]
 	elseif type(st.trailColor) == "table" then
 		p.r, p.g, p.b = st.trailColor[1], st.trailColor[2], st.trailColor[3]
@@ -506,7 +506,7 @@ local function onCursorUpdate(_, elapsed, snapFade)
 		local tw = 0.90 + 0.10 * math.sin(animTime * 2.4)
 		local scSz = math.max(16, math.floor((st.sizePx or 48) * 0.44 * (0.97 + 0.03 * math.sin(animTime * 1.8))))
 		sparkleHead:SetSize(scSz, scSz)
-		if st.trailColor == "rainbow" and not st.procActive then
+		if st.trailColor == "rainbow" and not st.procReact then
 			local rr, rg, rb = hsvToRgb(animTime * 0.14)
 			sparkleHead:SetVertexColor(0.35 + 0.65 * rr, 0.35 + 0.65 * rg, 0.35 + 0.65 * rb, math.min(1, effAlpha * 0.85 * tw))
 		else
@@ -522,7 +522,7 @@ local function onCursorUpdate(_, elapsed, snapFade)
 
 	-- Comet / Sparkle particle trail
 	if ux and uy and dt > 0 then
-		local trailMult = activeFull and 1.0 or math.max(0.45, curFade * 2.2)
+		local trailMult = activeFull and 1.0 or math.min(1.0, math.max(0.45, curFade * 2.2))
 		updateTrail(dt, ux, uy, st, curFade > 0.04, trailMult)
 	end
 end
@@ -652,7 +652,10 @@ function CursorHUD.render(activations, settings, playerClass, inCombat, isPrevie
 	ringTex:SetVertexColor(c[1], c[2], c[3], st.alpha)
 	if cdFrame.SetSwipeColor then pcall(cdFrame.SetSwipeColor, cdFrame, c[1], c[2], c[3], 0.58) end
 
-	updateCastOrGcd()
+	if (not wasVisible) or (holder._lastShowGcd ~= st.showGcd) then
+		holder._lastShowGcd = st.showGcd
+		updateCastOrGcd()
+	end
 	if trailRoot then trailRoot:SetShown((not wasSuppressed) and st.trailTex ~= nil) end
 	holder:Show()
 	holder:SetScript("OnUpdate", onCursorUpdate)

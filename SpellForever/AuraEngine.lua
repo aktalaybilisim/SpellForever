@@ -120,11 +120,11 @@ local function ensureNativeGlowFrame(entry, appBar, idx)
 	if not entry.glowFrames then entry.glowFrames = {} end
 	local gf = entry.glowFrames[idx]
 	if gf then
-		if (not gf.GetParent) or gf:GetParent() == appBar then
-			return gf
+		if gf.GetParent and gf:GetParent() ~= appBar then
+			-- Pooled slot frame was recycled by Blizzard -> reparent & reuse existing frame/animations (zero leaks!)
+			pcall(gf.SetParent, gf, appBar)
 		end
-		-- Pooled slot frame was recycled by Blizzard -> hide old glow frame and recreate on new appBar
-		gf:Hide()
+		return gf
 	end
 
 	-- Child of our own non-secure applicationBar (NEVER parented to Blizzard's protected ActionButton!)
@@ -257,23 +257,38 @@ local function hideEntryGlows(entry)
 	end
 end
 
-local function syncEntryGlows(entry, eff, settings, wantGlow)
-	if inLockdown() then
+local function syncEntryGlows(entry, eff, settings, wantGlow, allowCombatAttach)
+	local appBar = entry.btnA and entry.btnA.pulsableItem and entry.btnA.pulsableItem.applicationBar
+	local inCombat = inLockdown()
+
+	-- Always refresh cached button screen rects when out of combat (even if Blizzard hasn't lazily instantiated btnA yet!)
+	if (not inCombat) and wantGlow and ns.Glow and ns.Glow.getMatchingButtonRects then
+		entry.cachedRects = ns.Glow.getMatchingButtonRects(eff, latestResolvedGlows and latestResolvedGlows[entry.id])
+	elseif not wantGlow then
+		entry.cachedRects = nil
+	end
+
+	if inCombat and not allowCombatAttach then
 		pendingApply = true
 		return entry.nativeGlowActive == true
 	end
-	local appBar = entry.btnA and entry.btnA.pulsableItem and entry.btnA.pulsableItem.applicationBar
-	if (not appBar) or (not wantGlow) or (not (ns.Glow and ns.Glow.getMatchingButtonRects)) then
-		hideEntryGlows(entry)
+	if (not appBar) or (not wantGlow) then
+		if not inCombat then hideEntryGlows(entry) end
 		return false
 	end
 
-	local rects = ns.Glow.getMatchingButtonRects(eff, latestResolvedGlows and latestResolvedGlows[entry.id])
-	if #rects == 0 then
-		hideEntryGlows(entry)
+	local rects = entry.cachedRects
+	if (not rects or #rects == 0) and ns.Glow and ns.Glow.getMatchingButtonRects then
+		rects = ns.Glow.getMatchingButtonRects(eff, latestResolvedGlows and latestResolvedGlows[entry.id])
+		entry.cachedRects = rects
+	end
+	if not rects or #rects == 0 then
+		if not inCombat then hideEntryGlows(entry) end
 		return false
 	end
 
+	-- Note: gf is our own non-secure Frame parented to our own non-secure appBar and anchored strictly to UIParent
+	-- using read-only screen coordinates (NEVER touches protected Blizzard buttons!), so attaching on lazy combat init is 100% safe!
 	local style = (settings and settings.glowStyle) or "ants"
 	for i = 1, #rects do
 		local rect = rects[i]
@@ -283,7 +298,7 @@ local function syncEntryGlows(entry, eff, settings, wantGlow)
 		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rect.px, rect.py)
 		gf:SetSize(rect.bw + 12, rect.bh + 12)
 		if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, rect.strata or "MEDIUM") end
-		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, math.min(200, (rect.level or 4) + 12)) end
+		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, math.min(9000, (rect.level or 4) + 12)) end
 		gf:Show()
 	end
 	if type(entry.glowFrames) == "table" then
@@ -475,7 +490,7 @@ end
 
 local function initSlotFrame(btn, entry, isSecondary)
 	if not btn then return end
-	btn:EnableMouse(false)
+	if not inLockdown() and btn.EnableMouse then pcall(btn.EnableMouse, btn, false) end
 	if btn.GetIcon then
 		local ok, ic = pcall(btn.GetIcon, btn)
 		if ok and ic and ic.Hide then ic:Hide() end
@@ -542,22 +557,41 @@ local function initSlotFrame(btn, entry, isSecondary)
 			local sideA = (eff.position == "BOTH" or eff.position == "NONE") and "LEFT" or eff.position
 			local appsA = (eff.position == "BOTH" and eff.splitByStacks) and 1 or (eff.minStacks or 0)
 			configureButtonVisuals(btn, entry, false, eff, sideA, outer, latestSettings, not timerOnB, appsA, false, wantOverlay)
-			syncEntryGlows(entry, eff, latestSettings, wantGlow)
+			-- Allow attaching our non-secure glow frame onto our own non-secure appBar even if Blizzard lazily instantiated
+			-- this slot mid-combat (e.g. first Frost Nova / Frostbite cast on a target after login/reload!).
+			syncEntryGlows(entry, eff, latestSettings, wantGlow, true)
 		end
 	end
 end
 
+local function clientKnowsSpellId(id)
+	if C_Spell and C_Spell.GetSpellName then
+		local ok, name = pcall(C_Spell.GetSpellName, id)
+		return ok and type(name) == "string" and name ~= ""
+	end
+	if GetSpellInfo then
+		local ok, name = pcall(GetSpellInfo, id)
+		return ok and type(name) == "string" and name ~= ""
+	end
+	return true
+end
+
 local function buildIncludeSpellIDs(rule)
 	if type(rule.spellIds) ~= "table" or #rule.spellIds == 0 then return nil end
-	local map = {}
-	local count = 0
+	local valid, all = {}, {}
+	local validCount, allCount = 0, 0
 	for _, id in ipairs(rule.spellIds) do
 		if type(id) == "number" and id > 0 then
-			map[id] = true
-			count = count + 1
+			all[id] = true
+			allCount = allCount + 1
+			if clientKnowsSpellId(id) then
+				valid[id] = true
+				validCount = validCount + 1
+			end
 		end
 	end
-	return count > 0 and map or nil
+	if validCount > 0 then return valid end
+	return allCount > 0 and all or nil
 end
 
 local function addSlot(container, slotKey, filter, includeIds, entry, isSecondary)
@@ -619,8 +653,8 @@ local function applyEntry(entry, settings)
 		elseif pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM" then
 			onA, sideA = true, pos
 		end
-	elseif hasGlows then
-		-- Glow Only mode (or Show Overlays unchecked): keep slot A enabled for native action bar glows!
+	elseif hasGlows or (wantGlow and (not entry.btnA) and ns.Glow and ns.Glow.getMatchingButtonRects and #(ns.Glow.getMatchingButtonRects(eff, latestResolvedGlows and latestResolvedGlows[entry.id])) > 0) then
+		-- Glow Only mode (or Show Overlays unchecked): keep slot A enabled for native action bar glows (also prevents lazy btnA deadlock)!
 		onA = true
 		sideA = (pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM") and pos or "LEFT"
 		if pos == "BOTH" and eff.splitByStacks then appsA = 1 end
@@ -668,7 +702,10 @@ function AuraEngine.init()
 	targetWrap = CreateFrame("Frame", "SpellForeverTargetAuraWrap", anchor)
 	targetWrap:SetAllPoints(anchor)
 	targetWrap:EnableMouse(false)
-	targetWrap:SetAlpha(0)
+	targetValidHostile = (UnitExists and UnitExists("target")
+		and UnitCanAttack and UnitCanAttack("player", "target")
+		and (not (UnitIsDeadOrGhost and UnitIsDeadOrGhost("target")))) and true or false
+	targetWrap:SetAlpha(targetValidHostile and 1 or 0)
 
 	playerContainer = createContainer("SpellForeverPlayerAuraContainer", "player", anchor)
 	targetContainer = createContainer("SpellForeverTargetAuraContainer", "target", targetWrap)
@@ -712,7 +749,20 @@ function AuraEngine.syncButtonGlows(settings, resolvedGlowMap)
 	end
 	for _, id in ipairs(entryOrder) do
 		local entry = entries[id]
-		if entry then applyEntry(entry, latestSettings) end
+		if entry then
+			local eff = P.effectiveRule(entry.raw, latestSettings.rules and latestSettings.rules[entry.id])
+			local wantOverlay = computeWantOverlay(eff, latestSettings)
+			local wantGlow = computeWantGlow(eff, latestSettings)
+			local prevHas = entry.nativeGlowActive == true
+			local hasGlows = syncEntryGlows(entry, eff, latestSettings, wantGlow)
+			-- Lightweight path: only toggle slot A when in Glow Only mode and glow availability actually changed
+			if (not wantOverlay) and (prevHas ~= hasGlows) then
+				local c = entry.container
+				if c and c.SetAuraSlotEnabled then
+					pcall(c.SetAuraSlotEnabled, c, entry.keyA, hasGlows)
+				end
+			end
+		end
 	end
 	updateContainerAlpha()
 end
@@ -744,6 +794,9 @@ function AuraEngine.registerRule(rule, settings, autoOuter)
 
 	local container = (rule.trigger == "target_debuff") and targetContainer or playerContainer
 	local filter = (rule.trigger == "buff") and "HELPFUL" or "HARMFUL"
+	if rule.trigger == "target_debuff" and rule.mineOnly then
+		filter = "HARMFUL|PLAYER"
+	end
 	local keyA = "sf_" .. rule.id .. "_A"
 	local keyB = "sf_" .. rule.id .. "_B"
 
@@ -859,7 +912,10 @@ function AuraEngine.applySettings(settings)
 	updateContainerAlpha()
 	if C_Timer and C_Timer.After then
 		C_Timer.After(0, function()
-			if inLockdown() then return end
+			if inLockdown() then
+				pendingApply = true
+				return
+			end
 			if playerContainer and playerContainer.UpdateAllAuras then pcall(playerContainer.UpdateAllAuras, playerContainer) end
 			if targetContainer and targetContainer.UpdateAllAuras then pcall(targetContainer.UpdateAllAuras, targetContainer) end
 		end)
