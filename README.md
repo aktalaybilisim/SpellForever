@@ -13,7 +13,7 @@ An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Version 0.1.4. Everything runs inside the game. No external desktop app and no internet connection required.
+Version 0.1.5. Everything runs inside the game. No external desktop app and no internet connection required.
 
 ---
 
@@ -96,7 +96,7 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 - **Hide Duplicate Blizzard Cooldown Manager Icons:** Automatically fades Blizzard's `BuffIconCooldownViewer` / `BuffBarCooldownViewer` via zero-taint `SetAlpha(0)` while Spell Forever is active (restores immediately when Edit Mode opens or disabled; toggleable in **Display**).
 - **Concentric Spaced Multi-Layer Layout, Crisp Countdown Timers & 1-Click Spec Sets:** Multiple simultaneous side procs sit side-by-side in spaced concentric rings (`LEFT_1..3` / `RIGHT_1..3`) and stacked crowns (`TOP_1..2` / `BOTTOM_1..2`) without stealing each other's slots, with alternating Left/Right badge placement so simultaneous side timers never collide. Bold `FRIZQT__` countdown timers with a soft-feathered dark `Timer_Pill` halo and live **Timer Size** (`14px`–`40px`) stepper on the **Display** tab keep every second readable over any terrain. Every class also gets 1-click Spec Sets (*Frost*, *Fire*, *Arcane*, *Frostfire*, *Arms*, *Fury*, *Prot*, etc.) with distinct art per skill.
 - **Stance-Aware Reactive & Execute Windows:** Tracks `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) and `UNIT_SPELLCAST_SUCCEEDED` (never registers restricted `COMBAT_LOG_EVENT_UNFILTERED`) for exact 5-second windows on *Overpower*, *Revenge*, *Riposte*, *Counterattack*, and *Mongoose Bite* — including *Battle Stance* / *Defensive Stance* hints.
-- **Zero-Taint Action Bar Glow Engine (incl. Native Secret-Safe Combat Glows):** 4 selectable animated glow styles (`Blizzard Glow`, `Pixel Chase`, `Autocast Sparkle`, `Soft Pulse`) supporting Blizzard bars, **Bartender4**, **ElvUI**, **Dominos**, and **Macros** (`#showtooltip`). Powered natively inside `AuraContainer` on WoW Forever 1.60 so even secret target debuffs like **Frost Nova** / **Frostbite** light up *Ice Lance*, *Cone of Cold*, and *Deep Freeze* instantly in combat (including **Glow Only** mode) — anchored strictly to `UIParent`, never touching Blizzard's secure buttons.
+- **Lightweight Universal Zero-Taint Action Bar Glow Engine (All Bar UIs + Native Secret-Safe Combat Glows):** 4 selectable animated glow styles (`Blizzard Glow`, `Pixel Chase`, `Autocast Sparkle`, `Soft Pulse`) automatically discovering buttons across **Blizzard**, **ElvUI**, **Bartender4**, **Dominos**, **FlareUI**, **DragonflightUI**, **Tukui**, **NDui**, **AzeriteUI**, **GW2_UI**, **ConsolePort**, **Neuron**, **Masque**-skinned bars, and conditional/ranked **Macros** (`[@mouseover,harm]`, `(Rank X)`, multi-clause `;`, `/use 13`). Powered natively inside `AuraContainer` on WoW Forever 1.60 so even secret target debuffs like **Frost Nova** / **Frostbite** immediately light up *Ice Lance*, *Cone of Cold*, *Deep Freeze*, and *Frostfire Bolt* on the very first cast in combat (including **Glow Only** mode) — anchored strictly to `UIParent`, never touching secure buttons, with zero FPS hit.
 - **Draggable Active Proc Strip, Live Buff Catcher & Session Analytics:** Crisp pixel-preset Active Proc Strip (`Small` / `Medium` / `Large`), 1-click Live Buff Catcher for custom WoW Forever procs/trinkets, and Session Proc Reaction Analytics (fired, used, expired, efficiency %, avg reaction time).
 - **Soft, Silky Animations & 100% Frozen Previews (`/sf ss`):** Smooth, slow-breathing animations across overlays, Mouse HUD, comet trails, and button glows, plus soft-feathered drain masks (`Mask_V` / `Mask_H`). Every preview mode (*Live Preview*, *Spec Set*, single-spell *Test*, *Visual Picker*, `/sf test`, `/sf ss`) stays 100% full and frozen until you stop it or enter combat, with a 1-click toggle for looping drain preview and strip dragging.
 - **Forever Family UI + Bilingual EN/TR:** Native Blizzard portrait-framed 6-tab window (`Spells`, `Mouse HUD`, `Custom`, `Display`, `Stats`, `Settings`), draggable Minimap medallion, Addon Compartment, `Esc > Options > AddOns` entry, and full English & Turkish interface (`/sf lang tr` | `/sf lang en`, `/sf harf` for custom fonts).
@@ -118,20 +118,20 @@ Keep track of your cursor in raids, dungeons, and PvP with **14 selectable curso
 
 ## Supported Classes & Spells
 
-Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic Era 1.15** (42 verified real procs, zero dead expansion bloat):
+Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic Era 1.15** (49 verified real procs & active crit/synergy windows, zero dead expansion bloat):
 
-| Class | Verified WoW Forever / Classic Era Procs, Reactives & Executes |
+| Class | Verified WoW Forever / Classic Era Procs, Synergies, Reactives & Executes |
 |---|---|
-| **Mage (8)** | Hot Streak (`400625` + secret-safe cast-time ratio), Fingers of Frost (`400670`/`400669`, 1/2 stack dim), Missile Barrage (`400589`/`400588`), Wake of Fire (`11078`), Presence of Mind (`12043`), Frozen Target / Frostbite Shatter (`12494` / `122`, Top), Clearcasting (`12536`), Wit's End (`1300140`) |
-| **Warrior (4)** | Overpower (5s dodge window + Battle Stance hint), Execute (`<20%`), Revenge (5s block/dodge/parry window + Defensive Stance hint), Victory Rush (`402927`) |
-| **Rogue (4)** | Riposte (5s parry window), 5 Combo Points Finisher, Ghostly Strike (`1329326`), Remorseless Attacks (`14143`) |
+| **Mage (8)** | Hot Streak (`400625` + secret-safe cast-time ratio), Fingers of Frost (`400670`/`400669`, 1/2 stack dim), Frost Nova / Frostbite Shatter (`122`/`12494`, Top -> glows *Ice Lance*, *Cone of Cold*, *Deep Freeze*, *Frostfire Bolt*), Missile Barrage (`400589`/`400588`), Wake of Fire (`11078`), Presence of Mind (`12043`), Clearcasting (`12536`), Wit's End (`1300140`) |
+| **Warrior (6)** | Overpower (5s dodge window + Battle Stance hint), Bloodthrill (`1289681`, Rend -> Overpower), Raging Blow (Enrage / Berserker Rage / Bloodrage), Execute (`<20%`), Revenge (5s block/dodge/parry window + Defensive Stance hint), Victory Rush (`402927`) |
+| **Rogue (5)** | Riposte (5s parry window), 5 Combo Points Finisher, Ghostly Strike (`1329326`), Shank (`1329283`), Remorseless Attacks (`14143`) |
 | **Warlock (3)** | Shadow Trance / Nightfall (`17941`), Decimation (`440873`), Drain Soul / Shadowburn (`<25%`) |
 | **Priest (4)** | Searing Light / Holy Purpose (`1284536`), Inner Focus (`14751`), Blackout target stun (`15269`), Focused Casting / Martyrdom (`27828`/`14743`) |
 | **Druid (4)** | Eclipse Starfire (`408255`), Clearcasting / Omen of Clarity (`16870`), Nature's Grace (`16886`), 5 Combo Points Cat (`22568`) |
-| **Shaman (4)** | Maelstrom Weapon 5 stacks (`408505`), Elemental Mastery / Nature's Swiftness (`16166`/`16188`), Elemental Focus Clearcasting (`16246`), Eye of the Storm (`29063`) |
+| **Shaman (6)** | Maelstrom Weapon 5 stacks (`408505`), Stormstrike target debuff (+20% Nature, `17364`), Flame Shock -> Lava Burst (opt-in), Elemental Mastery / Nature's Swiftness (`16166`/`16188`), Elemental Focus Clearcasting (`16246`), Eye of the Storm (`29063`) |
 | **Paladin (5)** | Hammer of Wrath (`<20%`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3-stack Echo (`1311703`/`1311701`/`1311704`/`1311705`), Divine Favor (`20216`), Exorcism (Undead/Demon) |
-| **Hunter (3)** | Counterattack (5s parry window), Mongoose Bite (5s dodge window), Rapid Killing / Quick Shots (`415407`/`6150`) |
-| **All / Custom (3+)** | Elune's Light (`460001`), Bloodlust / Heroism (`2825`/`32182`), Holy Strength Crusader (`20007`), plus unlimited 1-click Live Buff Catcher & custom rules |
+| **Hunter (3)** | Counterattack (5s parry window), Mongoose Bite (dodge / Expose Prey), Rapid Killing / Quick Shots (`415407`/`6150`) |
+| **All / Enchants (5+)** | Elune's Light (`460001`), Revelation Weapon Enchant (`1248808`+), Insight Weapon Enchant (`1299796`), Bloodlust / Heroism (`2825`/`32182`), Holy Strength Crusader (`20007`), plus unlimited 1-click Live Buff Catcher & custom rules |
 
 ---
 
@@ -152,6 +152,7 @@ Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic E
 | `/sf` or `/spellforever` | Open / close the main configuration window |
 | `/sf test` | Toggle 100% frozen live preview mode (with Freeze/Loop & Move Strip top bar) |
 | `/sf ss` | Toggle spotless full-screen screenshot showcase mode (100% frozen, top bar hidden) |
+| `/sf scan` | Rescan action bars immediately across all third-party UI addons & macros |
 | `/sf mouse` | Toggle Mouse Cursor HUD on / off |
 | `/sf lock` | Lock / unlock the draggable Active Proc Strip |
 | `/sf on` / `/sf off` | Enable / disable Spell Forever |

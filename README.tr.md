@@ -13,7 +13,7 @@ World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştiri
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Sürüm 0.1.4. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
+Sürüm 0.1.5. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
 
 ---
 
@@ -96,7 +96,7 @@ Sürüm 0.1.4. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 - **Blizzard Cooldown Manager İkonlarını Otomatik Gizleme:** Spell Forever aktifken Blizzard'ın kafa karıştıran `BuffIconCooldownViewer` / `BuffBarCooldownViewer` ikonlarını güvenli `SetAlpha(0)` ile gizler (Edit Mode açıldığında veya eklenti kapatıldığında anında geri gelir; **Görünüm** sekmesinden açıp kapatabilirsiniz).
 - **Mesafeli Çok Katmanlı Yerleşim, Net Geri Sayım Sayaçları & Tek Tıkla Spec Setleri:** Aynı anda birden fazla yan proc geldiğinde üst üste binmek yerine mesafeli yan yana katmanlarda (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`) dizilir; 1. katman sayacı solda, 2. katman sayacı sağda açılarak sıfır çakışma sağlar. Yumuşak koyu kapsüllü kalın `FRIZQT__` sayaçlar ve **Görünüm** sekmesindeki canlı **Süre Yazı Boyutu** (`14px`–`40px`) ayarıyla her zemin üstünde rahatça okunur. Her sınıf için ayrı skill görsellerine sahip tek tıkla Spec Setleri hazırdır.
 - **Duruş Farkındalıklı Reaktif ve Execute Pencereleri:** Kısıtlı `COMBAT_LOG_EVENT_UNFILTERED` olmadan `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) ve `UNIT_SPELLCAST_SUCCEEDED` üzerinden *Overpower*, *Revenge*, *Riposte*, *Counterattack* ve *Mongoose Bite* için tam 5 sn pencere + *Battle Stance / Defensive Stance* ipucu verir.
-- **Sıfır-Taint Aksiyon Barı Parlatma (Savaş İçi Yerel `AuraContainer` Desteği):** Blizzard barları, **Bartender4**, **ElvUI**, **Dominos** ve **Makro** (`#showtooltip`) butonları için 4 animasyonlu parlama stili (`Klasik Parlama`, `Piksel Çerçeve`, `Yıldız Parıltısı`, `Yumuşak Nabız`). WoW Forever 1.60'ta doğrudan yerel `AuraContainer` motoruyla beslendiği için **Frost Nova / Frostbite** ile donan hedeflerde bile savaş içinde *Ice Lance*, *Cone of Cold* ve *Deep Freeze* butonlarını anında parlatır (Sadece Parlat modunda da çalışır).
+- **Hafif Evrensel Sıfır-Taint Aksiyon Barı Parlatma (Tüm Bar UI'ları + Savaş İçi Yerel `AuraContainer` Desteği):** **Blizzard**, **ElvUI**, **Bartender4**, **Dominos**, **FlareUI**, **DragonflightUI**, **Tukui**, **NDui**, **AzeriteUI**, **GW2_UI**, **ConsolePort**, **Neuron**, **Masque** kaplamalı barlar ve koşullu/rank'lı **Makro** (`[@mouseover,harm]`, `(Rank X)`, çoklu `;`, `/use 13`) butonları için 4 animasyonlu parlama stili (`Klasik Parlama`, `Piksel Çerçeve`, `Yıldız Parıltısı`, `Yumuşak Nabız`). WoW Forever 1.60'ta doğrudan yerel `AuraContainer` motoruyla beslendiği için **Frost Nova / Frostbite** ile donan hedeflerde bile savaşın ilk anından itibaren *Ice Lance*, *Cone of Cold*, *Deep Freeze* ve *Frostfire Bolt* butonlarını anında parlatır (Sadece Parlat modunda da çalışır, sıfır FPS yükü).
 - **Sürüklenebilir Aktif Proc Çubuğu, Canlı Buff Yakalayıcı ve Oturum İstatistikleri:** Net piksel boyutlu Proc Çubuğu (`Küçük` / `Orta` / `Büyük`), tek tıkla özel proc/trinket ekleyen Canlı Buff Yakalayıcı ve tepki süresi / kullanım verimi analizi.
 - **Yumuşak & Yavaş Animasyonlar + %100 Sabit Önizleme (`/sf ss`):** Tüm yaylar, Mouse HUD, kuyruk izi ve buton parlamaları göz yormayan akıcı hızdadır; erime maskeleri (`Mask_V` / `Mask_H`) yumuşak kenarlıdır. Tüm önizlemeler (*Canlı Önizle*, *Spec Seti*, tekil *Test*, *Görsel Seçici*, `/sf test`, `/sf ss`) siz kapatana kadar %100 dolu ve sabit kalır.
 - **Forever Ailesi Arayüz & Türkçe / İngilizce Destek:** `PortalForever` çizgisinde Blizzard portre pencereli 6 sekmeli ayar ekranı (`Büyüler`, `Mouse HUD`, `Özel / Yakala`, `Görünüm`, `İstatistik`, `Ayarlar`), sürüklenebilir Minimap madalyonu, Addon Compartment, `Esc > Options > AddOns` sayfası ve oyun fontlarına uyumlu Türkçe harf desteği (`/sf harf`).
@@ -118,20 +118,20 @@ Kalabalık raid'lerde, zindanlarda ve PvP'de **14 seçilebilir imleç halkası/�
 
 ## Desteklenen Sınıflar ve Büyüler
 
-Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.15** proc'ları için doğrulanmıştır (42 gerçek proc, boş genişleme paketi kalabalığı yok):
+Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.15** proc'ları ve aktif kritik/sinerji pencereleri için doğrulanmıştır (49 gerçek kural, boş genişleme paketi kalabalığı yok):
 
-| Sınıf | Doğrulanmış WoW Forever / Classic Era Proc, Reaktif ve Execute Kuralları |
+| Sınıf | Doğrulanmış WoW Forever / Classic Era Proc, Sinerji, Reaktif ve Execute Kuralları |
 |---|---|
-| **Mage (8)** | Hot Streak (`400625` + cast-süresi oranı), Fingers of Frost (`400670`/`400669`, 1/2 yük solma), Missile Barrage (`400589`/`400588`), Wake of Fire (`11078`), Presence of Mind (`12043`), Donmuş Hedef / Frostbite Shatter (`12494` / `122`, Üst), Clearcasting (`12536`), Wit's End (`1300140`) |
-| **Warrior (4)** | Overpower (5 sn dodge penceresi + Battle Stance uyarısı), Execute (`<%20`), Revenge (5 sn block/dodge/parry penceresi + Defensive Stance uyarısı), Victory Rush (`402927`) |
-| **Rogue (4)** | Riposte (5 sn parry penceresi), 5 Kombo Puanı (Bitirici), Ghostly Strike (`1329326`), Remorseless Attacks (`14143`) |
+| **Mage (8)** | Hot Streak (`400625` + cast-süresi oranı), Fingers of Frost (`400670`/`400669`, 1/2 yük solma), Frost Nova / Frostbite Shatter (`122`/`12494`, Üst -> *Ice Lance*, *Cone of Cold*, *Deep Freeze*, *Frostfire Bolt*), Missile Barrage (`400589`/`400588`), Wake of Fire (`11078`), Presence of Mind (`12043`), Clearcasting (`12536`), Wit's End (`1300140`) |
+| **Warrior (6)** | Overpower (5 sn dodge penceresi + Battle Stance uyarısı), Bloodthrill (`1289681`, Rend -> Overpower), Raging Blow (Enrage / Berserker Rage / Bloodrage), Execute (`<%20`), Revenge (5 sn block/dodge/parry penceresi + Defensive Stance uyarısı), Victory Rush (`402927`) |
+| **Rogue (5)** | Riposte (5 sn parry penceresi), 5 Kombo Puanı (Bitirici), Ghostly Strike (`1329326`), Shank (`1329283`), Remorseless Attacks (`14143`) |
 | **Warlock (3)** | Shadow Trance / Nightfall (`17941`), Decimation (`440873`), Drain Soul / Shadowburn (`<%25`) |
 | **Priest (4)** | Searing Light / Holy Purpose (`1284536`), Inner Focus (`14751`), Blackout hedef sersemletme (`15269`), Focused Casting / Martyrdom (`27828`/`14743`) |
 | **Druid (4)** | Eclipse Starfire (`408255`), Clearcasting / Omen of Clarity (`16870`), Nature's Grace (`16886`), 5 Kombo Puanı Kedi (`22568`) |
-| **Shaman (4)** | Maelstrom Weapon 5 yük (`408505`), Elemental Mastery / Nature's Swiftness (`16166`/`16188`), Elemental Focus Clearcasting (`16246`), Eye of the Storm (`29063`) |
+| **Shaman (6)** | Maelstrom Weapon 5 yük (`408505`), Stormstrike hedef debuff (+%20 Doğa, `17364`), Flame Shock -> Lava Burst (isteğe bağlı), Elemental Mastery / Nature's Swiftness (`16166`/`16188`), Elemental Focus Clearcasting (`16246`), Eye of the Storm (`29063`) |
 | **Paladin (5)** | Hammer of Wrath (`<%20`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3 yük Echo (`1311703`/`1311701`/`1311704`/`1311705`), Divine Favor (`20216`), Exorcism (Undead/Demon) |
-| **Hunter (3)** | Counterattack (5 sn parry penceresi), Mongoose Bite (5 sn dodge penceresi), Rapid Killing / Quick Shots (`415407`/`6150`) |
-| **Genel / Özel (3+)** | Elune's Light (`460001`), Bloodlust / Heroism (`2825`/`32182`), Holy Strength Crusader (`20007`) + sınırsız tek tıkla Canlı Buff Yakalayıcı & özel kurallar |
+| **Hunter (3)** | Counterattack (5 sn parry penceresi), Mongoose Bite (dodge / Expose Prey), Rapid Killing / Quick Shots (`415407`/`6150`) |
+| **Genel / Büyüler (5+)** | Elune's Light (`460001`), Revelation Silah Büyüsü (`1248808`+), Insight Silah Büyüsü (`1299796`), Bloodlust / Heroism (`2825`/`32182`), Holy Strength Crusader (`20007`) + sınırsız tek tıkla Canlı Buff Yakalayıcı & özel kurallar |
 
 ---
 
@@ -152,6 +152,7 @@ Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.1
 | `/sf` veya `/spellforever` | Ana ayar penceresini aç / kapat |
 | `/sf test` | %100 sabit canlı önizlemeyi aç / kapat (üstte Sabit/Akış ve Çubuğu Taşı barı ile) |
 | `/sf ss` | Tamamen temiz, barsız ekran görüntüsü modunu aç / kapat |
+| `/sf scan` | Tüm üçüncü parti UI addon'ları ve makrolar için aksiyon barlarını yeniden tara |
 | `/sf mouse` | Mouse HUD'u aç / kapat |
 | `/sf lock` | Sürüklenebilir Aktif Proc Çubuğu kilidini aç / kapat |
 | `/sf on` / `/sf off` | Spell Forever'ı aç / kapat |

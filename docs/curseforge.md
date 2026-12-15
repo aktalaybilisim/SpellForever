@@ -24,19 +24,19 @@ Built from the ground up for **Mage** and **all 9 Classic/Forever classes**, Spe
   - **Secret-Safe Combat Fallbacks:** Detects *Hot Streak* via `Pyroblast` / `Fireball` cast-time ratio and 5-stack *Maelstrom Weapon* via instant/zero-cost spell checks even when combat auras are locked.
 - **Crisp, Balanced Countdown Timers & Non-Overlapping Badges:** Bold `FRIZQT__` countdowns (`12s`) framed by a soft-feathered dark `Timer_Pill` halo stay clear over bright spell effects and raid floors, with a live **Timer Size** (`14px`–`40px`) stepper on the **Display** tab. Alternating Left/Right badge placement keeps concurrent side procs cleanly separated on opposite arcs, and Top/Bottom crown timers sit snugly over the arch crest.
 - **Auto-Hide Blizzard Duplicate Proc Icons:** Cleanly fades Blizzard's `BuffIconCooldownViewer` / `BuffBarCooldownViewer` via zero-taint `SetAlpha(0)` while Spell Forever is active (automatically restores in Edit Mode or when disabled).
-- **42 Verified WoW Forever / Classic Era Procs Across All 9 Classes + 1-Click Spec Sets:**
-  - **Mage (8):** *Hot Streak*, *Fingers of Frost*, *Frostbite / Frozen Target (Shatter)*, *Missile Barrage*, *Clearcasting*, *Wake of Fire*, *Presence of Mind*, *Wit's End*.
-  - **Warrior (4):** *Overpower* (5s dodge window + *Battle Stance* hint), *Execute* (`<20%`), *Revenge* (5s window + *Defensive Stance* hint), *Victory Rush*.
-  - **Rogue (4):** *Riposte*, *5 Combo Points*, *Ghostly Strike*, *Remorseless Attacks*.
+- **49 Verified WoW Forever / Classic Era Procs & Active Synergies Across All 9 Classes + 1-Click Spec Sets:**
+  - **Mage (8):** *Hot Streak*, *Fingers of Frost*, *Frost Nova / Frostbite (Shatter)*, *Missile Barrage*, *Clearcasting*, *Wake of Fire*, *Presence of Mind*, *Wit's End*.
+  - **Warrior (6):** *Overpower* (5s dodge window + *Battle Stance* hint), *Bloodthrill* (Rend -> Overpower), *Raging Blow* (Enrage / Berserker Rage / Bloodrage), *Execute* (`<20%`), *Revenge* (5s window + *Defensive Stance* hint), *Victory Rush*.
+  - **Rogue (5):** *Riposte*, *5 Combo Points*, *Ghostly Strike*, *Shank*, *Remorseless Attacks*.
   - **Warlock (3):** *Shadow Trance / Nightfall*, *Decimation*, *Drain Soul / Shadowburn* (`<25%`).
   - **Priest (4):** *Searing Light / Holy Purpose*, *Inner Focus*, *Blackout*, *Focused Casting / Martyrdom*.
   - **Druid (4):** *Eclipse (Starfire)*, *Omen of Clarity*, *Nature's Grace*, *5 Combo Points (Cat)*.
-  - **Shaman (4):** *Maelstrom Weapon (5 stacks)*, *Elemental Mastery / Nature's Swiftness*, *Elemental Focus*, *Eye of the Storm*.
+  - **Shaman (6):** *Maelstrom Weapon (5 stacks)*, *Stormstrike (+20% Nature debuff)*, *Flame Shock -> Lava Burst* (opt-in), *Elemental Mastery / Nature's Swiftness*, *Elemental Focus*, *Eye of the Storm*.
   - **Paladin (5):** *Hammer of Wrath* (`<20%`), *Infusion of Light*, *Unsealed Wrath (3-stack Echo)*, *Divine Favor*, *Exorcism* (Undead/Demon, multi-locale).
-  - **Hunter (3):** *Counterattack*, *Mongoose Bite*, *Rapid Killing / Quick Shots*.
-  - **All / Racials / Custom:** *Elune's Light*, *Bloodlust / Heroism*, *Crusader* — plus 1-click **Spec Sets** (*Frost*, *Fire*, *Arcane*, *Frostfire*, *Arms*, *Fury*, *Prot*, etc.) and concentric spaced multi-layer arcs (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`).
-- **Zero-Taint Action Bar Glow Engine (Native Secret-Safe Combat Glows):** 4 smooth animated styles (*Blizzard Glow*, *Pixel Chase*, *Autocast Sparkle*, *Soft Pulse*) supporting Blizzard bars (including Bars 6–8), **Bartender4**, **ElvUI** (bars 1–15), **Dominos**, and **Macros** (`#showtooltip` & WoW 10.2+ spell macros). Directly wired into Blizzard's native `AuraContainer` on WoW Forever 1.60 so even secret target debuffs like **Frost Nova** and **Frostbite** immediately light up *Ice Lance*, *Cone of Cold*, and *Deep Freeze* in combat (and turn off the instant the freeze breaks or you switch targets, including in **Glow Only** mode).
-- **Original WoW Proc Sounds Preserved by Default:** All 42 built-in rules keep WoW's original built-in proc audio untouched out of the box (optional extra chimes remain selectable per spell in the **Spells** tab).
+  - **Hunter (3):** *Counterattack*, *Mongoose Bite* (dodge / Expose Prey), *Rapid Killing / Quick Shots*.
+  - **All / Enchants / Custom (5+):** *Elune's Light*, *Revelation* & *Insight* weapon enchants, *Bloodlust / Heroism*, *Crusader* — plus 1-click **Spec Sets** (*Frost*, *Fire*, *Arcane*, *Frostfire*, *Arms*, *Fury*, *Prot*, etc.) and concentric spaced multi-layer arcs (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`).
+- **Lightweight Universal Zero-Taint Action Bar Glow Engine (All Bar UIs + Native Secret-Safe Combat Glows):** 4 smooth animated styles (*Blizzard Glow*, *Pixel Chase*, *Autocast Sparkle*, *Soft Pulse*) automatically discovering buttons across **Blizzard** (Bars 1–8), **ElvUI** (Bars 1–15), **Bartender4**, **Dominos**, **FlareUI**, **DragonflightUI**, **Tukui**, **NDui**, **AzeriteUI**, **GW2_UI**, **ConsolePort**, **Neuron**, **Masque**-skinned bars, and conditional/ranked **Macros** (`[@mouseover,harm]`, `(Rank X)`, multi-clause `;`, `/use 13`). Directly wired into Blizzard's native `AuraContainer` on WoW Forever 1.60 so even secret target debuffs like **Frost Nova** and **Frostbite** immediately light up *Ice Lance*, *Cone of Cold*, *Deep Freeze*, and *Frostfire Bolt* on the very first cast in combat (including **Glow Only** mode), with zero FPS hit and a **Rescan Bars (`/sf scan`)** button.
+- **Original WoW Proc Sounds Preserved by Default:** All 49 built-in rules keep WoW's original built-in proc audio untouched out of the box (optional extra chimes remain selectable per spell in the **Spells** tab).
 - **Active Proc Strip, Live Buff Catcher & Session Reaction Analytics:** Crisp pixel-preset floating proc strip (`Small` / `Medium` / `Large`, click-through in combat), 1-click **Live Buff Catcher** to turn any buff/trinket/custom proc into a rule, and per-session analytics (fired, used, expired, use %, average reaction time).
 - **Silky Animations & 100% Frozen Previews (`/sf ss`):** Smooth, slow-breathing animations across overlays, Mouse HUD, comet trails, and button glows. Every preview mode (*Live Preview*, *Spec Set*, single-spell *Test*, *Visual Picker*, `/sf test`, `/sf ss`) stays **100% full and frozen** until you stop it or enter combat, with a 1-click toggle for looping drain preview and strip positioning.
 
@@ -60,7 +60,7 @@ Built from the ground up for **Mage** and **all 9 Classic/Forever classes**, Spe
 2. Type `/sf` (or click the draggable Minimap medallion) to browse your class spells, try a 1-click **Spec Set**, or customize your **Mouse HUD & Comet Trail**.
 3. Use `/sf test` (or right-click the Minimap icon) for an unobstructed 100% frozen preview, or `/sf ss` for a clean screenshot showcase with no UI chrome.
 
-**Commands:** `/sf` (window), `/sf test` (preview), `/sf ss` (clean screenshot mode), `/sf mouse` (toggle Mouse HUD), `/sf lock` (lock/unlock proc strip), `/sf on` | `/sf off`, `/sf lang tr` | `/sf lang en`, `/sf harf` (native Turkish letters for custom fonts), `/sf reset`, `/sf debug`, `/sf log`.
+**Commands:** `/sf` (window), `/sf test` (preview), `/sf ss` (clean screenshot mode), `/sf scan` (rescan action bars), `/sf mouse` (toggle Mouse HUD), `/sf lock` (lock/unlock proc strip), `/sf on` | `/sf off`, `/sf lang tr` | `/sf lang en`, `/sf harf` (native Turkish letters for custom fonts), `/sf reset`, `/sf debug`, `/sf log`.
 **Key bindings:** `Esc > Key Bindings > Spell Forever`. Full **English & Turkish** interface.
 
 ## Feedback
@@ -95,19 +95,19 @@ Bugs and ideas: https://github.com/aktalaybilisim/SpellForever/issues. If the ga
   - **Gizli Değer Korumalı Yedek Algılama:** Kilitli savaşta bile `Pyroblast`/`Fireball` cast süresi oranıyla *Hot Streak*'i ve bedava/anlık kontrolle 5 yük *Maelstrom Weapon*'ı yakalar.
 - **Net, Dengeli Geri Sayım Sayaçları & Çakışmasız Yerleşim:** Yumuşak kenarlı koyu `Timer_Pill` kapsüllü kalın `FRIZQT__` geri sayım sayıları (`12s`) parlak efektlerin üstünde bile zahmetsizce okunur ve **Görünüm** sekmesinden canlı **Süre Yazı Boyutu** (`14px`–`40px`) ile ayarlanabilir. İki yan proc aynı anda açıldığında sayaçlar sol ve sağ yaylara dönüşümlü yerleştirilir; üst taç sayaçları tacın hemen üzerinde hizalanır.
 - **Blizzard Kopya İkonlarını Otomatik Gizleme:** Spell Forever aktifken Blizzard Cooldown Manager ikonlarını güvenli `SetAlpha(0)` ile gizler (Edit Mode açılınca veya eklenti kapanınca otomatik geri gelir).
-- **Tüm 9 Sınıfta 42 Doğrulanmış WoW Forever / Classic Era Proc'u + Tek Tıkla Spec Setleri:**
-  - **Mage (8):** *Hot Streak*, *Fingers of Frost*, *Frostbite / Donmuş Hedef (Shatter)*, *Missile Barrage*, *Clearcasting*, *Wake of Fire*, *Presence of Mind*, *Wit's End*.
-  - **Warrior (4):** *Overpower* (5 sn dodge penceresi + *Battle Stance* uyarısı), *Execute* (`<%20`), *Revenge* (5 sn pencere + *Defensive Stance* uyarısı), *Victory Rush*.
-  - **Rogue (4):** *Riposte*, *5 Kombo Puanı*, *Ghostly Strike*, *Remorseless Attacks*.
+- **Tüm 9 Sınıfta 49 Doğrulanmış WoW Forever / Classic Era Proc ve Aktif Kritik/Sinerji Kuralı + Tek Tıkla Spec Setleri:**
+  - **Mage (8):** *Hot Streak*, *Fingers of Frost*, *Frost Nova / Frostbite (Donmuş Hedef Shatter)*, *Missile Barrage*, *Clearcasting*, *Wake of Fire*, *Presence of Mind*, *Wit's End*.
+  - **Warrior (6):** *Overpower* (5 sn dodge penceresi + *Battle Stance* uyarısı), *Bloodthrill* (Rend -> Overpower), *Raging Blow* (Enrage / Berserker Rage / Bloodrage), *Execute* (`<%20`), *Revenge* (5 sn pencere + *Defensive Stance* uyarısı), *Victory Rush*.
+  - **Rogue (5):** *Riposte*, *5 Kombo Puanı*, *Ghostly Strike*, *Shank*, *Remorseless Attacks*.
   - **Warlock (3):** *Shadow Trance / Nightfall*, *Decimation*, *Drain Soul / Shadowburn* (`<%25`).
   - **Priest (4):** *Searing Light / Holy Purpose*, *Inner Focus*, *Blackout*, *Focused Casting / Martyrdom*.
   - **Druid (4):** *Eclipse (Starfire)*, *Omen of Clarity*, *Nature's Grace*, *5 Kombo Puanı (Kedi)*.
-  - **Shaman (4):** *Maelstrom Weapon (5 yük)*, *Elemental Mastery / Nature's Swiftness*, *Elemental Focus*, *Eye of the Storm*.
+  - **Shaman (6):** *Maelstrom Weapon (5 yük)*, *Stormstrike (+%20 Doğa hedef debuff)*, *Flame Shock -> Lava Burst* (isteğe bağlı), *Elemental Mastery / Nature's Swiftness*, *Elemental Focus*, *Eye of the Storm*.
   - **Paladin (5):** *Hammer of Wrath* (`<%20`), *Infusion of Light*, *Unsealed Wrath (3 yük Echo)*, *Divine Favor*, *Exorcism* (Undead/Demon, çoklu dil).
-  - **Hunter (3):** *Counterattack*, *Mongoose Bite*, *Rapid Killing / Quick Shots*.
-  - **Genel / Özel:** *Elune's Light*, *Bloodlust / Heroism*, *Crusader* — ayrıca tek tıkla **Spec Setleri** (*Frost*, *Fire*, *Arcane*, *Frostfire*, *Arms*, *Fury*, *Prot* vb.) ve mesafeli çok katmanlı yerleşim (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`).
-- **Sıfır-Taint Aksiyon Barı Parlatma (Savaş İçi Yerel `AuraContainer` Parlamaları):** Blizzard barları (Bar 6–8 dahil), **Bartender4**, **ElvUI** (Bar 1–15), **Dominos** ve **Makro** (`#showtooltip`) butonları için 4 akıcı parlama stili (*Klasik Parlama*, *Piksel Çerçeve*, *Yıldız Parıltısı*, *Yumuşak Nabız*). WoW Forever 1.60'ta doğrudan yerel `AuraContainer` motoruna bağlıdır; **Frost Nova** veya **Frostbite** ile sabitlenen hedeflerde bile savaş sırasında *Ice Lance*, *Cone of Cold* ve *Deep Freeze* butonlarını anında parlatır (donma kırıldığı veya hedef değiştiği anda söner, **Sadece Parlat** modunda da çalışır).
-- **Varsayılan Olarak Orijinal Oyun Sesleri:** Tüm 42 yerleşik kural WoW'un kendi orijinal büyü proc seslerini bozmadan korur; dileyen oyuncular **Büyüler** sekmesinden belirli büyülere isteğe bağlı ekstra uyarı sesi ekleyebilir.
+  - **Hunter (3):** *Counterattack*, *Mongoose Bite* (dodge / Expose Prey), *Rapid Killing / Quick Shots*.
+  - **Genel / Silah Büyüleri / Özel (5+):** *Elune's Light*, *Revelation* & *Insight* silah büyüleri, *Bloodlust / Heroism*, *Crusader* — ayrıca tek tıkla **Spec Setleri** (*Frost*, *Fire*, *Arcane*, *Frostfire*, *Arms*, *Fury*, *Prot* vb.) ve mesafeli çok katmanlı yerleşim (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`).
+- **Hafif Evrensel Sıfır-Taint Aksiyon Barı Parlatma (Tüm Bar UI'ları + Savaş İçi Yerel `AuraContainer` Parlamaları):** **Blizzard** (Bar 1–8), **ElvUI** (Bar 1–15), **Bartender4**, **Dominos**, **FlareUI**, **DragonflightUI**, **Tukui**, **NDui**, **AzeriteUI**, **GW2_UI**, **ConsolePort**, **Neuron**, **Masque** kaplamalı barlar ve koşullu/rank'lı **Makro** (`[@mouseover,harm]`, `(Rank X)`, çoklu `;`, `/use 13`) butonları için 4 akıcı parlama stili (*Klasik Parlama*, *Piksel Çerçeve*, *Yıldız Parıltısı*, *Yumuşak Nabız*). WoW Forever 1.60'ta doğrudan yerel `AuraContainer` motoruna bağlıdır; **Frost Nova** veya **Frostbite** ile sabitlenen hedeflerde bile savaşın ilk atışından itibaren *Ice Lance*, *Cone of Cold*, *Deep Freeze* ve *Frostfire Bolt* butonlarını anında parlatır (Sadece Parlat modunda da çalışır, sıfır FPS yükü ve **Barları Tara (`/sf scan`)** butonu ile).
+- **Varsayılan Olarak Orijinal Oyun Sesleri:** Tüm 49 yerleşik kural WoW'un kendi orijinal büyü proc seslerini bozmadan korur; dileyen oyuncular **Büyüler** sekmesinden belirli büyülere isteğe bağlı ekstra uyarı sesi ekleyebilir.
 - **Aktif Proc Çubuğu, Canlı Buff Yakalayıcı ve Oturum İstatistikleri:** Net piksel boyutlu sürüklenebilir Proc Çubuğu (`Küçük` / `Orta` / `Büyük`, savaşta tıklama geçirgen), gördüğünüz herhangi bir buff/trinket'i tek tıkla kurala çeviren **Canlı Buff Yakalayıcı** ve tepki süresi / kullanım verimi analizi.
 - **Yumuşak & Yavaş Animasyonlar + %100 Sabit Önizleme (`/sf ss`):** Tüm yaylar, Mouse HUD, kuyruk izi ve aksiyon parlamaları göz yormayan yumuşak tempodadır. Her önizleme modu (*Canlı Önizle*, *Spec Seti*, tekil *Test*, *Görsel Seçici*, `/sf test`, `/sf ss`) siz kapatana kadar **%100 dolu ve sabit** kalır; isterseniz tek tıkla döngülü erime akışına geçebilirsiniz.
 
@@ -131,7 +131,7 @@ Bugs and ideas: https://github.com/aktalaybilisim/SpellForever/issues. If the ga
 2. `/sf` yazın (veya Minimap madalyonuna tıklayın); sınıf büyülerinizi inceleyin, tek tıkla **Spec Seti** deneyin veya **Mouse HUD** sekmesinden imleç halkanızı ve kuyruklu yıldız izinizi seçin.
 3. Ekranda engelsiz, %100 sabit önizleme için `/sf test` (veya Minimap'e sağ tık), tamamen barsız ekran görüntüsü için `/sf ss` yazabilirsiniz.
 
-**Komutlar:** `/sf` (pencere), `/sf test` (önizleme), `/sf ss` (temiz ekran görüntüsü), `/sf mouse` (Mouse HUD aç/kapat), `/sf lock` (çubuk kilidi), `/sf on` | `/sf off`, `/sf lang tr` | `/sf lang en`, `/sf harf` (özel fontlarda gerçek ş/ğ/ı), `/sf reset`, `/sf debug`, `/sf log`.
+**Komutlar:** `/sf` (pencere), `/sf test` (önizleme), `/sf ss` (temiz ekran görüntüsü), `/sf scan` (barları tara), `/sf mouse` (Mouse HUD aç/kapat), `/sf lock` (çubuk kilidi), `/sf on` | `/sf off`, `/sf lang tr` | `/sf lang en`, `/sf harf` (özel fontlarda gerçek ş/ğ/ı), `/sf reset`, `/sf debug`, `/sf log`.
 **Tuş atamaları:** `Esc > Key Bindings > Spell Forever`. Tam **Türkçe & İngilizce** arayüz.
 
 ### Geri bildirim
