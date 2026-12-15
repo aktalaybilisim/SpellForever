@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Less Memory Churn (`Core.lua`, `Parser.lua`):**
+  - Player and target auras are read again only after an aura, target, combat, or aura secrecy change (and at least once a second), instead of on every power, usability, and combat-tick update.
+  - Prepared rules are reused between updates and rebuilt as soon as one of their settings changes. Measured outside the game, an update where no aura changed now creates about 15 KB of temporary data instead of 83 KB in combat, and 20 KB instead of 122 KB while a Blizzard spell glow is active.
+
 ## 0.1.5
 
 - **Lightweight Universal Zero-Taint Action Bar Discovery Engine (`Glow.lua`, `Core.lua`, `UI.lua`):**
@@ -10,7 +16,7 @@
   - Fixed lazy mid-combat `targetContainer` slot initialization so **Frost Nova** (and *Frostbite* / *Freeze*) attaches native secret-safe action bar glows immediately on the very first cast after `/reload` without ever needing to leave combat first; added **Frostfire Bolt** alongside *Ice Lance*, *Cone of Cold*, and *Deep Freeze* for Shatter windows, filtered `AuraContainer` `includeSpellIDs` to existing client spells, and added `HARMFUL|PLAYER` (`mineOnly`) support.
   - Expanded verified WoW Forever 1.60 / Classic Era coverage from 42 to **49 rules** across all 9 classes + enchants: **Warrior** (*Bloodthrill* Rend -> Overpower, *Raging Blow* on Enrage / Berserker Rage / Bloodrage), **Rogue** (*Shank* counter + Garrote R5/R6 IDs), **Shaman** (*Stormstrike* +20% Nature target debuff, optional *Flame Shock -> Lava Burst* synergy), **Hunter** (*Expose Prey* + dodge *Mongoose Bite*), and WoW Forever **Revelation** & **Insight** weapon enchant procs.
 - **2-Agent Performance & Stability Hardening (`Core.lua`, `AuraEngine.lua`, `CursorHUD.lua`, `Overlay.lua`, `Templates.xml`, `UI.lua`):**
-  - Coalesced rapid `ACTIONBAR_SLOT_CHANGED` bursts (50–120 events -> 1 scan) and high-frequency raid events (`UNIT_HEALTH` only for execute classes, `UNIT_POWER_UPDATE`, `UNIT_AURA("target")`, `SPELL_UPDATE_USABLE`), skipped target debuff scans on non-hostile targets, and throttled Lua glow geometry checks from 144 Hz to ~8 Hz.
+  - Coalesced rapid `ACTIONBAR_SLOT_CHANGED` bursts (50–120 events -> 1 scan) and high-frequency raid events (`UNIT_HEALTH` only for execute classes, `UNIT_POWER_UPDATE`, `UNIT_AURA("target")`, `SPELL_UPDATE_USABLE`), skipped target debuff scans on non-hostile targets, cached scanned player/target aura lists (`auraCache`) and prepared effective rules (`preparedRule`) across evaluations to cut combat GC churn, and throttled Lua glow geometry checks from 144 Hz to ~8 Hz.
   - Prevented starting preview mode mid-combat (so real procs are never paused), fixed `AuraEngine` pooled-slot frame/animation reuse (`SetParent`) and `enableMouse="false"` in `Templates.xml`, auto-resolved name-only custom rules into Spell IDs for WoW Forever combat, fixed `CursorHUD` `cursorProcReact = false` / OOC trail alpha clamp / redundant GCD refresh, and fixed `BACKSPACE` keybind shortening, `#id`/spell-link custom parsing, Classic Era ArtPicker labels, and EditBox focus cleanup.
 
 ## 0.1.4

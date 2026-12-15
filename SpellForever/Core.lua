@@ -272,6 +272,47 @@ local function scanUnitAuras(unit, filter)
 	return out, secretSkipped
 end
 
+-- Aura lists kept between evaluations. The client builds a new table for every aura that is read, so they are read again
+-- only after UNIT_AURA, a target or combat change, a change in aura secrecy, or AURA_MAX_AGE seconds as a safety net.
+local EMPTY_AURAS = {}
+local AURA_MAX_AGE = 1.0
+local auraCache = {
+	buffs = EMPTY_AURAS, debuffs = EMPTY_AURAS, target = EMPTY_AURAS,
+	playerDirty = true, targetDirty = true,
+	playerReadAt = 0, targetReadAt = 0,
+	locked = false,
+}
+
+-- unit: "player", "target", or nil for both
+local function markAurasDirty(unit)
+	if unit ~= "target" then auraCache.playerDirty = true end
+	if unit ~= "player" then auraCache.targetDirty = true end
+end
+
+-- Returns true when the player's lists were read again.
+local function refreshPlayerAuras(t)
+	if not auraCache.playerDirty and t - auraCache.playerReadAt < AURA_MAX_AGE then return false end
+	local secB, secD
+	auraCache.buffs, secB = scanUnitAuras("player", "HELPFUL")
+	auraCache.debuffs, secD = scanUnitAuras("player", "HARMFUL")
+	lastAuraSecretCount = (secB or 0) + (secD or 0)
+	auraCache.playerDirty = false
+	auraCache.playerReadAt = t
+	return true
+end
+
+local function targetDebuffsFor(validTarget, t)
+	if not validTarget then
+		auraCache.target = EMPTY_AURAS
+		auraCache.targetDirty = true
+	elseif auraCache.targetDirty or t - auraCache.targetReadAt >= AURA_MAX_AGE then
+		auraCache.target = scanUnitAuras("target", "HARMFUL")
+		auraCache.targetDirty = false
+		auraCache.targetReadAt = t
+	end
+	return auraCache.target
+end
+
 local function isSpellOverlayedByClient(spellId)
 	if not spellId then return false end
 	if C_SpellActivationOverlay and C_SpellActivationOverlay.IsSpellOverlayed then
@@ -1014,8 +1055,6 @@ local function keybindOf(act)
 	return ""
 end
 
-local EMPTY_AURAS = {}
-
 function Core.evaluate(forceCombat)
 	if not db then return end
 	local t = now()
@@ -1053,13 +1092,16 @@ function Core.evaluate(forceCombat)
 			if untilT <= t then reactiveSuppress[ruleId] = nil end
 		end
 
-		local buffs, secB = scanUnitAuras("player", "HELPFUL")
-		local debuffs, secD = scanUnitAuras("player", "HARMFUL")
-		lastAuraSecretCount = (secB or 0) + (secD or 0)
-		recordRecentAuras(buffs, debuffs)
+		local locked = aurasAreLocked()
+		if locked ~= auraCache.locked then
+			auraCache.locked = locked
+			markAurasDirty()
+		end
+		if refreshPlayerAuras(t) then recordRecentAuras(auraCache.buffs, auraCache.debuffs) end
+		local buffs, debuffs = auraCache.buffs, auraCache.debuffs
 
 		local tExists, tHostile, tDead, tHpPct, tCreature = readTargetState()
-		local tDebuffs = (tExists and tHostile and not tDead) and scanUnitAuras("target", "HARMFUL") or EMPTY_AURAS
+		local tDebuffs = targetDebuffsFor(tExists and tHostile and not tDead, t)
 		if ns.AuraEngine and ns.AuraEngine.onTargetChanged then
 			ns.AuraEngine.onTargetChanged(tExists and tHostile and not tDead)
 		end
@@ -1918,14 +1960,20 @@ on("PLAYER_LOGIN", function()
 		end
 	end)
 	onUnit("UNIT_AURA", "player", "target", function(unit)
-		if isSecret(unit) then return end
+		if isSecret(unit) then
+			markAurasDirty()
+			return
+		end
 		if unit == "player" then
+			markAurasDirty("player")
 			Core.evaluate()
 		elseif unit == "target" then
+			markAurasDirty("target")
 			scheduleEval()
 		end
 	end)
 	on("PLAYER_TARGET_CHANGED", function()
+		markAurasDirty("target")
 		if ns.AuraEngine and ns.AuraEngine.onTargetChanged then
 			local tExists, tHostile, tDead = readTargetState()
 			ns.AuraEngine.onTargetChanged(tExists and tHostile and not tDead, true)
@@ -1942,6 +1990,7 @@ on("PLAYER_LOGIN", function()
 	on("SPELL_UPDATE_USABLE", scheduleEval)
 	on("PLAYER_REGEN_DISABLED", function()
 		combatFlag = true
+		markAurasDirty()
 		-- Immediately cancel any active preview on entering combat so real combat procs are NEVER suppressed!
 		if testMode or singlePreviewId then
 			testMode = false
@@ -1955,6 +2004,7 @@ on("PLAYER_LOGIN", function()
 	end)
 	on("PLAYER_REGEN_ENABLED", function()
 		combatFlag = false
+		markAurasDirty()
 		setCombatTicker(false)
 		if ns.AuraEngine and ns.AuraEngine.init and ns.AuraEngine.isActive and not ns.AuraEngine.isActive() then
 			if ns.AuraEngine.init() then
@@ -1996,6 +2046,7 @@ on("PLAYER_LOGIN", function()
 	onUnit("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, onPlayerCastChange)
 	onUnit("UNIT_SPELLCAST_CHANNEL_UPDATE", "player", nil, onPlayerCastChange)
 	on("PLAYER_ENTERING_WORLD", function()
+		markAurasDirty()
 		wipe(serverOverlaySpells)
 		wipe(reactiveWindows)
 		wipe(reactiveSuppress)

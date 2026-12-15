@@ -913,6 +913,97 @@ do
 	_G.EnumerateFrames = nil
 end
 
+-- Scenario 8: garbage control. Aura lists are read again only when they can have changed, prepared rules follow overrides.
+do
+	local reads = { player = 0, target = 0 }
+	local origGet, origSecrets = C_UnitAuras.GetAuraDataByIndex, C_Secrets
+	C_UnitAuras.GetAuraDataByIndex = function(unit, idx, filter)
+		if idx == 1 then reads[unit] = reads[unit] + 1 end
+		return origGet(unit, idx, filter)
+	end
+	local aurasLocked = false
+	C_Secrets = { ShouldAurasBeSecret = function() return aurasLocked end }
+	local function resetReads() reads.player, reads.target = 0, 0 end
+	local function activation(id)
+		for _, a in ipairs(ns.Core.activeActivations()) do if a.id == id then return a end end
+	end
+
+	local rule
+	for _, r in ipairs(ns.RULES) do
+		if r.class == ns.Core.playerClass() and r.trigger == "buff" and r.defaultEnabled ~= false and (r.minStacks or 0) == 0 then rule = r; break end
+	end
+	expect(rule ~= nil, "Scenario 8 found a class buff rule to test with")
+	ns.Core.clearRuleOverride(rule.id)
+
+	targetExists, targetHostile, targetDead = true, true, false
+	fakeBuffs, fakeDebuffs, fakeTargetDebuffs = {}, {}, {}
+	inCombat = true
+	fire("PLAYER_REGEN_DISABLED")
+	fire("UNIT_AURA", "player")
+	fire("PLAYER_TARGET_CHANGED")
+	runTimers()
+
+	resetReads()
+	for _ = 1, 10 do fire("UNIT_POWER_UPDATE", "player"); fire("SPELL_UPDATE_USABLE"); runTimers() end
+	expect(reads.player == 0 and reads.target == 0, "Power and usability updates evaluate without reading auras again")
+
+	fakeBuffs = { { name = "x", spellId = rule.spellIds[1], icon = 1, applications = 0, duration = 10, expirationTime = clock + 10 } }
+	fire("UNIT_AURA", "player")
+	expect(reads.player == 2 and reads.target == 0, "Player UNIT_AURA reads only the player's buffs and debuffs")
+	local first = activation(rule.id)
+	expect(first ~= nil, "New buff shows on the same UNIT_AURA event")
+	ns.Core.evaluate()
+	expect(activation(rule.id) ~= first and activation(rule.id).rule == first.rule, "Prepared rule is reused between evaluations")
+
+	advance(0.5)
+	ns.Core.evaluate()
+	expect(math.abs(activation(rule.id).remaining - 9.5) < 0.01, "Countdown keeps running on the kept aura list")
+
+	ns.Core.setRuleOverride(rule.id, "enabled", false)
+	expect(activation(rule.id) == nil, "Disabling a rule applies at once despite the prepared copy")
+	ns.Core.setRuleOverride(rule.id, "enabled", true)
+	ns.Core.setRuleOverrides(rule.id, { art = "holy", priority = 7 }, true)
+	ns.Core.evaluate()
+	expect(activation(rule.id).art == "holy" and activation(rule.id).priority == 7, "In-place override changes rebuild the prepared rule")
+	ns.Core.clearRuleOverride(rule.id)
+	expect(activation(rule.id).art == (rule.art or "arcane"), "Resetting a rule returns to its defaults at once")
+
+	fakeBuffs = {}
+	fire("UNIT_AURA", "player")
+	expect(activation(rule.id) == nil, "Removed buff disappears on the same UNIT_AURA event")
+
+	resetReads()
+	fire("UNIT_AURA", "target"); runTimers()
+	expect(reads.target == 1 and reads.player == 0, "Target UNIT_AURA reads only the target")
+	resetReads()
+	fire("PLAYER_TARGET_CHANGED")
+	expect(reads.target == 1, "Target change reads the new target's debuffs")
+	targetDead = true; ns.Core.evaluate()
+	resetReads()
+	targetDead = false; ns.Core.evaluate()
+	expect(reads.target == 1, "A target that becomes valid again is read again")
+
+	resetReads()
+	fire("UNIT_AURA", SECRET_TOKEN)
+	ns.Core.evaluate()
+	expect(reads.player == 2 and reads.target == 1, "UNIT_AURA with a secret unit refreshes both on the next evaluation")
+	resetReads()
+	aurasLocked = true; ns.Core.evaluate()
+	aurasLocked = false; ns.Core.evaluate()
+	expect(reads.player == 4 and reads.target == 2, "Auras turning secret or readable are read again")
+	resetReads()
+	advance(1.1); ns.Core.evaluate()
+	expect(reads.player == 2 and reads.target == 1, "Safety net reads auras again after one second")
+	resetReads()
+	inCombat = false
+	fire("PLAYER_REGEN_ENABLED")
+	expect(reads.player == 2, "Leaving combat reads auras again")
+	runTimers()
+
+	targetExists, targetHostile = false, false
+	C_UnitAuras.GetAuraDataByIndex, C_Secrets = origGet, origSecrets
+end
+
 ns.Core.resetStats()
 expect(#chatErrors == 0, "ZERO unhandled runtime/event errors printed to chat across all scenarios")
 do

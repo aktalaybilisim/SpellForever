@@ -107,6 +107,29 @@ function Parser.effectiveRule(rule, override)
 	}
 end
 
+-- Effective rules kept between evaluations: building one costs about 2.6 KB, and evaluateRules needs every class rule
+-- several times a second. An entry is rebuilt as soon as any override value differs, so nothing has to invalidate it.
+-- Callers must treat the returned table as read-only.
+local OVERRIDE_FIELDS = { "enabled", "showOverlay", "showGlow", "art", "position", "color", "sound", "minStacks", "priority" }
+local NO_OVERRIDE = {}
+local preparedRules = setmetatable({}, { __mode = "k" }) -- [base rule] = { effective, override values by OVERRIDE_FIELDS index }
+
+local function preparedRule(rule, override)
+	local ov = type(override) == "table" and override or NO_OVERRIDE
+	local entry = preparedRules[rule]
+	if entry then
+		local same = true
+		for i = 1, #OVERRIDE_FIELDS do
+			if entry[i] ~= ov[OVERRIDE_FIELDS[i]] then same = false; break end
+		end
+		if same then return entry.effective end
+	end
+	entry = { effective = Parser.effectiveRule(rule, ov) }
+	for i = 1, #OVERRIDE_FIELDS do entry[i] = ov[OVERRIDE_FIELDS[i]] end
+	preparedRules[rule] = entry
+	return entry.effective
+end
+
 local function listHasId(list, id)
 	if not id or type(list) ~= "table" then return false end
 	for i = 1, #list do
@@ -234,7 +257,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 		local rawRule = allRules[i]
 		local classOk = (rawRule.class == playerClass or rawRule.class == "ALL" or not rawRule.class)
 		if classOk then
-			local rule = Parser.effectiveRule(rawRule, overrides and overrides[rawRule.id])
+			local rule = preparedRule(rawRule, overrides and overrides[rawRule.id])
 			local allowBurst = (rule.category ~= "burst") or (settings.showBurst ~= false)
 			if rule.enabled and allowBurst then
 				local resolved = state.resolvedNames and state.resolvedNames[rule.id]
@@ -473,7 +496,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					local rawRule = allRules[i]
 					local classOk = (rawRule.class == playerClass or rawRule.class == "ALL" or not rawRule.class)
 					if classOk then
-						local eff = Parser.effectiveRule(rawRule, overrides and overrides[rawRule.id])
+						local eff = preparedRule(rawRule, overrides and overrides[rawRule.id])
 						if not activeRuleIds[eff.id] then
 							local rNames = state.resolvedNames and state.resolvedNames[eff.id]
 							local gNames = state.resolvedGlowNames and state.resolvedGlowNames[eff.id]
