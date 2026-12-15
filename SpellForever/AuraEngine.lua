@@ -119,7 +119,13 @@ end
 local function ensureNativeGlowFrame(entry, appBar, idx)
 	if not entry.glowFrames then entry.glowFrames = {} end
 	local gf = entry.glowFrames[idx]
-	if gf then return gf end
+	if gf then
+		if (not gf.GetParent) or gf:GetParent() == appBar then
+			return gf
+		end
+		-- Pooled slot frame was recycled by Blizzard -> hide old glow frame and recreate on new appBar
+		gf:Hide()
+	end
 
 	-- Child of our own non-secure applicationBar (NEVER parented to Blizzard's protected ActionButton!)
 	-- Anchored strictly to UIParent screen coordinates; Blizzard C++ AuraContainer shows/hides appBar
@@ -277,7 +283,7 @@ local function syncEntryGlows(entry, eff, settings, wantGlow)
 		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rect.px, rect.py)
 		gf:SetSize(rect.bw + 12, rect.bh + 12)
 		if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, rect.strata or "MEDIUM") end
-		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, (rect.level or 4) + 8) end
+		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, math.min(200, (rect.level or 4) + 12)) end
 		gf:Show()
 	end
 	if type(entry.glowFrames) == "table" then

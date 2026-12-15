@@ -23,6 +23,7 @@ local cdmHiddenByUs = {}     -- [viewer] = originalAlpha when Spell Forever fade
 local pendingCdmSync = false
 local pendingCdmEval = false
 local pendingGlowScan = false
+local pendingCombatGlowScan = false
 local editModeHooked = false
 local castTimePeakRatio = {} -- [spellId] = highest seen castTime/refCastTime ratio (for secret-safe Hot Streak!)
 local cdmTicker = nil
@@ -1580,6 +1581,17 @@ local function onSlash(raw)
 	elseif cmd == "reset" then
 		Core.resetPositions()
 		Print(L("Konumlar ve ölçek varsayılana sıfırlandı.", "Positions and scale reset to defaults."))
+	elseif cmd == "scan" or cmd == "rescan" or cmd == "tara" then
+		if ns.Glow and ns.Glow.scanButtons then ns.Glow.scanButtons(true) end
+		if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
+			ns.AuraEngine.syncButtonGlows(db, resolvedGlowNames)
+		end
+		Core.evaluate()
+		local st = (ns.Glow and ns.Glow.getDiscoveryStats) and ns.Glow.getDiscoveryStats() or {}
+		Print(format(L(
+			"Aksiyon barları yeniden tarandı: %d buton (Blizz:%d LAB:%d UI:%d Keşif:%d | Kütüphane:%s).",
+			"Action bars rescanned: %d buttons (Blizz:%d LAB:%d UI:%d Enum:%d | Libs:%s)."
+		), st.total or 0, st.blizz or 0, st.lab or 0, st.named3p or 0, st.enum or 0, tostring(st.libs or "-")))
 	elseif cmd == "debug" or cmd == "tani" then
 		local buffs, secB = scanUnitAuras("player", "HELPFUL")
 		local debuffs, secD = scanUnitAuras("player", "HARMFUL")
@@ -1587,10 +1599,11 @@ local function onSlash(raw)
 		local cdm = readCooldownManagerProcs(true)
 		local aeCount = (ns.AuraEngine and ns.AuraEngine.isActive and ns.AuraEngine.isActive()) and ns.AuraEngine.getRegisteredCount() or 0
 		local aeGlows = (ns.AuraEngine and ns.AuraEngine.getNativeGlowCount) and ns.AuraEngine.getNativeGlowCount() or 0
-		local scannedCnt = (ns.Glow and ns.Glow.getScannedCount) and ns.Glow.getScannedCount() or 0
-		Print(format("class=%s enabled=%s auraEngine=%d nativeGlows=%d scannedBtns=%d aurasLocked=%s active=%d secretAuras=%d",
-			tostring(playerClass), tostring(db.enabled), aeCount, aeGlows, scannedCnt, tostring(aurasAreLocked()),
-			#currentActivations, (secB or 0) + (secD or 0)))
+		local st = (ns.Glow and ns.Glow.getDiscoveryStats) and ns.Glow.getDiscoveryStats() or {}
+		Print(format("class=%s enabled=%s auraEngine=%d nativeGlows=%d btns=%d(B:%d/L:%d/U:%d/E:%d libs:%s) aurasLocked=%s active=%d secret=%d",
+			tostring(playerClass), tostring(db.enabled), aeCount, aeGlows,
+			st.total or 0, st.blizz or 0, st.lab or 0, st.named3p or 0, st.enum or 0, tostring(st.libs or "-"),
+			tostring(aurasAreLocked()), #currentActivations, (secB or 0) + (secD or 0)))
 		local bNames = {}
 		for i = 1, #buffs do
 			bNames[#bNames + 1] = (buffs[i].name or "?") .. "(#" .. tostring(buffs[i].spellId or "?") .. ")"
@@ -1615,8 +1628,8 @@ local function onSlash(raw)
 		end
 	else
 		Print(L(
-			"Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf mouse (mouse HUD), /sf lock (çubuk kilidi), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log",
-			"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot mode), /sf mouse (mouse HUD), /sf lock (strip lock), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log"
+			"Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf scan (barları yeniden tara), /sf mouse (mouse HUD), /sf lock (çubuk kilidi), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log",
+			"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot mode), /sf scan (rescan action bars), /sf mouse (mouse HUD), /sf lock (strip lock), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log"
 		))
 	end
 end
@@ -1699,23 +1712,31 @@ on("PLAYER_LOGIN", function()
 		ns.UI.init()
 	end
 
-	local function scheduleGlowScan()
-		if ns.Glow and ns.Glow.scanButtons then ns.Glow.scanButtons() end
+	local function runGlowScan()
+		if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons) end
 		if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
-			ns.AuraEngine.syncButtonGlows(db, resolvedGlowNames)
+			if InCombatLockdown and InCombatLockdown() then
+				pendingCombatGlowScan = true
+			else
+				pcall(ns.AuraEngine.syncButtonGlows, db, resolvedGlowNames)
+			end
 		end
-		Core.evaluate()
-		if not pendingGlowScan and C_Timer and C_Timer.After then
+		pcall(Core.evaluate)
+	end
+	local function scheduleGlowScan()
+		if C_Timer and C_Timer.After then
+			if pendingGlowScan then return end
 			pendingGlowScan = true
-			C_Timer.After(0, function()
+			C_Timer.After(0.06, function()
 				pendingGlowScan = false
-				if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons) end
-				if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
-					pcall(ns.AuraEngine.syncButtonGlows, db, resolvedGlowNames)
-				end
-				pcall(Core.evaluate)
+				runGlowScan()
 			end)
+		else
+			runGlowScan()
 		end
+	end
+	if ns.Glow and ns.Glow.setRescanCallback then
+		ns.Glow.setRescanCallback(scheduleGlowScan)
 	end
 
 	local function onPlayerCastChange(unit)
@@ -1797,6 +1818,10 @@ on("PLAYER_LOGIN", function()
 			end
 		end
 		if pendingCdmSync then Core.syncBlizzardCdmVisibility() end
+		if pendingCombatGlowScan or (ns.Glow and ns.Glow.consumePendingCombatScan and ns.Glow.consumePendingCombatScan()) then
+			pendingCombatGlowScan = false
+			scheduleGlowScan()
+		end
 		Core.evaluate(false)
 	end)
 	on("SPELLS_CHANGED", function()
@@ -1835,13 +1860,19 @@ on("PLAYER_LOGIN", function()
 			ns.AuraEngine.syncButtonGlows(db, resolvedGlowNames)
 		end
 		if C_Timer and C_Timer.After then
-			C_Timer.After(0.5, function()
-				if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons) end
+			local function delayedRescan(enumMode)
+				if InCombatLockdown and InCombatLockdown() then
+					pendingCombatGlowScan = true
+					return
+				end
+				if ns.Glow and ns.Glow.scanButtons then pcall(ns.Glow.scanButtons, enumMode) end
 				if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
 					pcall(ns.AuraEngine.syncButtonGlows, db, resolvedGlowNames)
 				end
 				pcall(Core.evaluate)
-			end)
+			end
+			C_Timer.After(0.6, function() delayedRescan(false) end)
+			C_Timer.After(2.2, function() delayedRescan("auto") end)
 		end
 		Core.evaluate()
 	end)

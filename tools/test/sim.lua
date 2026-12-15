@@ -689,6 +689,126 @@ do
 	C_Secrets = nil; C_AddOns = nil; Enum = nil; AuraContainerSortMethod = nil; AuraContainerSortDirection = nil; C_StringUtil = nil
 end
 
+-- Scenario 7: Universal Zero-Taint Action Bar Discovery (LibActionButton-ElvUI/BT4, EnumerateFrames Neuron/ConsolePort, UIHider, Masque FrameLevel, [combat] Fade Bars)
+do
+	-- 7a. Anonymous LibActionButton-1.0-ElvUI button (no global name, uses GetSpellId + GetHotkey + Masque/ElvUI high-level Border!)
+	local elvBtn = frameStub(nil, UIParent)
+	elvBtn.GetObjectType = function() return "CheckButton" end
+	elvBtn.GetSpellId = function() return 30455 end -- Ice Lance
+	elvBtn.GetAction = function() return "spell", 30455 end
+	elvBtn.GetHotkey = function() return "SHIFT-F" end
+	elvBtn.GetCenter = function() return 420, 110 end
+	elvBtn.GetWidth = function() return 36 end
+	elvBtn.GetHeight = function() return 36 end
+	elvBtn.Border = frameStub()
+	elvBtn.Border:SetFrameLevel(22)
+
+	-- 7b. Out-of-combat hidden [combat] third-party bar button (GetSpellId = Pyroblast)
+	local combatBar = frameStub("CustomCombatBar", UIParent)
+	combatBar:SetAttribute("state-visibility", "[combat] show; hide")
+	local combatBtn = frameStub(nil, combatBar)
+	combatBtn.GetObjectType = function() return "CheckButton" end
+	combatBtn.GetSpellId = function() return 11366 end -- Pyroblast
+	combatBtn.GetAction = function() return "spell", 11366 end
+	combatBtn.GetCenter = function() return 380, 110 end
+	combatBtn.GetWidth = function() return 36 end
+	combatBtn.GetHeight = function() return 36 end
+	combatBtn:Hide()
+
+	-- 7c. Custom Neuron / ConsolePort macrotext button (no slot, no LibActionButton -> discovered via one-time EnumerateFrames!)
+	local neuronBtn = frameStub("NeuronBar1Button4", UIParent)
+	neuronBtn.GetObjectType = function() return "CheckButton" end
+	neuronBtn:SetAttribute("type", "macrotext")
+	neuronBtn:SetAttribute("macrotext", "#showtooltip\n/cast [harm] Cone of Cold")
+	neuronBtn.GetCenter = function() return 460, 110 end
+	neuronBtn.GetWidth = function() return 38 end
+	neuronBtn.GetHeight = function() return 38 end
+
+	-- 7d. Blacklisted SpellBook button must NEVER be picked up by EnumerateFrames!
+	local spellbookPanel = frameStub("SpellBookFrame", UIParent)
+	local spellbookBtn = frameStub("SpellButton1", spellbookPanel)
+	spellbookBtn.GetObjectType = function() return "CheckButton" end
+	spellbookBtn:SetAttribute("type", "spell")
+	spellbookBtn:SetAttribute("spell", "Cone of Cold")
+	spellbookBtn.GetWidth = function() return 36 end
+	spellbookBtn.GetHeight = function() return 36 end
+
+	-- 7e. Replaced Blizzard ActionButton1 parked inside ElvUI_HiddenParent must NEVER get a ghost glow!
+	local hiddenParent = frameStub("ElvUI_HiddenParent", UIParent)
+	local origBtn1Parent = btn1._parent
+	btn1._parent = hiddenParent
+
+	local labCallbacks = {}
+	local fakeLab = {
+		GetAllButtons = function() return { [elvBtn] = true, [combatBtn] = true } end,
+		RegisterCallback = function(_, owner, ev, fn) labCallbacks[ev] = fn end,
+	}
+	_G.LibStub = setmetatable({
+		IterateLibraries = function()
+			local done = false
+			return function()
+				if not done then done = true; return "LibActionButton-1.0-ElvUI", fakeLab end
+			end
+		end,
+	}, { __call = function(_, name) if name == "LibActionButton-1.0-ElvUI" then return fakeLab end end })
+
+	local enumList = { spellbookBtn, neuronBtn }
+	_G.EnumerateFrames = function(prev)
+		if prev == nil then return enumList[1] end
+		for i = 1, #enumList do
+			if enumList[i] == prev then return enumList[i + 1] end
+		end
+		return nil
+	end
+
+	-- Run full discovery via /sf scan (out of combat)
+	SlashCmdList["SPELLFOREVER"]("scan")
+	local st = ns.Glow.getDiscoveryStats()
+	expect(st.lab >= 2, "Universal discovery found anonymous LibActionButton-1.0-ElvUI buttons via LibStub")
+	expect(st.enum == 1, "EnumerateFrames fallback found Neuron macrotext button while rejecting SpellBook button")
+	expect(labCallbacks["OnButtonCreated"] ~= nil and labCallbacks["OnButtonUpdate"] ~= nil, "Subscribed to debounced LibActionButton callbacks")
+
+	local fofRule = ns.RULE_BY_ID["mage_fingers_of_frost"]
+	local fofRects = ns.Glow.getMatchingButtonRects(fofRule, {})
+	local sawElv, sawNeuron, elvLvl = false, false, 0
+	for _, r in ipairs(fofRects) do
+		if r.btn == elvBtn then sawElv = true; elvLvl = r.level end
+		if r.btn == neuronBtn then sawNeuron = true end
+	end
+	expect(sawElv == true, "ElvUI/LibActionButton Ice Lance button matched cleanly for native glow")
+	expect(elvLvl >= 22, "FrameLevel automatically climbs above Masque/ElvUI Border child level (22)")
+	expect(sawNeuron == true, "Neuron/ConsolePort macrotext Cone of Cold button matched cleanly")
+
+	-- Verify Hot Streak skips ElvUI_HiddenParent ActionButton1 and falls back cleanly to on-screen [combat] bar button!
+	local hsRule = ns.RULE_BY_ID["mage_hot_streak"]
+	local hsRects = ns.Glow.getMatchingButtonRects(hsRule, {})
+	expect(#hsRects == 1 and hsRects[1].btn == combatBtn, "Skips ElvUI_HiddenParent Blizzard button and binds [combat] hidden third-party bar cleanly")
+
+	-- Verify debounced LAB callback does zero work during combat lockdown and flushes cleanly on combat exit!
+	inCombat = true
+	labCallbacks["OnButtonUpdate"]()
+	expectNoCombatViolations("ZERO combat violations when LibActionButton fires OnButtonUpdate during combat!")
+	inCombat = false
+	local scanCalls = 0
+	local origScan = ns.Glow.scanButtons
+	ns.Glow.scanButtons = function(...) scanCalls = scanCalls + 1; return origScan(...) end
+	fire("PLAYER_REGEN_ENABLED")
+	runTimers()
+	expect(scanCalls == 1, "Deferred in-combat LAB update flushes cleanly once out of combat")
+
+	-- Verify burst of 50 ACTIONBAR_SLOT_CHANGED events coalesces into ONE single scan (zero login/spec-swap stutter!)
+	scanCalls = 0
+	for _ = 1, 50 do fire("ACTIONBAR_SLOT_CHANGED") end
+	runTimers()
+	expect(scanCalls == 1, "50 rapid ACTIONBAR_SLOT_CHANGED events coalesce into 1 single debounced scan")
+	ns.Glow.scanButtons = origScan
+
+	-- Cleanup Scenario 7 stubs
+	btn1._parent = origBtn1Parent
+	_G.LibStub = nil
+	_G.EnumerateFrames = nil
+end
+
 ns.Core.resetStats()
 expectNoCombatViolations("all scenarios finished with ZERO combat violations")
 print("SIM DONE")

@@ -10,23 +10,55 @@ local Glow = {}
 ns.Glow = Glow
 
 local WHITE8 = "Interface\\Buttons\\WHITE8X8"
+-- Fast named prefixes: third-party groups are gated by `_G[prefix.."1"]` (1 lookup = 0 overhead if addon not installed!)
 local BUTTON_PREFIXES = {
-	{ prefix = "ActionButton",               count = 12, bind = "ACTIONBUTTON" },
-	{ prefix = "MultiBarBottomLeftButton",   count = 12, bind = "MULTIACTIONBAR1BUTTON" },
-	{ prefix = "MultiBarBottomRightButton",  count = 12, bind = "MULTIACTIONBAR2BUTTON" },
-	{ prefix = "MultiBarRightButton",        count = 12, bind = "MULTIACTIONBAR3BUTTON" },
-	{ prefix = "MultiBarLeftButton",         count = 12, bind = "MULTIACTIONBAR4BUTTON" },
-	{ prefix = "MultiBar5Button",            count = 12, bind = "MULTIACTIONBAR5BUTTON" },
-	{ prefix = "MultiBar6Button",            count = 12, bind = "MULTIACTIONBAR6BUTTON" },
-	{ prefix = "MultiBar7Button",            count = 12, bind = "MULTIACTIONBAR7BUTTON" },
-	{ prefix = "BT4Button",                  count = 120 },
-	{ prefix = "DominosActionButton",        count = 120 },
+	{ prefix = "ActionButton",               count = 12,  bind = "ACTIONBUTTON" },
+	{ prefix = "MultiBarBottomLeftButton",   count = 12,  bind = "MULTIACTIONBAR1BUTTON" },
+	{ prefix = "MultiBarBottomRightButton",  count = 12,  bind = "MULTIACTIONBAR2BUTTON" },
+	{ prefix = "MultiBarRightButton",        count = 12,  bind = "MULTIACTIONBAR3BUTTON" },
+	{ prefix = "MultiBarLeftButton",         count = 12,  bind = "MULTIACTIONBAR4BUTTON" },
+	{ prefix = "MultiBar5Button",            count = 12,  bind = "MULTIACTIONBAR5BUTTON" },
+	{ prefix = "MultiBar6Button",            count = 12,  bind = "MULTIACTIONBAR6BUTTON" },
+	{ prefix = "MultiBar7Button",            count = 12,  bind = "MULTIACTIONBAR7BUTTON" },
+	{ prefix = "MultiBar8Button",            count = 12,  optional = true },
+	{ prefix = "BT4Button",                  count = 180, optional = true, thirdParty = true },
+	{ prefix = "DominosActionButton",        count = 168, optional = true, thirdParty = true },
+	{ prefix = "GwActionButton",             count = 60,  optional = true, thirdParty = true },
+	{ prefix = "AzeriteActionButton",        count = 60,  optional = true, thirdParty = true },
+}
+
+-- Grid-based third-party bars (each bar checks `_G[barPrefix..bar..btnSuffix.."1"]` before looping -> 0 wasted iterations!)
+local BAR_GRIDS = {
+	{ barPrefix = "ElvUI_Bar",      maxBars = 15, btnSuffix = "Button", maxBtns = 12 },
+	{ barPrefix = "ElvBar",         maxBars = 10, btnSuffix = "Button", maxBtns = 12 },
+	{ barPrefix = "TukuiActionBar", maxBars = 12, btnSuffix = "Button", maxBtns = 12 },
+	{ barPrefix = "Tukui_Bar",      maxBars = 12, btnSuffix = "Button", maxBtns = 12 },
+	{ barPrefix = "NDui_ActionBar", maxBars = 10, btnSuffix = "Button", maxBtns = 12 },
+}
+
+-- Known non-action-bar frame name prefixes excluded during one-time EnumerateFrames() fallback discovery.
+local ENUM_BLACKLIST = {
+	"SpellForever", "SpellBook", "SpellButton", "MacroButton", "MacroPopup",
+	"ContainerFrame", "BagSlot", "Character", "PaperDoll", "Talent", "PlayerSpells",
+	"Inspect", "Merchant", "Loot", "Quest", "Trade", "Bank", "Guild", "Auction",
+	"HelpFrame", "WorldMap", "Minimap", "ChatFrame", "Compact", "PartyMember",
+	"TargetFrame", "PlayerFrame", "FocusFrame", "NamePlate", "WeakAuras",
+	"Plater", "Cell", "Grid", "VuhDo", "ElvUI_Unit", "ElvUF_", "oUF_", "SUF",
 }
 
 local glowRoot
-local scannedButtons = {}   -- array of { btn, slot, spellId, spellName, keybind }
-local glowFrames = {}       -- [btn] = our own UIParent-child overlay frame (never stored on btn!)
-local activeGlows = {}      -- [btn] = { frame, color, style, urgent }
+local scannedButtons = {}    -- array of { btn, slot, spellId, spellName, keybind, thirdParty, source }
+local enumeratedButtons = {} -- cached buttons discovered once out-of-combat via EnumerateFrames()
+local enumeratedOnce = false
+local hasThirdPartyBars = false
+local hookedLAB = {}         -- [lib] = true for debounced LibActionButton callbacks
+local labCallbackOwner = {}
+local pendingLabRescan = false
+local pendingCombatScan = false
+local rescanCallback = nil
+local discoveryStats = { total = 0, blizz = 0, lab = 0, named3p = 0, enum = 0, libs = "" }
+local glowFrames = {}        -- [btn] = our own UIParent-child overlay frame (never stored on btn!)
+local activeGlows = {}       -- [btn] = { frame, color, style, urgent, thirdParty }
 local animFrame = CreateFrame("Frame")
 local animTime = 0
 local activeCount = 0
@@ -61,12 +93,52 @@ local function safeSpellName(id)
 	return nil
 end
 
+local function safeSpellIdByName(name)
+	if isSecret(name) or type(name) ~= "string" or name == "" then return nil end
+	if C_Spell and C_Spell.GetSpellInfo then
+		local ok, info = pcall(C_Spell.GetSpellInfo, name)
+		if ok and (not isSecret(info)) and type(info) == "table" and (not isSecret(info.spellID)) and type(info.spellID) == "number" and info.spellID > 0 then
+			return info.spellID
+		end
+	end
+	if GetSpellInfo then
+		local ok, _, _, _, _, _, _, sid = pcall(GetSpellInfo, name)
+		if ok and (not isSecret(sid)) and type(sid) == "number" and sid > 0 then return sid end
+	end
+	return nil
+end
+
+local function parseMacroTextSpell(body)
+	if isSecret(body) or type(body) ~= "string" or body == "" then return nil end
+	for line in body:gmatch("[^\r\n]+") do
+		local low = line:lower()
+		local raw = line:match("^%s*#[Ss][Hh][Oo][Ww][Tt][Oo][Oo][Ll][Tt][Ii][Pp]%s+(.+)$")
+			or line:match("^%s*/[Cc][Aa][Ss][Tt]%s+(.+)$")
+			or line:match("^%s*/[Uu][Ss][Ee]%s+(.+)$")
+		if raw and low then
+			-- Strip macro conditionals ([mod:shift, @mouseover] etc.) and take the first spell clause
+			local cleaned = raw:gsub("%b[]", ""):match("^%s*([^;]+)")
+			if cleaned then
+				cleaned = cleaned:gsub("^!", ""):match("^%s*(.-)%s*$")
+				if cleaned and cleaned ~= "" then
+					return cleaned
+				end
+			end
+		end
+	end
+	return nil
+end
+
 local function readActionSlot(btn)
 	if not btn then return nil end
 	-- Prefer _state_action first (LibActionButton / Bartender4 / ElvUI live paged slot)
 	local slot = btn._state_action
 	if isSecret(slot) or type(slot) ~= "number" then
 		slot = btn.action
+	end
+	if (isSecret(slot) or type(slot) ~= "number") and btn.CalculateAction then
+		local ok, v = pcall(btn.CalculateAction, btn)
+		if ok and not isSecret(v) and type(v) == "number" then slot = v end
 	end
 	if (isSecret(slot) or type(slot) ~= "number") and btn.GetAttribute then
 		local ok, v = pcall(btn.GetAttribute, btn, "action")
@@ -77,11 +149,22 @@ local function readActionSlot(btn)
 end
 
 local function readButtonKeybind(btn, bindPrefix, index)
-	if btn and btn.HotKey and btn.HotKey.GetText then
-		local ok, txt = pcall(btn.HotKey.GetText, btn.HotKey)
-		if ok and not isSecret(txt) and type(txt) == "string" and txt ~= "" then
-			local short = P.shortenKeybind(txt)
-			if short ~= "" then return short end
+	if btn then
+		if btn.GetHotkey then
+			local ok, hk = pcall(btn.GetHotkey, btn)
+			if ok and not isSecret(hk) and type(hk) == "string" and hk ~= "" then
+				local short = P.shortenKeybind(hk)
+				if short ~= "" then return short end
+			end
+		end
+		local hkObj = btn.HotKey
+		if isSecret(hkObj) or type(hkObj) ~= "table" then hkObj = btn.hotkey end
+		if (not isSecret(hkObj)) and type(hkObj) == "table" and hkObj.GetText then
+			local ok, txt = pcall(hkObj.GetText, hkObj)
+			if ok and not isSecret(txt) and type(txt) == "string" and txt ~= "" then
+				local short = P.shortenKeybind(txt)
+				if short ~= "" then return short end
+			end
 		end
 	end
 	if bindPrefix and index and GetBindingKey then
@@ -93,21 +176,17 @@ local function readButtonKeybind(btn, bindPrefix, index)
 	return ""
 end
 
-local function inspectButton(btn, bindPrefix, index)
-	local slot = readActionSlot(btn)
-	if not slot or not GetActionInfo then return nil end
+local function resolveFromActionSlot(slot)
+	if not slot or not GetActionInfo then return nil, nil end
 	local ok, actionType, id, subType = pcall(GetActionInfo, slot)
-	if not ok or isSecret(actionType) or isSecret(id) or isSecret(subType) or not actionType then return nil end
+	if not ok or isSecret(actionType) or isSecret(id) or isSecret(subType) or not actionType then return nil, nil end
 
-	local spellId, spellName
 	if actionType == "spell" then
-		spellId = id
-		spellName = safeSpellName(id)
+		return id, safeSpellName(id)
 	elseif actionType == "macro" then
 		-- Since WoW 10.2 (incl. Forever 1.60.1 & Classic Era 1.15.9), spell macros return ("macro", spellID, "spell")!
 		if subType == "spell" and type(id) == "number" and id > 0 then
-			spellId = id
-			spellName = safeSpellName(id)
+			return id, safeSpellName(id)
 		elseif GetMacroSpell then
 			local macroIdx = id
 			if GetActionText and GetMacroIndexByName then
@@ -120,15 +199,109 @@ local function inspectButton(btn, bindPrefix, index)
 			local mok, mNameOrId, _, mId = pcall(GetMacroSpell, macroIdx)
 			if mok and not isSecret(mNameOrId) and mNameOrId then
 				if type(mNameOrId) == "number" then
-					spellId = mNameOrId
-					spellName = safeSpellName(mNameOrId)
+					return mNameOrId, safeSpellName(mNameOrId)
 				elseif type(mNameOrId) == "string" then
-					spellName = mNameOrId
-					spellId = (not isSecret(mId) and type(mId) == "number") and mId or nil
+					local sid = (not isSecret(mId) and type(mId) == "number") and mId or safeSpellIdByName(mNameOrId)
+					return sid, mNameOrId
 				end
 			end
 		end
 	end
+	return nil, nil
+end
+
+local function resolveFromMacroIndex(macroIdx)
+	if isSecret(macroIdx) or not macroIdx or not GetMacroSpell then return nil, nil end
+	local mok, mNameOrId, _, mId = pcall(GetMacroSpell, macroIdx)
+	if mok and not isSecret(mNameOrId) and mNameOrId then
+		if type(mNameOrId) == "number" then
+			return mNameOrId, safeSpellName(mNameOrId)
+		elseif type(mNameOrId) == "string" then
+			local sid = (not isSecret(mId) and type(mId) == "number") and mId or safeSpellIdByName(mNameOrId)
+			return sid, mNameOrId
+		end
+	end
+	return nil, nil
+end
+
+-- Universal 4-way spell extractor: works for Blizzard bars, LibActionButton (ElvUI/Bartender4/Azerite/GW2),
+-- Dominos, Tukui, NDui, DragonflightUI, Neuron, ConsolePort, and custom SecureActionButtons!
+local function inspectButton(btn, bindPrefix, index, thirdParty, source)
+	if not btn then return nil end
+	local spellId, spellName, slot
+
+	-- 1. Direct LibActionButton / custom button GetSpellId()
+	if btn.GetSpellId then
+		local ok, sid = pcall(btn.GetSpellId, btn)
+		if ok and (not isSecret(sid)) and type(sid) == "number" and sid > 0 then
+			spellId = sid
+			spellName = safeSpellName(sid)
+		end
+	end
+
+	-- 2. LibActionButton GetAction() -> ("action", slot) | ("spell", sid) | ("macro", idx)
+	if (not spellId and not spellName) and btn.GetAction then
+		local ok, aType, aVal = pcall(btn.GetAction, btn)
+		if ok and (not isSecret(aType)) and (not isSecret(aVal)) then
+			if aType == "action" and type(aVal) == "number" and aVal > 0 then
+				slot = aVal
+				spellId, spellName = resolveFromActionSlot(slot)
+			elseif aType == "spell" and type(aVal) == "number" and aVal > 0 then
+				spellId = aVal
+				spellName = safeSpellName(aVal)
+			elseif aType == "macro" then
+				spellId, spellName = resolveFromMacroIndex(aVal)
+			end
+		end
+	end
+
+	-- 3. Classic/Retail action slot (_state_action / .action / CalculateAction / GetAttribute("action"))
+	if not spellId and not spellName then
+		slot = readActionSlot(btn)
+		if slot then
+			spellId, spellName = resolveFromActionSlot(slot)
+		end
+	end
+
+	-- 4. Direct SecureActionButton attributes (Neuron, ConsolePort, custom spell/macro buttons without a 1..120 slot)
+	if (not spellId and not spellName) and btn.GetAttribute then
+		local okT, bType = pcall(btn.GetAttribute, btn, "type")
+		if (not okT) or isSecret(bType) or not bType then
+			okT, bType = pcall(btn.GetAttribute, btn, "type1")
+		end
+		if okT and (not isSecret(bType)) and type(bType) == "string" then
+			if bType == "spell" then
+				local okS, sp = pcall(btn.GetAttribute, btn, "spell")
+				if (not okS) or isSecret(sp) or not sp then okS, sp = pcall(btn.GetAttribute, btn, "spell1") end
+				if okS and (not isSecret(sp)) then
+					if type(sp) == "number" and sp > 0 then
+						spellId = sp
+						spellName = safeSpellName(sp)
+					elseif type(sp) == "string" and sp ~= "" then
+						spellName = sp
+						spellId = safeSpellIdByName(sp)
+					end
+				end
+			elseif bType == "macro" then
+				local okM, m = pcall(btn.GetAttribute, btn, "macro")
+				if (not okM) or isSecret(m) or not m then okM, m = pcall(btn.GetAttribute, btn, "macro1") end
+				if okM and (not isSecret(m)) and m then
+					spellId, spellName = resolveFromMacroIndex(m)
+				end
+			elseif bType == "macrotext" then
+				local okM, body = pcall(btn.GetAttribute, btn, "macrotext")
+				if (not okM) or isSecret(body) or not body then okM, body = pcall(btn.GetAttribute, btn, "macrotext1") end
+				if okM and (not isSecret(body)) and type(body) == "string" then
+					local parsed = parseMacroTextSpell(body)
+					if parsed then
+						spellName = parsed
+						spellId = safeSpellIdByName(parsed)
+					end
+				end
+			end
+		end
+	end
+
 	if not spellId and not spellName then return nil end
 
 	return {
@@ -137,34 +310,246 @@ local function inspectButton(btn, bindPrefix, index)
 		spellId = spellId,
 		spellName = spellName,
 		keybind = readButtonKeybind(btn, bindPrefix, index),
+		thirdParty = thirdParty and true or false,
+		source = source or "blizz",
 	}
 end
 
-function Glow.scanButtons()
+local function triggerDebouncedLabRescan()
+	if InCombatLockdown and InCombatLockdown() then
+		pendingCombatScan = true
+		return
+	end
+	if pendingLabRescan then return end
+	if C_Timer and C_Timer.After then
+		pendingLabRescan = true
+		C_Timer.After(0.20, function()
+			pendingLabRescan = false
+			if InCombatLockdown and InCombatLockdown() then
+				pendingCombatScan = true
+				return
+			end
+			if rescanCallback then
+				pcall(rescanCallback)
+			else
+				pcall(Glow.scanButtons)
+			end
+		end)
+	end
+end
+
+function Glow.consumePendingCombatScan()
+	if not pendingCombatScan then return false end
+	pendingCombatScan = false
+	return true
+end
+
+local function isBlacklistedName(name)
+	if type(name) ~= "string" or name == "" then return false end
+	for i = 1, #ENUM_BLACKLIST do
+		local p = ENUM_BLACKLIST[i]
+		if name:sub(1, #p) == p then return true end
+	end
+	return false
+end
+
+local function isInsideBlacklistedPanel(btn)
+	local p = btn
+	for _ = 1, 5 do
+		if not (p and p.GetParent) then break end
+		local ok, par = pcall(p.GetParent, p)
+		if not ok or isSecret(par) or not par then break end
+		if par == UIParent then break end
+		if par.GetName then
+			local okN, pn = pcall(par.GetName, par)
+			if okN and (not isSecret(pn)) and type(pn) == "string" and isBlacklistedName(pn) then
+				return true
+			end
+		end
+		p = par
+	end
+	return false
+end
+
+-- Lightweight one-time out-of-combat EnumerateFrames() fallback for exotic UI addons that neither use
+-- LibActionButton nor standard global prefixes (e.g. Neuron, ConsolePort, custom anonymous bars).
+local function refreshEnumeratedCache()
+	if InCombatLockdown and InCombatLockdown() then return end
+	local enumFn = _G.EnumerateFrames
+	if type(enumFn) ~= "function" then return end
+	wipe(enumeratedButtons)
+	enumeratedOnce = true
+
+	local f = enumFn()
+	while f do
+		local okF, forbidden = false, false
+		if f.IsForbidden then okF, forbidden = pcall(f.IsForbidden, f) end
+		if not (okF and forbidden) then
+			local okT, ot = false, nil
+			if f.GetObjectType then okT, ot = pcall(f.GetObjectType, f) end
+			if okT and (ot == "CheckButton" or ot == "Button") then
+				local okN, fname = false, nil
+				if f.GetName then okN, fname = pcall(f.GetName, f) end
+				local nameStr = (okN and (not isSecret(fname)) and type(fname) == "string") and fname or ""
+				if (not isBlacklistedName(nameStr)) and (not isInsideBlacklistedPanel(f)) then
+					local isCandidate = false
+					if f.GetSpellId and f.GetAction then
+						local okS, sid = pcall(f.GetSpellId, f)
+						if okS and (not isSecret(sid)) and type(sid) == "number" and sid > 0 then
+							isCandidate = true
+						else
+							local okA, aType = pcall(f.GetAction, f)
+							if okA and (not isSecret(aType)) and type(aType) == "string" and aType ~= "" then
+								isCandidate = true
+							end
+						end
+					end
+					if not isCandidate then
+						local slot = f._state_action
+						if isSecret(slot) or type(slot) ~= "number" then slot = f.action end
+						local hasUiParts = type(f.icon) == "table" or type(f.Icon) == "table"
+							or type(f.HotKey) == "table" or type(f.hotkey) == "table"
+							or type(f.GetAttribute) == "function"
+						if (not isSecret(slot)) and type(slot) == "number" and slot >= 1 and slot <= 240 and hasUiParts then
+							isCandidate = true
+						elseif f.GetAttribute then
+							local okA, bType = pcall(f.GetAttribute, f, "type")
+							if (not okA) or isSecret(bType) or not bType then
+								okA, bType = pcall(f.GetAttribute, f, "type1")
+							end
+							if okA and (not isSecret(bType)) and (bType == "action" or bType == "spell" or bType == "macro" or bType == "macrotext") then
+								local okW, bw = false, nil
+								if f.GetWidth then okW, bw = pcall(f.GetWidth, f) end
+								local okH, bh = false, nil
+								if f.GetHeight then okH, bh = pcall(f.GetHeight, f) end
+								if okW and okH and (not isSecret(bw)) and (not isSecret(bh))
+									and type(bw) == "number" and type(bh) == "number"
+									and bw >= 18 and bw <= 96 and bh >= 18 and bh <= 96
+									and math.abs(bw - bh) <= 10 then
+									isCandidate = true
+								end
+							end
+						end
+					end
+					if isCandidate then
+						enumeratedButtons[#enumeratedButtons + 1] = f
+					end
+				end
+			end
+		end
+		f = enumFn(f)
+	end
+end
+
+function Glow.setRescanCallback(fn)
+	rescanCallback = (type(fn) == "function") and fn or nil
+end
+
+function Glow.scanButtons(forceEnum)
 	wipe(scannedButtons)
 	local seen = {}
+	local blizzCnt, labCnt, named3pCnt, enumCnt = 0, 0, 0, 0
+	local libNames = {}
 
-	local function addBtn(name, bindPrefix, idx)
-		local btn = _G[name]
-		if btn and not seen[btn] then
-			seen[btn] = true
-			local info = inspectButton(btn, bindPrefix, idx)
-			if info then scannedButtons[#scannedButtons + 1] = info end
+	local function addBtnObj(btn, bindPrefix, idx, thirdParty, source)
+		if not btn or seen[btn] then return end
+		seen[btn] = true
+		local info = inspectButton(btn, bindPrefix, idx, thirdParty, source)
+		if info then
+			scannedButtons[#scannedButtons + 1] = info
+			if source == "lab" then labCnt = labCnt + 1
+			elseif source == "named3p" then named3pCnt = named3pCnt + 1
+			elseif source == "enum" then enumCnt = enumCnt + 1
+			else blizzCnt = blizzCnt + 1 end
 		end
 	end
 
+	-- 1. Universal LibStub LibActionButton* discovery (ElvUI, Bartender4, AzeriteUI, GW2_UI, NDui, Tukui, KkthnxUI, SUI...)
+	local libStub = _G.LibStub
+	if libStub then
+		local labLibs = {}
+		local function checkLib(name, lib)
+			if type(name) == "string" and name:sub(1, 15) == "LibActionButton" and type(lib) == "table" and lib.GetAllButtons and not labLibs[lib] then
+				labLibs[lib] = name
+			end
+		end
+		if libStub.IterateLibraries then
+			local ok, iter, state, k = pcall(libStub.IterateLibraries, libStub)
+			if ok and iter then
+				for major, lib in iter, state, k do checkLib(major, lib) end
+			end
+		end
+		-- Direct fallback lookups in case a LibStub wrapper lacks IterateLibraries
+		local knownMajors = { "LibActionButton-1.0", "LibActionButton-1.0-ElvUI", "LibActionButton-1.0-Tukui", "LibActionButton-1.0-Azerite", "LibActionButton-1.0-GW2" }
+		for i = 1, #knownMajors do
+			local ok, lib = pcall(libStub, knownMajors[i], true)
+			if ok and lib then checkLib(knownMajors[i], lib) end
+		end
+		for lib, majorName in pairs(labLibs) do
+			libNames[#libNames + 1] = majorName
+			if not hookedLAB[lib] and lib.RegisterCallback then
+				hookedLAB[lib] = true
+				pcall(lib.RegisterCallback, lib, labCallbackOwner, "OnButtonCreated", triggerDebouncedLabRescan)
+				pcall(lib.RegisterCallback, lib, labCallbackOwner, "OnButtonUpdate", triggerDebouncedLabRescan)
+			end
+			local okB, btns = pcall(lib.GetAllButtons, lib)
+			if okB and type(btns) == "table" then
+				for btn in pairs(btns) do
+					addBtnObj(btn, nil, nil, true, "lab")
+				end
+			end
+		end
+	end
+
+	-- 2. Named Blizzard + fast-gated third-party prefixes (zero wasted loops if addon isn't installed!)
 	for _, group in ipairs(BUTTON_PREFIXES) do
-		for i = 1, group.count do
-			addBtn(group.prefix .. i, group.bind, i)
+		if (not group.optional) or _G[group.prefix .. "1"] then
+			local src = group.thirdParty and "named3p" or "blizz"
+			for i = 1, group.count do
+				local btn = _G[group.prefix .. i]
+				if btn then addBtnObj(btn, group.bind, i, group.thirdParty, src) end
+			end
 		end
 	end
 
-	for bar = 1, 15 do
-		local base = "ElvUI_Bar" .. bar .. "Button"
-		if _G[base .. "1"] then
-			for i = 1, 12 do addBtn(base .. i) end
+	for _, grid in ipairs(BAR_GRIDS) do
+		for bar = 1, grid.maxBars do
+			local base = grid.barPrefix .. bar .. grid.btnSuffix
+			if _G[base .. "1"] then
+				for i = 1, grid.maxBtns do
+					local btn = _G[base .. i]
+					if btn then addBtnObj(btn, nil, nil, true, "named3p") end
+				end
+			end
 		end
 	end
+
+	-- 3. Cached one-time out-of-combat EnumerateFrames() fallback:
+	--    - "force" / true: explicit /sf scan refreshes cache out of combat
+	--    - "auto": runs AT MOST ONCE per session (2.2s after login) and ONLY when no LibActionButton or named 3p bars exist!
+	--    - nil / false: zero EnumerateFrames() overhead (just re-inspects cached buttons if any)
+	if forceEnum == true or forceEnum == "force"
+		or (forceEnum == "auto" and not enumeratedOnce and labCnt == 0 and named3pCnt == 0) then
+		refreshEnumeratedCache()
+	end
+	for i = 1, #enumeratedButtons do
+		local btn = enumeratedButtons[i]
+		if btn and not seen[btn] then
+			addBtnObj(btn, nil, nil, true, "enum")
+		end
+	end
+
+	hasThirdPartyBars = (labCnt + named3pCnt + enumCnt) > 0
+	discoveryStats.total = #scannedButtons
+	discoveryStats.blizz = blizzCnt
+	discoveryStats.lab = labCnt
+	discoveryStats.named3p = named3pCnt
+	discoveryStats.enum = enumCnt
+	discoveryStats.libs = #libNames > 0 and table.concat(libNames, ",") or "-"
+end
+
+function Glow.getDiscoveryStats()
+	return discoveryStats
 end
 
 function Glow.getKeybindForRule(rule, resolvedGlowNames)
@@ -263,10 +648,86 @@ local function applyStyleVisibility(gf, style)
 	end
 end
 
-local function readButtonRect(btn)
-	if not (btn and btn.IsVisible) then return nil end
-	local okV, vis = pcall(btn.IsVisible, btn)
-	if not okV or isSecret(vis) or not vis then return nil end
+local function isHiddenByUiHider(btn)
+	local p = btn
+	for _ = 1, 4 do
+		if not (p and p.GetParent) then break end
+		local ok, par = pcall(p.GetParent, p)
+		if not ok or isSecret(par) or not par or par == UIParent then break end
+		if par.GetName then
+			local okN, pn = pcall(par.GetName, par)
+			if okN and (not isSecret(pn)) and type(pn) == "string" then
+				local low = pn:lower()
+				if low:find("hider", 1, true) or low:find("hidden", 1, true) then
+					return true
+				end
+			end
+		end
+		p = par
+	end
+	return false
+end
+
+local function hasCombatVisibilityDriver(btn)
+	local p = btn
+	for _ = 1, 3 do
+		if not p then break end
+		if p.GetAttribute then
+			local ok, v = pcall(p.GetAttribute, p, "state-visibility")
+			if ok and (not isSecret(v)) and type(v) == "string" and v:lower():find("combat", 1, true) then
+				return true
+			end
+		end
+		if not p.GetParent then break end
+		local okP, par = pcall(p.GetParent, p)
+		if not okP or isSecret(par) or not par or par == UIParent then break end
+		p = par
+	end
+	return false
+end
+
+local function maxButtonFrameLevel(btn)
+	local best = 4
+	local function check(obj)
+		if (not isSecret(obj)) and type(obj) == "table" and obj.GetFrameLevel then
+			local ok, lv = pcall(obj.GetFrameLevel, obj)
+			if ok and (not isSecret(lv)) and type(lv) == "number" and lv > best then
+				best = lv
+			end
+		end
+	end
+	check(btn)
+	check(btn.cooldown)
+	check(btn.Cooldown)
+	check(btn.Overlay)
+	check(btn.Border)
+	check(btn.__MSQ_Normal)
+	check(btn.backdrop)
+	return best
+end
+
+local function readButtonRect(btn, allowCombatHidden, isThirdParty)
+	if not btn then return nil end
+	if isHiddenByUiHider(btn) then return nil end
+
+	local vis = true
+	if btn.IsVisible then
+		local okV, v = pcall(btn.IsVisible, btn)
+		vis = (okV and (not isSecret(v)) and v) and true or false
+	end
+	if not vis then
+		if not allowCombatHidden then return nil end
+		-- Only allow out-of-combat hidden bars when it's a third-party bar or uses a [combat] visibility driver!
+		if (not isThirdParty) and (not hasCombatVisibilityDriver(btn)) then return nil end
+	elseif hasThirdPartyBars and (not isThirdParty) and btn.GetEffectiveAlpha then
+		-- Skip Blizzard default buttons hidden via SetAlpha(0) by a third-party bar replacement!
+		local okA, ea = pcall(btn.GetEffectiveAlpha, btn)
+		if okA and (not isSecret(ea)) and type(ea) == "number" and ea < 0.05 then
+			return nil
+		end
+	end
+
+	if not btn.GetCenter then return nil end
 	local okC, cx, cy = pcall(btn.GetCenter, btn)
 	if not okC or isSecret(cx) or isSecret(cy) or type(cx) ~= "number" or type(cy) ~= "number" then return nil end
 	local uiScale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
@@ -280,6 +741,16 @@ local function readButtonRect(btn)
 	if btn.GetHeight then okH, rawH = pcall(btn.GetHeight, btn) end
 	local bw = ((okW and not isSecret(rawW) and type(rawW) == "number" and rawW) or 36) * ratio
 	local bh = ((okH and not isSecret(rawH) and type(rawH) == "number" and rawH) or 36) * ratio
+	local px, py = cx * ratio, cy * ratio
+	if bw < 12 or bh < 12 then return nil end
+	-- Skip off-screen buttons parked outside the viewport by UI addons
+	if UIParent and UIParent.GetWidth and UIParent.GetHeight then
+		local okUW, uw = pcall(UIParent.GetWidth, UIParent)
+		local okUH, uh = pcall(UIParent.GetHeight, UIParent)
+		if okUW and okUH and (not isSecret(uw)) and (not isSecret(uh)) and type(uw) == "number" and type(uh) == "number" and uw > 100 and uh > 100 then
+			if px < -40 or py < -40 or px > uw + 40 or py > uh + 40 then return nil end
+		end
+	end
 	local strata = "MEDIUM"
 	if btn.GetFrameStrata then
 		local okSt, bStrata = pcall(btn.GetFrameStrata, btn)
@@ -287,38 +758,32 @@ local function readButtonRect(btn)
 			strata = bStrata
 		end
 	end
-	local level = 4
-	if btn.GetFrameLevel then
-		local okLv, bLvl = pcall(btn.GetFrameLevel, btn)
-		if okLv and (not isSecret(bLvl)) and type(bLvl) == "number" then
-			level = bLvl
-		end
-	end
 	return {
 		btn = btn,
-		px = cx * ratio,
-		py = cy * ratio,
+		px = px,
+		py = py,
 		bw = bw,
 		bh = bh,
 		strata = strata,
-		level = level,
+		level = maxButtonFrameLevel(btn),
 	}
 end
 
-local function syncGlowPosition(gf, btn)
-	local r = readButtonRect(btn)
+local function syncGlowPosition(gf, btn, isThirdParty)
+	local r = readButtonRect(btn, false, isThirdParty)
 	if not r then
 		gf:Hide()
 		return false, 36, 36
 	end
-	if gf._lastPx ~= r.px or gf._lastPy ~= r.py or gf._lastW ~= r.bw or gf._lastH ~= r.bh or gf._lastStrata ~= r.strata or gf._lastLevel ~= r.level then
+	local targetLevel = math.min(200, (r.level or 4) + 12)
+	if gf._lastPx ~= r.px or gf._lastPy ~= r.py or gf._lastW ~= r.bw or gf._lastH ~= r.bh or gf._lastStrata ~= r.strata or gf._lastLevel ~= targetLevel then
 		gf._lastPx, gf._lastPy, gf._lastW, gf._lastH = r.px, r.py, r.bw, r.bh
-		gf._lastStrata, gf._lastLevel = r.strata, r.level
+		gf._lastStrata, gf._lastLevel = r.strata, targetLevel
 		gf:ClearAllPoints()
 		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", r.px, r.py)
 		gf:SetSize(r.bw + 12, r.bh + 12)
 		if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, r.strata) end
-		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, r.level + 8) end
+		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, targetLevel) end
 	end
 	if not gf:IsShown() then gf:Show() end
 	return true, r.bw, r.bh
@@ -342,11 +807,18 @@ local function onAnimUpdate(_, elapsed)
 		animFrame:SetScript("OnUpdate", nil)
 		return
 	end
-	animTime = animTime + (elapsed or 0.016)
+	local dt = elapsed or 0.016
+	animTime = animTime + dt
 	for btn, entry in pairs(activeGlows) do
 		local gf = entry.frame
-		local shown, w, h = syncGlowPosition(gf, btn)
-		if shown then
+		-- Re-verify button screen rect at ~8 Hz instead of every single render frame (95%+ less CPU & GC!)
+		entry._rectTimer = (entry._rectTimer or 0) + dt
+		if entry._shown == nil or entry._rectTimer >= 0.12 then
+			entry._rectTimer = 0
+			entry._shown, entry._w, entry._h = syncGlowPosition(gf, btn, entry.thirdParty)
+		end
+		if entry._shown then
+			local w, h = entry._w or 36, entry._h or 36
 			local c = entry.color
 			local r, g, b = c[1] or 1, c[2] or 0.8, c[3] or 0.2
 			local speed = entry.urgent and 4.2 or 2.0
@@ -405,6 +877,7 @@ function Glow.apply(activations, settings, resolvedGlowByRule)
 							color = act.color,
 							style = style,
 							urgent = act.urgent,
+							thirdParty = info.thirdParty,
 						}
 					end
 				end
@@ -426,13 +899,18 @@ function Glow.apply(activations, settings, resolvedGlowByRule)
 		if not prev or prev.style ~= spec.style then
 			applyStyleVisibility(gf, spec.style)
 		end
+		local shown, bw, bh = syncGlowPosition(gf, btn, spec.thirdParty)
 		activeGlows[btn] = {
 			frame = gf,
 			color = spec.color,
 			style = spec.style,
 			urgent = spec.urgent,
+			thirdParty = spec.thirdParty,
+			_shown = shown,
+			_w = bw,
+			_h = bh,
+			_rectTimer = 0,
 		}
-		syncGlowPosition(gf, btn)
 		activeCount = activeCount + 1
 	end
 
@@ -465,12 +943,23 @@ function Glow.getMatchingButtonRects(rule, resolvedGlowNames)
 	local out = {}
 	if not rule then return out end
 	local seen = {}
+	-- Pass 1: visible on-screen buttons (covers all visible bars + Mouseover/Fade bars!)
 	for i = 1, #scannedButtons do
 		local info = scannedButtons[i]
 		if info.btn and (not seen[info.btn]) and P.matchesGlowSpell(rule, info.spellId, info.spellName, resolvedGlowNames) then
 			seen[info.btn] = true
-			local rect = readButtonRect(info.btn)
+			local rect = readButtonRect(info.btn, false, info.thirdParty)
 			if rect then out[#out + 1] = rect end
+		end
+	end
+	-- Pass 2: if no visible button matched, check out-of-combat hidden [combat] bars so they glow the instant combat starts!
+	if #out == 0 then
+		for i = 1, #scannedButtons do
+			local info = scannedButtons[i]
+			if info.btn and P.matchesGlowSpell(rule, info.spellId, info.spellName, resolvedGlowNames) then
+				local rect = readButtonRect(info.btn, true, info.thirdParty)
+				if rect then out[#out + 1] = rect end
+			end
 		end
 	end
 	return out
