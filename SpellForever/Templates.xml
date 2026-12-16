@@ -1,5 +1,99 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.blizzard.com/wow/ui/ ..\FrameXML\UI.xsd">
-	<Frame name="SpellForeverAuraSlotTemplate" enableMouse="false" virtual="true">
+	<!-- Non-stack slot base (apps < 2): applicationBar is VISIBLE by default (never hidden="true"!)
+	     and never depends on SetApplicationBar, so 0-application/1-charge procs (Fingers of Frost Left)
+	     and lazy mid-combat target debuffs (Frost Nova, Frostbite, Stormstrike, Blackout) show
+	     immediately at full size on the very first cast after /reload! -->
+	<Frame name="SpellForeverAuraSlotBase" enableMouse="false" virtual="true">
+		<Frames>
+			<Frame parentKey="pulsableItem" setAllPoints="true">
+				<Layers>
+					<Layer level="BACKGROUND">
+						<Texture parentKey="spentGhost" setAllPoints="true" hidden="true"/>
+					</Layer>
+				</Layers>
+				<Frames>
+					<StatusBar parentKey="applicationBar" setAllPoints="true" clipChildren="false">
+						<Frames>
+							<StatusBar parentKey="durationBar" setAllPoints="true" orientation="VERTICAL">
+								<BarTexture>
+									<Color r="1" g="1" b="1" a="0"/>
+								</BarTexture>
+							</StatusBar>
+						</Frames>
+						<Layers>
+							<Layer level="ARTWORK">
+								<Texture parentKey="ghostTexture" setAllPoints="true"/>
+							</Layer>
+							<Layer level="ARTWORK" textureSubLevel="1">
+								<Texture parentKey="buffIcon" hidden="true"/>
+							</Layer>
+							<Layer level="OVERLAY">
+								<Texture parentKey="customTexture" setAllPoints="true">
+									<Animations>
+										<AnimationGroup parentKey="pulse" looping="BOUNCE">
+											<Scale fromScaleX="1.0" fromScaleY="1.0" toScaleX="1.035" toScaleY="1.035" duration="1.30" smoothing="IN_OUT" order="1"/>
+										</AnimationGroup>
+									</Animations>
+								</Texture>
+								<MaskTexture parentKey="durationMask" file="Interface\AddOns\SpellForever\Media\Overlays\Mask_V" hWrapMode="CLAMP" vWrapMode="CLAMP"/>
+							</Layer>
+							<Layer level="OVERLAY" textureSubLevel="1">
+								<Texture parentKey="durationBg" file="Interface\AddOns\SpellForever\Media\Overlays\Timer_Pill" hidden="true"/>
+							</Layer>
+							<Layer level="OVERLAY" textureSubLevel="2">
+								<FontString parentKey="durationText" font="Fonts\FRIZQT__.TTF" outline="THICK" justifyH="CENTER" justifyV="MIDDLE">
+									<FontHeight>
+										<AbsValue val="22"/>
+									</FontHeight>
+									<Color r="1.0" g="0.96" b="0.78"/>
+									<Shadow>
+										<Offset x="2" y="-2"/>
+										<Color r="0" g="0" b="0" a="1"/>
+									</Shadow>
+									<Anchors>
+										<Anchor point="BOTTOM" x="0" y="-12"/>
+									</Anchors>
+								</FontString>
+							</Layer>
+						</Layers>
+					</StatusBar>
+				</Frames>
+			</Frame>
+		</Frames>
+	</Frame>
+
+	<Frame name="SpellForeverAuraSlotTemplate" inherits="SpellForeverAuraSlotBase" virtual="true">
+		<Size x="118" y="236"/>
+		<Anchors>
+			<Anchor point="RIGHT" relativePoint="LEFT" x="0" y="0"/>
+		</Anchors>
+	</Frame>
+
+	<Frame name="SpellForeverAuraSlotRightTemplate" inherits="SpellForeverAuraSlotBase" virtual="true">
+		<Size x="118" y="236"/>
+		<Anchors>
+			<Anchor point="LEFT" relativePoint="RIGHT" x="0" y="0"/>
+		</Anchors>
+	</Frame>
+
+	<Frame name="SpellForeverAuraSlotTopTemplate" inherits="SpellForeverAuraSlotBase" virtual="true">
+		<Size x="236" y="118"/>
+		<Anchors>
+			<Anchor point="BOTTOM" relativePoint="TOP" x="0" y="0"/>
+		</Anchors>
+	</Frame>
+
+	<Frame name="SpellForeverAuraSlotBottomTemplate" inherits="SpellForeverAuraSlotBase" virtual="true">
+		<Size x="236" y="118"/>
+		<Anchors>
+			<Anchor point="TOP" relativePoint="BOTTOM" x="0" y="0"/>
+		</Anchors>
+	</Frame>
+
+	<!-- Stack-gated slot base (apps >= 2 ONLY: Fingers of Frost Right 2nd charge, Maelstrom 5, Unsealed Wrath 3):
+	     applicationBar starts hidden="true" so Blizzard's SetApplicationBar shows it ONLY at >= minApplications
+	     and reveals spentGhost on pulsableItem when stacks drop below the threshold! -->
+	<Frame name="SpellForeverStackSlotBase" enableMouse="false" virtual="true">
 		<Frames>
 			<Frame parentKey="pulsableItem" setAllPoints="true">
 				<Layers>
@@ -56,5 +150,33 @@
 				</Frames>
 			</Frame>
 		</Frames>
+	</Frame>
+
+	<Frame name="SpellForeverStackSlotTemplate" inherits="SpellForeverStackSlotBase" virtual="true">
+		<Size x="118" y="236"/>
+		<Anchors>
+			<Anchor point="RIGHT" relativePoint="LEFT" x="0" y="0"/>
+		</Anchors>
+	</Frame>
+
+	<Frame name="SpellForeverStackSlotRightTemplate" inherits="SpellForeverStackSlotBase" virtual="true">
+		<Size x="118" y="236"/>
+		<Anchors>
+			<Anchor point="LEFT" relativePoint="RIGHT" x="0" y="0"/>
+		</Anchors>
+	</Frame>
+
+	<Frame name="SpellForeverStackSlotTopTemplate" inherits="SpellForeverStackSlotBase" virtual="true">
+		<Size x="236" y="118"/>
+		<Anchors>
+			<Anchor point="BOTTOM" relativePoint="TOP" x="0" y="0"/>
+		</Anchors>
+	</Frame>
+
+	<Frame name="SpellForeverStackSlotBottomTemplate" inherits="SpellForeverStackSlotBase" virtual="true">
+		<Size x="236" y="118"/>
+		<Anchors>
+			<Anchor point="TOP" relativePoint="BOTTOM" x="0" y="0"/>
+		</Anchors>
 	</Frame>
 </Ui>

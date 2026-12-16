@@ -149,6 +149,7 @@ end
 -- Checks if an aura entry { spellId, name, stacks, duration, expirationTime } matches a rule.
 function Parser.matchesAura(rule, aura, resolvedNames)
 	if not aura then return false end
+	if rule.mineOnly and aura.isMine == false then return false end
 	local matched = false
 	if aura.spellId and listHasId(rule.spellIds, aura.spellId) then
 		matched = true
@@ -264,13 +265,15 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 				local fired, remaining, duration, stacks, icon, stanceHint = false, 0, 0, 0, nil, nil
 				local matchedUnknownId = false
 				local matchedViaFallback = false
+				local matchedAuraSid = nil
 				local triggeredAt = now
 
 				if rule.trigger == "buff" then
 					local aura = findMatchingAura(rule, state.playerBuffs, resolved)
 					if aura then
 						fired = true
-						if type(aura.spellId) == "number" and not listHasId(rule.spellIds, aura.spellId) then
+						matchedAuraSid = type(aura.spellId) == "number" and aura.spellId or nil
+						if matchedAuraSid and not listHasId(rule.spellIds, matchedAuraSid) then
 							matchedUnknownId = true
 						end
 						duration = aura.duration or 0
@@ -286,12 +289,19 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						if st == 0 then st = 1 end
 						if (rule.minStacks or 0) == 0 or st >= rule.minStacks then
 							fired = true
+							if cdm.unknownId then matchedUnknownId = true end
 							triggeredAt = cdm.triggeredAt or now
-							duration = (cdm.duration and cdm.duration > 0) and cdm.duration or (rule.estDuration or 0)
 							if cdm.expires and cdm.expires > now then
+								duration = (cdm.duration and cdm.duration > 0) and cdm.duration or (rule.estDuration or 0)
 								remaining = math.max(0, cdm.expires - now)
-							elseif duration > 0 then
-								remaining = math.max(0, (triggeredAt + duration) - now)
+							elseif (rule.estDuration or 0) > 0 and (triggeredAt + rule.estDuration) > now then
+								duration = rule.estDuration
+								remaining = math.max(0, (triggeredAt + rule.estDuration) - now)
+							else
+								-- Buff is still visibly active in CDM past estDuration (refreshed while secret):
+								-- keep overlay/strip full cleanly instead of collapsing Mask_V to an invisible stub!
+								duration = 0
+								remaining = 0
 							end
 							stacks = cdm.stacks or 0
 							icon = cdm.icon
@@ -309,7 +319,8 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					local aura = findMatchingAura(rule, state.playerDebuffs, resolved)
 					if aura then
 						fired = true
-						if type(aura.spellId) == "number" and not listHasId(rule.spellIds, aura.spellId) then
+						matchedAuraSid = type(aura.spellId) == "number" and aura.spellId or nil
+						if matchedAuraSid and not listHasId(rule.spellIds, matchedAuraSid) then
 							matchedUnknownId = true
 						end
 						duration = aura.duration or 0
@@ -325,7 +336,8 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						local aura = findMatchingAura(rule, state.targetDebuffs, resolved)
 						if aura then
 							fired = true
-							if type(aura.spellId) == "number" and not listHasId(rule.spellIds, aura.spellId) then
+							matchedAuraSid = type(aura.spellId) == "number" and aura.spellId or nil
+							if matchedAuraSid and not listHasId(rule.spellIds, matchedAuraSid) then
 								matchedUnknownId = true
 							end
 							duration = aura.duration or 0
@@ -339,7 +351,8 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 
 				elseif rule.trigger == "reactive" then
 					local known = not state.knownSpells or state.knownSpells[rule.id] ~= false
-					if known then
+					local offCd = not state.offCooldownSpells or state.offCooldownSpells[rule.id] ~= false
+					if known and offCd then
 						local win = state.reactiveWindows and state.reactiveWindows[rule.id]
 						local winActive = win and win.expires and win.expires > now
 						local usable = state.usableSpells and state.usableSpells[rule.id] == true
@@ -364,8 +377,9 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 
 				elseif rule.trigger == "execute" then
 					local known = not state.knownSpells or state.knownSpells[rule.id] ~= false
+					local offCd = not state.offCooldownSpells or state.offCooldownSpells[rule.id] ~= false
 					local thresh = rule.hpThreshold or 20
-					if known and state.targetExists and state.targetHostile and not state.targetDead
+					if known and offCd and state.targetExists and state.targetHostile and not state.targetDead
 						and type(state.targetHpPct) == "number" and state.targetHpPct > 0 and state.targetHpPct <= thresh then
 						fired = true
 					end
@@ -395,11 +409,14 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 				if fired then
 					local urgent = remaining > 0 and remaining <= urgency
 					local pos = rule.position
-					-- Stack-split rules (e.g. Fingers of Frost): at 1 stack Left stays bright while Right fades/dims!
-					local spentRight = (rule.splitByStacks == true and pos == "BOTH" and stacks == 1)
-					-- Suppress Lua overlay/glow only when AuraEngine natively handles this rule (and not via unknown ID or fallback)!
-					local handledNative = (not matchedUnknownId) and state.auraEngineRules and state.auraEngineRules[rule.id] == true
-					local handledNativeGlow = (not matchedUnknownId) and (not matchedViaFallback) and state.auraEngineGlowRules and state.auraEngineGlowRules[rule.id] == true
+					-- Stack-split rules (e.g. Fingers of Frost): at 1 stack (or 0-application final charge) Left stays bright while Right fades/dims!
+					local spentRight = (rule.splitByStacks == true and pos == "BOTH" and (stacks == 1 or stacks == 0))
+					-- Suppress Lua overlay/glow ONLY when AuraEngine natively watches this rule & spell ID (never on unknown ID!).
+					-- Keep fallback (castTimeRatio / freeInstant) Lua glow active while letting AuraEngine own the center overlay.
+					local watched = state.auraEngineWatched and state.auraEngineWatched[rule.id]
+					local spellWatched = (not matchedAuraSid) or (not watched) or (watched[matchedAuraSid] == true)
+					local handledNative = (not matchedUnknownId) and spellWatched and state.auraEngineRules and state.auraEngineRules[rule.id] == true
+					local handledNativeGlow = (not matchedUnknownId) and (not matchedViaFallback) and spellWatched and state.auraEngineGlowRules and state.auraEngineGlowRules[rule.id] == true
 					active[#active + 1] = {
 						id = rule.id,
 						rule = rule,
@@ -429,30 +446,40 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 	end
 
 	-- Fallback channel: Blizzard native server spell-activation glows (works even when combat auras are secret!).
-	-- Deterministic order (exact buff spellIds before glowSpellIds); respects disabled rules (never overrides user OFF!)
-	-- and updates coveredIds after each match so simultaneous OVERLAY_SHOW + GLOW_SHOW never cross-fire unrelated rules.
+	-- Separate exact-aura coverage from glow-spell coverage so overlapping rules (e.g. Frost Nova + Fingers of Frost +
+	-- Frostfire Bolt) never swallow one another, and never suppress unknown-ID / glowHit matches via handledNative!
 	if type(state.serverOverlaySpells) == "table" then
-		local coveredIds = {}
-		local coveredNames = {}
+		local coveredExactIds = {}
+		local coveredExactNames = {}
+		local coveredGlowIds = {}
+		local coveredGlowNames = {}
 		local activeRuleIds = {}
 		local function markRuleCovered(r)
 			if type(r.spellIds) == "table" then
-				for j = 1, #r.spellIds do coveredIds[r.spellIds[j]] = true end
-			end
-			if type(r.glowSpellIds) == "table" then
-				for j = 1, #r.glowSpellIds do coveredIds[r.glowSpellIds[j]] = true end
+				for j = 1, #r.spellIds do coveredExactIds[r.spellIds[j]] = true end
 			end
 			if type(r.auraNames) == "table" then
 				for j = 1, #r.auraNames do
 					local n = Parser.normName(r.auraNames[j])
-					if n ~= "" then coveredNames[n] = true end
+					if n ~= "" then coveredExactNames[n] = true end
 				end
+			end
+			local rRes = state.resolvedNames and state.resolvedNames[r.id]
+			if type(rRes) == "table" then
+				for n in pairs(rRes) do coveredExactNames[n] = true end
+			end
+			if type(r.glowSpellIds) == "table" then
+				for j = 1, #r.glowSpellIds do coveredGlowIds[r.glowSpellIds[j]] = true end
 			end
 			if type(r.glowSpellNames) == "table" then
 				for j = 1, #r.glowSpellNames do
 					local n = Parser.normName(r.glowSpellNames[j])
-					if n ~= "" then coveredNames[n] = true end
+					if n ~= "" then coveredGlowNames[n] = true end
 				end
+			end
+			local gRes = state.resolvedGlowNames and state.resolvedGlowNames[r.id]
+			if type(gRes) == "table" then
+				for n in pairs(gRes) do coveredGlowNames[n] = true end
 			end
 		end
 		for i = 1, #active do
@@ -490,8 +517,10 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 			local sid = sids[idx]
 			local info = state.serverOverlaySpells[sid]
 			local sNorm = Parser.normName(type(info) == "table" and info.name or "")
-			if info and (not coveredIds[sid]) and (sNorm == "" or not coveredNames[sNorm]) then
-				local bestRule, bestScore = nil, -1
+			local alreadyExact = coveredExactIds[sid] or (sNorm ~= "" and coveredExactNames[sNorm])
+			if info and (not alreadyExact) then
+				local bestRule, bestScore, bestExact = nil, -1, false
+				local alreadyGlowCovered = coveredGlowIds[sid] or (sNorm ~= "" and coveredGlowNames[sNorm])
 				for i = 1, #allRules do
 					local rawRule = allRules[i]
 					local classOk = (rawRule.class == playerClass or rawRule.class == "ALL" or not rawRule.class)
@@ -501,12 +530,16 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 							local rNames = state.resolvedNames and state.resolvedNames[eff.id]
 							local gNames = state.resolvedGlowNames and state.resolvedGlowNames[eff.id]
 							local exact = listHasId(eff.spellIds, sid) or (sNorm ~= "" and (listHasName(eff.auraNames, sNorm) or (rNames and rNames[sNorm])))
-							local glowHit = (not exact) and (listHasId(eff.glowSpellIds, sid) or (sNorm ~= "" and (listHasName(eff.glowSpellNames, sNorm) or (gNames and gNames[sNorm]))))
+							-- Only allow glow-button fallback on buff/reactive/usable rules (NEVER falsely trigger target_debuff/execute/combo_points!)
+							-- and skip glowHit if another active rule already owns this glow button (prevents Pyroblast glow firing PoM while Hot Streak is up!).
+							local canGlowHit = (not exact) and (not alreadyGlowCovered) and (eff.trigger == "buff")
+							local glowHit = canGlowHit and (listHasId(eff.glowSpellIds, sid) or (sNorm ~= "" and (listHasName(eff.glowSpellNames, sNorm) or (gNames and gNames[sNorm]))))
 							if exact or glowHit then
 								local score = (exact and 1000 or 0) + (eff.priority or 80)
 								if score > bestScore then
 									bestScore = score
 									bestRule = eff
+									bestExact = exact
 								end
 							end
 						end
@@ -519,8 +552,10 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					local allowBurst = (bestRule.category ~= "burst") or (settings.showBurst ~= false)
 					if bestRule.enabled and allowBurst then
 						activeRuleIds[bestRule.id] = true
-						local handledNative = state.auraEngineRules and state.auraEngineRules[bestRule.id] == true
-						local handledNativeGlow = state.auraEngineGlowRules and state.auraEngineGlowRules[bestRule.id] == true
+						local watched = state.auraEngineWatched and state.auraEngineWatched[bestRule.id]
+						local unknownExact = bestExact and ((not listHasId(bestRule.spellIds, sid)) or (watched and not watched[sid]))
+						local handledNative = (not unknownExact) and state.auraEngineRules and state.auraEngineRules[bestRule.id] == true
+						local handledNativeGlow = (not unknownExact) and state.auraEngineGlowRules and state.auraEngineGlowRules[bestRule.id] == true
 						active[#active + 1] = {
 							id = bestRule.id,
 							rule = bestRule,
@@ -542,7 +577,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 							triggeredAt = (type(info) == "table" and info.triggeredAt) or now,
 						}
 					end
-				else
+				elseif not alreadyGlowCovered then
 					local sName = (type(info) == "table" and info.name) or ("Spell #" .. tostring(sid))
 					local sIcon = (type(info) == "table" and info.icon) or "Interface\\Icons\\INV_Misc_QuestionMark"
 					local dynRule = {

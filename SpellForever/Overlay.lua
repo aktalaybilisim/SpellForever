@@ -505,22 +505,32 @@ local function applyDrainClip(f, frac, useDrain)
 	if not useDrain or not frac or frac >= 0.995 then
 		setMaskAttached(f, false)
 		f.ghostTex:Hide()
-		f.tex:ClearAllPoints()
-		f.tex:SetAllPoints(f)
-		f.tex:SetTexCoord(u0, u1, v0, v1)
-		f.pulseTex:SetTexCoord(u0, u1, v0, v1)
+		if not f._drainClean or f._drainSide ~= side or f._drainFlip ~= flipped then
+			f.tex:ClearAllPoints()
+			f.tex:SetAllPoints(f)
+			f.tex:SetTexCoord(u0, u1, v0, v1)
+			f.pulseTex:SetTexCoord(u0, u1, v0, v1)
+			f._drainClean = true
+			f._drainSide = side
+			f._drainFlip = flipped
+		end
 		return
 	end
 
-	local p = math.max(0.08, math.min(1.0, frac))
+	f._drainClean = false
+	local p = math.max(0.14, math.min(1.0, frac))
 	f.ghostTex:Show()
 
 	-- Preferred path: feathered MaskTexture keeps tex at 100% full coords and fades the drain edge organically!
 	if f.drainMask and f.tex.AddMaskTexture then
-		f.tex:ClearAllPoints()
-		f.tex:SetAllPoints(f)
-		f.tex:SetTexCoord(u0, u1, v0, v1)
-		f.pulseTex:SetTexCoord(u0, u1, v0, v1)
+		if f._drainSide ~= side or f._drainFlip ~= flipped then
+			f.tex:ClearAllPoints()
+			f.tex:SetAllPoints(f)
+			f.tex:SetTexCoord(u0, u1, v0, v1)
+			f.pulseTex:SetTexCoord(u0, u1, v0, v1)
+			f._drainSide = side
+			f._drainFlip = flipped
+		end
 		setMaskAttached(f, true)
 		local mask = f.drainMask
 		mask:ClearAllPoints()
@@ -571,24 +581,27 @@ local function onOverlayUpdate(_, elapsed)
 	for slotKey, act in pairs(activeSlots) do
 		local f = slotFrames[slotKey]
 		if f and f:IsShown() then
-			local birth = slotBirth[slotKey]
+			local birth = slotBirth[act.id] or slotBirth[slotKey]
 			local age = birth and (now - birth.t) or 1.0
 			local rem = act.remaining or 0
 			local frac = nil
-			if act.duration and act.duration > 0 and act._expires and not act.frozen then
+			local noTimer = (act.rule and act.rule.noTimer == true)
+			if act._expires and not act.frozen then
 				rem = math.max(0, act._expires - now)
-				if act.loopDrain and rem <= 0.05 then
+				if act.loopDrain and act.duration and act.duration > 0 and rem <= 0.05 then
 					act._expires = now + act.duration
 					rem = act.duration
 				end
 				act.remaining = rem
 				act.urgent = rem > 0 and rem <= urgency
-				frac = rem / act.duration
+				if act.duration and act.duration > 0 then
+					frac = rem / act.duration
+				end
 			end
 
 			local isSpentDim = (act.spentRight == true and f.side == "RIGHT")
 			-- (a frame with an icon in it stays whole to the end: it is a thing, not a glow)
-			local slotDrain = (not isSpentDim) and (not act.noDrain) and (not f.own) and useDrain
+			local slotDrain = (not isSpentDim) and (not act.noDrain) and (not noTimer) and (not f.own) and useDrain
 			applyDrainClip(f, slotDrain and frac or nil, slotDrain)
 
 			-- Crisp pop-in alpha + vibrant breathing pulse (spent stack dims softly into desaturated ghost!)
@@ -610,13 +623,17 @@ local function onOverlayUpdate(_, elapsed)
 				f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.86) * 0.36 * fadeIn))
 			end
 
-			-- Live countdown tick between events
-			if f.badge:IsShown() and act.duration and act.duration > 0 and act._expires then
+			-- Live countdown tick between events (works even when duration == 0!)
+			if f.badge:IsShown() and (not noTimer) and act._expires then
 				if s.showTimer ~= false then
 					local tStr = formatOverlayTimer(rem)
-					f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
-					f.badge.timer:SetText(tStr)
-					if f.badge.timerBg then f.badge.timerBg:SetShown(tStr ~= "") end
+					if f._lastTimerStr ~= tStr or f._lastUrg ~= act.urgent then
+						f._lastTimerStr = tStr
+						f._lastUrg = act.urgent
+						f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
+						f.badge.timer:SetText(tStr)
+						if f.badge.timerBg then f.badge.timerBg:SetShown(tStr ~= "") end
+					end
 				end
 			end
 		end
@@ -629,16 +646,20 @@ local function onOverlayUpdate(_, elapsed)
 		for i = 1, math.min(#activeList, STRIP_MAX) do
 			local act = activeList[i]
 			local slot = stripSlots[i]
-			if slot and slot:IsShown() and act.duration and act.duration > 0 and act._expires and not act.frozen then
+			if slot and slot:IsShown() and act._expires and not act.frozen then
 				local rem = math.max(0, act._expires - now)
-				if act.loopDrain and rem <= 0.05 then
+				if act.loopDrain and act.duration and act.duration > 0 and rem <= 0.05 then
 					act._expires = now + act.duration
 					rem = act.duration
 				end
-				local frac = math.max(0, math.min(1, rem / act.duration))
-				slot.barFill:SetWidth(math.max(1, innerW * frac))
-				if s.showTimer ~= false then
-					slot.timer:SetText(P.formatTimer(rem))
+				if act.duration and act.duration > 0 then
+					local frac = act.noDrain and 1.0 or math.max(0, math.min(1, rem / act.duration))
+					slot.barFill:SetWidth(math.max(1, innerW * frac))
+				end
+				if s.showTimer ~= false and not (act.rule and act.rule.noTimer) then
+					local tStr = P.formatTimer(rem)
+					slot.timer:SetText(tStr)
+					if slot.scrim then slot.scrim:SetShown(tStr ~= "") end
 					if rem > 0 and rem <= urgency then
 						slot.timer:SetTextColor(1, 0.28, 0.22)
 					else
@@ -733,15 +754,18 @@ local function showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 	f.tex:SetVertexColor(1, 1, 1, currentSettings.overlayAlpha or 0.88)
 	if f.own then f.buffIcon:SetTexture(act.icon or "Interface\\Icons\\INV_Misc_QuestionMark") end
 
-	local prev = slotBirth[slotKey]
-	if not prev or prev.id ~= act.id then
-		slotBirth[slotKey] = { id = act.id, t = now }
+	-- Key pop-in age by act.id (not slotKey) so shifting LEFT_2 -> LEFT_1 never dips an already-active proc to 20% opacity!
+	if not slotBirth[act.id] then
+		slotBirth[act.id] = { id = act.id, t = now }
 	end
+	f._lastTimerStr = nil
 
-	-- Show clean text badge once per unique activation (no duplicate icon next to the proc strip!)
-	if not badgedRule[act.id] then
+	-- Show clean text badge once per unique activation (never attach splitByStacks badge onto dimmed RIGHT ghost!)
+	local skipDimRight = (act.rule and act.rule.splitByStacks == true and act.position == "BOTH" and f.side == "RIGHT")
+	if (not badgedRule[act.id]) and (not skipDimRight) then
 		badgedRule[act.id] = true
-		local tStr = (currentSettings.showTimer ~= false) and formatOverlayTimer(act.remaining) or ""
+		local noTimer = (act.rule and act.rule.noTimer == true)
+		local tStr = (currentSettings.showTimer ~= false and not noTimer) and formatOverlayTimer(act.remaining) or ""
 		f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
 		f.badge.timer:SetText(tStr)
 		if f.badge.timerBg then f.badge.timerBg:SetShown(tStr ~= "") end
@@ -829,15 +853,20 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, examples)
 				anyVisual = true
 				showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 			else
-				slotBirth[slotKey] = nil
 				f:Hide()
+			end
+		end
+		-- Prune slotBirth entries for rules that are no longer shown in any slot
+		for id in pairs(slotBirth) do
+			if not badgedRule[id] and not activeSlots[id] then
+				slotBirth[id] = nil
 			end
 		end
 	else
 		for _, slotKey in ipairs(SLOT_KEYS) do
-			slotBirth[slotKey] = nil
 			slotFrames[slotKey]:Hide()
 		end
+		wipe(slotBirth)
 		hideOwnFrames(true)
 	end
 
@@ -876,7 +905,8 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, examples)
 					slot.barFill:Hide()
 				end
 
-				local tStr = (currentSettings.showTimer ~= false) and P.formatTimer(act.remaining) or ""
+				local noTimer = (act.rule and act.rule.noTimer == true)
+				local tStr = (currentSettings.showTimer ~= false and not noTimer) and P.formatTimer(act.remaining) or ""
 				slot.timer:SetText(tStr)
 				if slot.scrim then slot.scrim:SetShown(tStr ~= "") end
 				if act.urgent then slot.timer:SetTextColor(1, 0.28, 0.20) else slot.timer:SetTextColor(1, 1, 1) end

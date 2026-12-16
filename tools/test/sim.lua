@@ -952,11 +952,13 @@ do
 	local fofB = pCont._slots["sf_mage_fingers_of_frost_B"]
 	expect(fofA ~= nil and fofB ~= nil, "Fingers of Frost registers Left (A) and Right (B) native AuraSlots")
 	expect(fofA.opts.candidateFilters.includeSpellIDs[400670] == true, "Fingers of Frost includes WoW Forever spell ID 400670")
-	expect(fofA.btn._appCfg.minApplications == 1 and fofB.btn._appCfg.minApplications == 2, "Fingers of Frost splits stacks natively: 1 stack = Left, 2 stacks = Right")
+	expect(fofA.btn._appCfg == nil and fofB.btn._appCfg.minApplications == 2, "Fingers of Frost Left skips SetApplicationBar (always lit at 0/1/2 apps), Right requires 2 stacks")
+	expect(fofA.opts.templateNames[1] == "SpellForeverAuraSlotTemplate" and fofB.opts.templateNames[1] == "SpellForeverStackSlotRightTemplate", "Fingers of Frost picks non-stack Left XML template and stack-gated Right XML template")
 	expect(fofA.btn.pulsableItem.spentGhost:IsShown() == false and fofB.btn.pulsableItem.spentGhost:IsShown() == true, "Fingers of Frost 2nd stack fades into dimmed spentGhost silhouette when 1 charge is cast")
 
 	local frzA = tCont._slots["sf_mage_shatter_frozen_A"]
 	expect(frzA ~= nil and frzA.filter == "HARMFUL", "Frozen Target (Frostbite/Nova) registers on TARGET HARMFUL AuraContainer")
+	expect(frzA.opts.templateNames[1] == "SpellForeverAuraSlotTopTemplate" and frzA.btn._appCfg == nil, "Frozen Target uses sized visible-by-default Top XML template without SetApplicationBar (works on 1st lazy combat cast after /reload!)")
 	expect(frzA.opts.candidateFilters.includeSpellIDs[12494] == true, "Frozen Target includes Frostbite (12494) for Top Crown display")
 	expect(frzA.opts.candidateFilters.includeSpellIDs[122] == true and frzA.opts.candidateFilters.includeSpellIDs[10230] == true, "Frozen Target includes Frost Nova ranks (122..10230) on TARGET HARMFUL AuraContainer")
 	expect(aeNs.AuraEngine.handlesGlow("mage_shatter_frozen") == true, "Frozen Target (Frost Nova / Frostbite) drives native secret-safe action bar glows in combat!")
@@ -1825,6 +1827,254 @@ do
 		rawset(f, "GetCenter", fn or nil)
 	end
 	expectNoCombatViolations("Edit Mode: ZERO combat violations")
+end
+
+-- Scenario 10: Forensic proc lifecycle (AuraEngine noTimer & lazy mid-combat slot, server glow HIDE(nil) isolation,
+-- CDM Cooldown refresh & early-login retry, castTimeRatio Brain Freeze/PoM edge cases, multi-clause macro extraction)
+do
+	-- 10a. AuraEngine: noTimer detaches durationMask, and fresh lazy mid-combat slot keeps mask detached + reveals appBar
+	local origCF = CreateFrame
+	local containers10 = {}
+	C_Secrets = { GetSpellAuraSecrecy = function() return 1 end }
+	C_AddOns = { LoadAddOn = function(name) return name == "Blizzard_AuraContainer", nil end }
+	Enum = {
+		StatusBarFillStyle = { Standard = 0, Center = 1, StandardNoRangeFill = 2 },
+		StatusBarTimerDirection = { RemainingTime = 1 },
+		NumericRuleFormatRounding = { Up = 1 },
+	}
+	AuraContainerSortMethod = { ExpirationOnly = 1 }
+	AuraContainerSortDirection = { Reverse = 1 }
+	C_StringUtil = { CreateNumericRuleFormatter = function() return { AddBreakpoint = function() end } end }
+	CreateFrame = function(ftype, name, parent, template)
+		if ftype == "AuraContainer" then
+			local c = frameStub(name, parent)
+			c._slots = {}
+			c._enabled = {}
+			c.SetUnit = function(self, u) self._unit = u end
+			c.SetEnabled = function(self, v) self._on = v end
+			c.SetEditModePreviewEnabled = function() end
+			c.UpdateAllAuras = function() end
+			c.SetAuraSlotEnabled = function(self, key, en) self._enabled[key] = en end
+			c.AddAuraSlot = function(self, key, filter, opts)
+				local btn = frameStub(key, self)
+				local appBar = frameStub()
+				appBar.durationBar = frameStub()
+				appBar.durationBar.GetStatusBarTexture = function() return frameStub() end
+				appBar.customTexture = frameStub()
+				appBar.customTexture.pulse = frameStub()
+				appBar.customTexture._masks = 0
+				appBar.customTexture.AddMaskTexture = function(t) t._masks = t._masks + 1 end
+				appBar.customTexture.RemoveMaskTexture = function(t) t._masks = math.max(0, t._masks - 1) end
+				appBar.ghostTexture = frameStub()
+				appBar.buffIcon = frameStub(); appBar.buffIcon:Hide()
+				appBar.durationMask = frameStub()
+				appBar.durationText = frameStub()
+				appBar.durationBg = frameStub()
+				btn.pulsableItem = { applicationBar = appBar, spentGhost = frameStub() }
+				btn.pulsableItem.spentGhost:Hide()
+				btn.SetApplicationBar = function(b, _, cfg) b._appCfg = cfg end
+				btn.SetDurationBar = function(b, _, cfg) b._durCfg = cfg end
+				btn.SetDurationText = function(b) b._hasDurText = true end
+				self._slots[key] = { filter = filter, opts = opts, btn = btn }
+				if opts and opts.initializeFrame then opts.initializeFrame(btn) end
+				return btn
+			end
+			containers10[#containers10 + 1] = c
+			return c
+		end
+		return origCF(ftype, name, parent, template)
+	end
+	local aeChunk = assert(loadfile(dir .. "/AuraEngine.lua"))
+	local aeNs = {
+		Parser = ns.Parser, Glow = ns.Glow, RULES = ns.RULES, TEX = ns.TEX,
+		CROWN_FOR_ART = ns.CROWN_FOR_ART, SIDE_FOR_CROWN = ns.SIDE_FOR_CROWN,
+		ART_BY_ID = ns.ART_BY_ID, hasNativeBlizzOverlays = ns.hasNativeBlizzOverlays,
+		resolveArtTexture = ns.resolveArtTexture, isIconFrame = ns.isIconFrame,
+		placeBuffIcon = ns.placeBuffIcon, Core = ns.Core, isSecret = ns.isSecret,
+	}
+	aeChunk(ADDON, aeNs)
+	expect(aeNs.AuraEngine.init() == true, "Scenario 10 AuraEngine initialized")
+	aeNs.AuraEngine.registerClassRules("MAGE", {}, ns.Core.db())
+	local pomSlot = containers10[1]._slots["sf_mage_presence_of_mind_A"]
+	expect(pomSlot ~= nil, "Presence of Mind (noTimer=true) slot registered")
+	local pomBar = pomSlot.btn.pulsableItem.applicationBar
+	expect(pomBar.customTexture._masks == 0 and not pomBar.durationMask:IsShown(), "noTimer buff detaches & hides durationMask so untimed buff stays 100% visible")
+	expect(not pomBar.durationBg:IsShown(), "noTimer buff keeps durationBg pill hidden")
+
+	-- Simulate a brand-new lazy pooled slot instantiated mid-combat (hidden="true" applicationBar, unbound durationBar!)
+	local fofSlot = containers10[1]._slots["sf_mage_fingers_of_frost_A"]
+	local freshBtn = frameStub("sf_lazy_combat_btn", containers10[1])
+	local freshApp = frameStub()
+	freshApp:Hide() -- matches Templates.xml hidden="true"
+	freshApp.durationBar = frameStub()
+	freshApp.durationBar.GetStatusBarTexture = function() return frameStub() end
+	freshApp.customTexture = frameStub()
+	freshApp.customTexture.pulse = frameStub()
+	freshApp.customTexture._masks = 0
+	freshApp.customTexture.AddMaskTexture = function(t) t._masks = t._masks + 1 end
+	freshApp.customTexture.RemoveMaskTexture = function(t) t._masks = math.max(0, t._masks - 1) end
+	freshApp.ghostTexture = frameStub()
+	freshApp.buffIcon = frameStub(); freshApp.buffIcon:Hide()
+	freshApp.durationMask = frameStub()
+	freshApp.durationText = frameStub()
+	freshApp.durationBg = frameStub()
+	freshBtn.pulsableItem = { applicationBar = freshApp, spentGhost = frameStub() }
+	freshBtn.SetApplicationBar = function(b, _, cfg) b._appCfg = cfg end
+	freshBtn.SetDurationBar = function(b, _, cfg) b._durCfg = cfg end
+	freshBtn.SetDurationText = function(b) b._hasDurText = true end
+	inCombat = true
+	fofSlot.opts.initializeFrame(freshBtn)
+	expect(freshApp:IsShown() == true, "Fresh lazy mid-combat slot reveals non-secure appBar for apps==0 rules")
+	expect(freshApp.customTexture._masks == 0 and not freshApp.durationMask:IsShown(), "Fresh lazy mid-combat slot keeps durationMask detached until durationBar is bound out of combat")
+	expectNoCombatViolations("Lazy mid-combat slot init causes ZERO combat violations")
+	inCombat = false
+	CreateFrame = origCF
+	C_Secrets = nil; C_AddOns = nil; Enum = nil; AuraContainerSortMethod = nil; AuraContainerSortDirection = nil; C_StringUtil = nil
+
+	-- 10b. SPELL_ACTIVATION_OVERLAY_HIDE(nil) wipes ONLY overlays, keeping active serverGlowSpells (Frostfire Bolt -> FoF) alive!
+	fakeBuffs, fakeDebuffs, fakeTargetDebuffs = {}, {}, {}
+	fire("UNIT_AURA", "player")
+	local origGetSpellName = C_Spell and C_Spell.GetSpellName
+	if C_Spell then
+		C_Spell.GetSpellName = function(id)
+			if id == 44614 then return "Frostfire Bolt" end
+			if id == 44544 then return "Fingers of Frost" end
+			return origGetSpellName and origGetSpellName(id)
+		end
+	end
+	fire("SPELL_ACTIVATION_OVERLAY_SHOW", 44544)
+	fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 44614)
+	fire("SPELL_ACTIVATION_OVERLAY_HIDE", nil)
+	local acts10b = ns.Core.activeActivations()
+	expect(#acts10b == 1 and acts10b[1].id == "mage_fingers_of_frost",
+		"SPELL_ACTIVATION_OVERLAY_HIDE(nil) preserves active serverGlowSpells (Frostfire Bolt keeps FoF alive without triggering target_debuff)")
+	fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 44614)
+	expect(#ns.Core.activeActivations() == 0, "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE cleanly clears serverGlowSpells")
+	if C_Spell then C_Spell.GetSpellName = origGetSpellName end
+
+	-- 10c. CDM Cooldown:GetCooldownTimes() refresh + past-estDuration non-collapse + early-login nil retry
+	local origCdmApi, origGetCVarBool = C_CooldownViewer, GetCVarBool
+	local origBuffIconViewer = _G.BuffIconCooldownViewer
+	local cdmReady = false
+	local cdStartMs, cdDurMs = clock * 1000, 15000
+	local cdmItem = frameStub("SimCdmFofItem", UIParent)
+	cdmItem.cooldownID = 77701
+	cdmItem.isActive = true
+	cdmItem.Cooldown = { GetCooldownTimes = function() return cdStartMs, cdDurMs end }
+	local fakeViewer = frameStub("BuffIconCooldownViewer", UIParent)
+	fakeViewer.itemFramePool = {
+		EnumerateActive = function()
+			local done = false
+			return function()
+				if not done then done = true; return cdmItem end
+			end
+		end,
+	}
+	_G.BuffIconCooldownViewer = fakeViewer
+	GetCVarBool = function(k) if k == "cooldownViewerEnabled" then return true end return origGetCVarBool and origGetCVarBool(k) end
+	C_CooldownViewer = {
+		GetCooldownViewerCooldownInfo = function(cid)
+			if cid == 77701 and cdmReady then return { spellID = 44544 } end
+			return nil
+		end,
+	}
+	ns.Core.evaluate()
+	expect(#ns.Core.activeActivations() == 0, "Early-login nil CDM cooldown info produces 0 activations without poisoning cache")
+	cdmReady = true
+	ns.Core.evaluate()
+	expect(#ns.Core.activeActivations() == 1 and ns.Core.activeActivations()[1].id == "mage_fingers_of_frost",
+		"CDM cooldown info resolves cleanly once ready (not permanently cached as false)")
+	advance(11)
+	ns.Core.evaluate()
+	expect(math.abs(ns.Core.activeActivations()[1].remaining - 4) < 0.1, "CDM Cooldown timer counts down accurately (4s left)")
+	cdStartMs, cdDurMs = clock * 1000, 15000 -- Buff refreshed!
+	ns.Core.evaluate()
+	expect(math.abs(ns.Core.activeActivations()[1].remaining - 15) < 0.1, "CDM Cooldown refresh resets remaining time cleanly to 15s")
+	-- Secret/unreadable CDM cooldown past estDuration stays active with duration=0 (no Mask_V collapse!)
+	cdStartMs, cdDurMs = SECRET_TOKEN, SECRET_TOKEN
+	advance(20)
+	ns.Core.evaluate()
+	local pastEst = ns.Core.activeActivations()[1]
+	expect(pastEst ~= nil and pastEst.duration == 0 and pastEst.remaining == 0,
+		"CDM item still visible past estDuration keeps duration=0/remaining=0 instead of collapsing")
+	_G.BuffIconCooldownViewer = origBuffIconViewer
+	C_CooldownViewer = origCdmApi
+	GetCVarBool = origGetCVarBool
+	ns.Core.evaluate()
+
+	-- 10d. collectCastTimeRules: Hot Streak fires when Fireball is ALSO instant (Brain Freeze rt==0), and does NOT false-fire under PoM!
+	local origCSpell = C_Spell
+	local origKnown = IsSpellKnown
+	IsSpellKnown = function(id) return id == 11366 or id == 133 or (origKnown and origKnown(id)) end
+	C_Spell = {
+		GetSpellName = function(id)
+			if id == 11366 then return "Pyroblast" end
+			if id == 133 then return "Fireball" end
+			return GetSpellInfo(id)
+		end,
+		GetSpellInfo = function(q)
+			if q == 11366 or q == "Pyroblast" then return { castTime = 0, spellID = 11366 } end
+			if q == 133 or q == "Fireball" then return { castTime = 0, spellID = 133 } end
+			return nil
+		end,
+	}
+	ns.Core.evaluate()
+	local hasHsWithBf = false
+	for _, a in ipairs(ns.Core.activeActivations()) do if a.id == "mage_hot_streak" then hasHsWithBf = true end end
+	expect(hasHsWithBf == true, "Hot Streak still fires via castTime==0 even when Brain Freeze drops Fireball castTime to 0")
+	fakeBuffs = { { name = "Presence of Mind", spellId = 12043, icon = 1, applications = 0, duration = 0, expirationTime = 0 } }
+	fire("UNIT_AURA", "player")
+	local hasHsWithPom = false
+	for _, a in ipairs(ns.Core.activeActivations()) do if a.id == "mage_hot_streak" then hasHsWithPom = true end end
+	expect(hasHsWithPom == false, "Hot Streak cast-time fallback does NOT false-fire while Presence of Mind (12043) is active")
+	fakeBuffs = {}
+	fire("UNIT_AURA", "player")
+	C_Spell = origCSpell
+	IsSpellKnown = origKnown
+	ns.Core.evaluate()
+
+	-- 10e. Multi-clause conditional macro in Glow.lua glows BOTH spells under both Classic ("macro", idx) AND Forever 1.60 ("macro", spellId, "spell")!
+	local origGAI, origGMS, origGMB, origGAT, origGMIBN = GetActionInfo, GetMacroSpell, GetMacroBody, GetActionText, GetMacroIndexByName
+	local origBtn2Action = btn2.action
+	btn2.action = 99
+	GetActionInfo = function(slot)
+		if slot == 99 then return "macro", 99 end
+		return origGAI(slot)
+	end
+	GetMacroSpell = function(idx)
+		if idx == 99 then return "Ice Lance", nil, 30455 end
+		return origGMS and origGMS(idx)
+	end
+	GetMacroBody = function(idx)
+		if idx == 99 then return "#showtooltip\n/cast [mod:alt] Pyroblast; Ice Lance" end
+		return origGMB and origGMB(idx)
+	end
+	ns.Glow.scanButtons()
+	local hsMacroRects = ns.Glow.getMatchingButtonRects(ns.RULE_BY_ID["mage_hot_streak"], {})
+	local fofMacroRects = ns.Glow.getMatchingButtonRects(ns.RULE_BY_ID["mage_fingers_of_frost"], {})
+	local sawHsOnBtn2, sawFofOnBtn2 = false, false
+	for _, r in ipairs(hsMacroRects) do if r.btn == btn2 then sawHsOnBtn2 = true end end
+	for _, r in ipairs(fofMacroRects) do if r.btn == btn2 then sawFofOnBtn2 = true end end
+	expect(sawHsOnBtn2 and sawFofOnBtn2, "Multi-clause macro (/cast [mod:alt] Pyroblast; Ice Lance) glows for BOTH Hot Streak and Fingers of Frost!")
+
+	-- Also test Forever 1.60 ("macro", 30455, "spell") + GetActionText -> GetMacroIndexByName -> GetMacroBody
+	GetActionInfo = function(slot)
+		if slot == 99 then return "macro", 30455, "spell" end
+		return origGAI(slot)
+	end
+	GetActionText = function(slot) if slot == 99 then return "PyroLance" end return origGAT and origGAT(slot) end
+	GetMacroIndexByName = function(nm) if nm == "PyroLance" then return 99 end return origGMIBN and origGMIBN(nm) end
+	ns.Glow.scanButtons()
+	local hsMacro160 = ns.Glow.getMatchingButtonRects(ns.RULE_BY_ID["mage_hot_streak"], {})
+	local fofMacro160 = ns.Glow.getMatchingButtonRects(ns.RULE_BY_ID["mage_fingers_of_frost"], {})
+	local sawHs160, sawFof160 = false, false
+	for _, r in ipairs(hsMacro160) do if r.btn == btn2 then sawHs160 = true end end
+	for _, r in ipairs(fofMacro160) do if r.btn == btn2 then sawFof160 = true end end
+	expect(sawHs160 and sawFof160, "Forever 1.60 spell-macro (\"macro\", 30455, \"spell\") still parses GetMacroBody for BOTH Hot Streak and Fingers of Frost!")
+
+	btn2.action = origBtn2Action
+	GetActionInfo, GetMacroSpell, GetMacroBody, GetActionText, GetMacroIndexByName = origGAI, origGMS, origGMB, origGAT, origGMIBN
+	ns.Glow.scanButtons()
 end
 
 ns.Core.resetStats()

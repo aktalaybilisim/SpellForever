@@ -292,26 +292,32 @@ local function syncEntryGlows(entry, eff, settings, wantGlow, allowCombatAttach)
 	-- Note: gf is our own non-secure Frame parented to our own non-secure appBar and anchored strictly to UIParent
 	-- using read-only screen coordinates (NEVER touches protected Blizzard buttons!), so attaching on lazy combat init is 100% safe!
 	local style = (settings and settings.glowStyle) or "ants"
+	local shownCount = 0
 	for i = 1, #rects do
 		local rect = rects[i]
-		local gf = ensureNativeGlowFrame(entry, appBar, i)
-		styleNativeGlowFrame(gf, style, eff.color)
-		gf:ClearAllPoints()
-		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rect.px, rect.py)
-		gf:SetSize(rect.bw + 12, rect.bh + 12)
-		if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, rect.strata or "MEDIUM") end
-		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, math.min(9000, (rect.level or 4) + 12)) end
-		gf:Show()
+		if not (rect.alpha and rect.alpha < 0.05) then
+			shownCount = shownCount + 1
+			local gf = ensureNativeGlowFrame(entry, appBar, shownCount)
+			styleNativeGlowFrame(gf, style, eff.color)
+			gf:ClearAllPoints()
+			gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rect.px, rect.py)
+			gf:SetSize(rect.bw + 12, rect.bh + 12)
+			if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, rect.strata or "MEDIUM") end
+			if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, math.min(9000, (rect.level or 4) + 12)) end
+			gf:Show()
+		end
 	end
 	if type(entry.glowFrames) == "table" then
-		for i = #rects + 1, #entry.glowFrames do
+		for i = shownCount + 1, #entry.glowFrames do
 			entry.glowFrames[i]:Hide()
 		end
 	end
 
-	entry.nativeGlowActive = true
-	entry.nativeGlowCount = #rects
-	return true
+	-- Only claim nativeGlowActive if at least one visible rect bound AND appBar is actually active/visible!
+	local appReady = (entry.btnA and entry.btnA._sfAppBound == true) or ((tonumber(eff.minStacks) or 0) < 2)
+	entry.nativeGlowActive = (shownCount > 0) and appReady
+	entry.nativeGlowCount = shownCount
+	return entry.nativeGlowActive
 end
 
 local function wantTimerOnSecondary(eff, outer)
@@ -333,9 +339,10 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	if upright then ownX, ownY, ownSize = P.ownPlace(settings, entry.id, side, ns.Core.ownRank(entry.id)) end
 	local scale, grow = P.overlaySize(settings, ownSize)
 	local alpha = settings.overlayAlpha or 0.92
-	local useDrain = settings.overlayDrain ~= false and not upright
+	-- Never drain untimed buffs (noTimer=true) or icon-frame overlays, otherwise an empty 0-height durationBar masks customTexture invisible!
+	local useDrain = settings.overlayDrain ~= false and (not upright) and (eff.noTimer ~= true)
 	local visOverlay = (showOverlayVisual ~= false)
-	local showTimer = visOverlay and showTimerText and (settings.showTimer ~= false)
+	local showTimer = visOverlay and showTimerText and (settings.showTimer ~= false) and (eff.noTimer ~= true)
 
 	local shortSide = math.floor(118 * scale + 0.5)
 	local longSide = math.floor(236 * scale + 0.5)
@@ -406,7 +413,7 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		gtex:SetShown(showInnerGhost)
 	end
 
-	-- Duration StatusBar + MaskTexture real-time drain (attach/detach cleanly when toggled!)
+	-- Duration StatusBar + MaskTexture real-time drain (attach ONLY once durationBar is bound; track per-btn to survive slot pooling!)
 	local durBar = appBar.durationBar
 	local mask = appBar.durationMask
 	if durBar then
@@ -417,33 +424,14 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 			pcall(durBar.SetFillStyle, durBar, style)
 		end
 	end
-	if mask and ctex then
-		mask:SetTexture(isHoriz and ns.TEX.mask_h or ns.TEX.mask_v, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-		local mKey = isSecondary and "maskB" or "maskA"
-		if useDrain then
-			if not entry[mKey] and ctex.AddMaskTexture then
-				pcall(ctex.AddMaskTexture, ctex, mask)
-				entry[mKey] = true
-			end
-			mask:Show()
-		else
-			if entry[mKey] and ctex.RemoveMaskTexture then
-				pcall(ctex.RemoveMaskTexture, ctex, mask)
-				entry[mKey] = false
-			end
-			mask:Hide()
-		end
-	end
 
-	-- Stack threshold via native ApplicationBar (e.g. Fingers of Frost: 1 stack = Left, 2 stacks = Right!)
+	-- Stack threshold via native ApplicationBar:
+	-- CRITICAL: Non-stack-gated slots (apps < 2, incl. Fingers of Frost Left wing & Frost Nova) use a visible-by-default
+	-- XML template and NEVER call SetApplicationBar, so 0-application / 1-charge auras and lazy mid-combat target debuffs
+	-- can NEVER be hidden by Blizzard's ApplicationBar logic! Only thresholds >= 2 (FoF 2nd stack Right wing, Maelstrom 5,
+	-- Unsealed Wrath 3) use SpellForeverStackSlot*Template + StandardNoRangeFill + SetApplicationBar(min=apps, max=apps).
 	local apps = tonumber(minApps) or 0
-	if appBar.SetFillStyle and Enum and Enum.StatusBarFillStyle then
-		if apps > 0 and Enum.StatusBarFillStyle.StandardNoRangeFill then
-			pcall(appBar.SetFillStyle, appBar, Enum.StatusBarFillStyle.StandardNoRangeFill)
-		elseif Enum.StatusBarFillStyle.Standard then
-			pcall(appBar.SetFillStyle, appBar, Enum.StatusBarFillStyle.Standard)
-		end
-	end
+	if apps < 2 then apps = 0 end
 	if not inLockdown() then
 		if not btn._sfDurationBound then
 			if durBar and btn.SetDurationBar then
@@ -462,15 +450,58 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 			end
 			btn._sfTimerBound = true
 		end
-		if btn.SetApplicationBar then
-			if apps > 0 then
+		if apps >= 2 then
+			if appBar.SetFillStyle and Enum and Enum.StatusBarFillStyle and Enum.StatusBarFillStyle.StandardNoRangeFill then
+				pcall(appBar.SetFillStyle, appBar, Enum.StatusBarFillStyle.StandardNoRangeFill)
+			end
+			if btn.SetApplicationBar then
 				pcall(btn.SetApplicationBar, btn, appBar, { minApplications = apps, maxApplications = apps })
-			else
+			end
+			btn._sfStackGated = true
+			btn._sfAppBound = true
+		elseif btn._sfStackGated then
+			-- Slot previously had a >=2 stack threshold; reset cleanly to always-shown.
+			if appBar.SetFillStyle and Enum and Enum.StatusBarFillStyle and Enum.StatusBarFillStyle.Standard then
+				pcall(appBar.SetFillStyle, appBar, Enum.StatusBarFillStyle.Standard)
+			end
+			if btn.SetApplicationBar then
 				pcall(btn.SetApplicationBar, btn, appBar, { minApplications = 0, maxApplications = 1 })
 			end
+			if appBar.Show then pcall(appBar.Show, appBar) end
+			btn._sfStackGated = false
+			btn._sfAppBound = true
+		else
+			if appBar.Show then pcall(appBar.Show, appBar) end
+			btn._sfAppBound = true
 		end
 	else
 		pendingApply = true
+		if apps == 0 and appBar.Show then
+			pcall(appBar.Show, appBar)
+		end
+	end
+
+	-- Attach/detach durationMask AFTER binding check so an unbound mid-combat 0-height durationBar NEVER clips customTexture to 0px!
+	if mask and ctex then
+		mask:SetTexture(isHoriz and ns.TEX.mask_h or ns.TEX.mask_v, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		if durBar and durBar.GetStatusBarTexture then
+			local ok, sbTex = pcall(durBar.GetStatusBarTexture, durBar)
+			if ok and sbTex then mask:SetAllPoints(sbTex) end
+		end
+		local canDrain = useDrain and (btn._sfDurationBound == true)
+		if canDrain then
+			if (not btn._sfMaskAttached) and ctex.AddMaskTexture then
+				pcall(ctex.AddMaskTexture, ctex, mask)
+				btn._sfMaskAttached = true
+			end
+			mask:Show()
+		else
+			if btn._sfMaskAttached and ctex.RemoveMaskTexture then
+				pcall(ctex.RemoveMaskTexture, ctex, mask)
+				btn._sfMaskAttached = false
+			end
+			mask:Hide()
+		end
 	end
 
 	-- Clean single countdown text on the designated slot ONLY (crisp FRIZQT__ THICKOUTLINE + tight Timer_Pill halo; alpha=0 guarantees Blizzard internal :Show() never leaks it!)
@@ -526,15 +557,13 @@ local function initSlotFrame(btn, entry, isSecondary)
 			local ok, sbTex = pcall(durBar.GetStatusBarTexture, durBar)
 			if ok and sbTex then mask:SetAllPoints(sbTex) end
 		end
-		if ctex.AddMaskTexture then
-			pcall(ctex.AddMaskTexture, ctex, mask)
-			entry[isSecondary and "maskB" or "maskA"] = true
-		end
 		if not inLockdown() and btn.SetDurationBar then
 			local dir = (Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime) or 1
 			pcall(btn.SetDurationBar, btn, durBar, { direction = dir })
 			btn._sfDurationBound = true
 		else
+			-- Leave mask detached until out-of-combat SetDurationBar binds it so a 0-height bar never hides customTexture!
+			mask:Hide()
 			pendingApply = true
 		end
 	end
@@ -566,14 +595,15 @@ local function initSlotFrame(btn, entry, isSecondary)
 		local wantOverlay = computeWantOverlay(eff, latestSettings)
 		local wantGlow = computeWantGlow(eff, latestSettings)
 		local outer = eff.outerOffset or entry.autoOuter or 0
-		local timerOnB = wantTimerOnSecondary(eff, outer)
+		local timerOnB = (entry.btnB ~= nil) and wantTimerOnSecondary(eff, outer)
 		if isSecondary then
 			local appsB = (eff.position == "BOTH" and eff.splitByStacks) and 2 or (eff.minStacks or 0)
 			local showGhost = wantOverlay and eff.position == "BOTH" and eff.splitByStacks == true
 			configureButtonVisuals(btn, entry, true, eff, "RIGHT", outer, latestSettings, timerOnB, appsB, showGhost, wantOverlay)
 		else
 			local sideA = (eff.position == "BOTH" or eff.position == "NONE") and "LEFT" or eff.position
-			local appsA = (eff.position == "BOTH" and eff.splitByStacks) and 1 or (eff.minStacks or 0)
+			-- Primary slot A uses appsA = 0 for splitByStacks (1-charge or 0-application cast-flight aura stays lit!)
+			local appsA = (eff.position == "BOTH" and eff.splitByStacks) and 0 or (eff.minStacks or 0)
 			configureButtonVisuals(btn, entry, false, eff, sideA, outer, latestSettings, not timerOnB, appsA, false, wantOverlay)
 			-- Allow attaching our non-secure glow frame onto our own non-secure appBar even if Blizzard lazily instantiated
 			-- this slot mid-combat (e.g. first Frost Nova / Frostbite cast on a target after login/reload!).
@@ -585,11 +615,11 @@ end
 local function clientKnowsSpellId(id)
 	if C_Spell and C_Spell.GetSpellName then
 		local ok, name = pcall(C_Spell.GetSpellName, id)
-		return ok and type(name) == "string" and name ~= ""
+		return ok and (not (ns.isSecret and ns.isSecret(name))) and type(name) == "string" and name ~= ""
 	end
 	if GetSpellInfo then
 		local ok, name = pcall(GetSpellInfo, id)
-		return ok and type(name) == "string" and name ~= ""
+		return ok and (not (ns.isSecret and ns.isSecret(name))) and type(name) == "string" and name ~= ""
 	end
 	return true
 end
@@ -612,9 +642,22 @@ local function buildIncludeSpellIDs(rule)
 	return allCount > 0 and all or nil
 end
 
-local function addSlot(container, slotKey, filter, includeIds, entry, isSecondary)
+local function templateForSlot(side, isStackGated)
+	if isStackGated then
+		if side == "RIGHT" then return "SpellForeverStackSlotRightTemplate" end
+		if side == "TOP" then return "SpellForeverStackSlotTopTemplate" end
+		if side == "BOTTOM" then return "SpellForeverStackSlotBottomTemplate" end
+		return "SpellForeverStackSlotTemplate"
+	end
+	if side == "RIGHT" then return "SpellForeverAuraSlotRightTemplate" end
+	if side == "TOP" then return "SpellForeverAuraSlotTopTemplate" end
+	if side == "BOTTOM" then return "SpellForeverAuraSlotBottomTemplate" end
+	return "SpellForeverAuraSlotTemplate"
+end
+
+local function addSlot(container, slotKey, filter, includeIds, entry, isSecondary, templateName)
 	local opts = {
-		templateNames = { "SpellForeverAuraSlotTemplate" },
+		templateNames = { templateName or "SpellForeverAuraSlotTemplate" },
 		initializeFrame = function(auraButton)
 			initSlotFrame(auraButton, entry, isSecondary)
 		end,
@@ -665,7 +708,7 @@ local function applyEntry(entry, settings)
 			onA, sideA = true, "LEFT"
 			onB, sideB = true, "RIGHT"
 			if eff.splitByStacks then
-				appsA = 1
+				appsA = 0
 				appsB = 2
 			end
 		elseif pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM" then
@@ -675,7 +718,7 @@ local function applyEntry(entry, settings)
 		-- Glow Only mode (or Show Overlays unchecked): keep slot A enabled for native action bar glows (also prevents lazy btnA deadlock)!
 		onA = true
 		sideA = (pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM") and pos or "LEFT"
-		if pos == "BOTH" and eff.splitByStacks then appsA = 1 end
+		if pos == "BOTH" and eff.splitByStacks then appsA = 0 end
 	end
 
 	local spentGhostB = (wantOverlay and pos == "BOTH" and eff.splitByStacks == true)
@@ -741,8 +784,19 @@ function AuraEngine.isActive()
 	return active == true
 end
 
-function AuraEngine.handlesRule(ruleId)
-	return active == true and entries[ruleId] ~= nil
+function AuraEngine.handlesRule(ruleId, spellId)
+	if not active then return false end
+	local entry = entries[ruleId]
+	if not entry then return false end
+	if spellId and entry.watchedSpellIds and not entry.watchedSpellIds[spellId] then
+		return false
+	end
+	return true
+end
+
+function AuraEngine.getWatchedSpellIds(ruleId)
+	local entry = entries[ruleId]
+	return entry and entry.watchedSpellIds or nil
 end
 
 function AuraEngine.handlesGlow(ruleId)
@@ -826,18 +880,26 @@ function AuraEngine.registerRule(rule, settings, autoOuter)
 		keyA = keyA,
 		keyB = keyB,
 		autoOuter = autoOuter or 0,
-		maskA = false,
-		maskB = false,
+		watchedSpellIds = includeIds,
 	}
 
-	local okA = addSlot(container, keyA, filter, includeIds, entry, false)
+	local cfg = settings or latestSettings
+	local eff = P.effectiveRule(rule, cfg and cfg.rules and cfg.rules[rule.id])
+	local pos = eff.position
+	local sideA = (pos == "BOTH" or pos == "NONE") and "LEFT" or pos
+	local appsA = (pos == "BOTH" and eff.splitByStacks) and 0 or (eff.minStacks or 0)
+	local appsB = eff.splitByStacks and 2 or (eff.minStacks or 0)
+	local tplA = templateForSlot(sideA, appsA >= 2)
+	local tplB = templateForSlot("RIGHT", appsB >= 2)
+
+	local okA = addSlot(container, keyA, filter, includeIds, entry, false, tplA)
 	if not okA then return false end
-	local okB = addSlot(container, keyB, filter, includeIds, entry, true)
+	local okB = addSlot(container, keyB, filter, includeIds, entry, true, tplB)
 
 	entries[rule.id] = entry
 	entryOrder[#entryOrder + 1] = rule.id
 	if not okB then entry.btnB = nil end
-	applyEntry(entry, settings or latestSettings)
+	applyEntry(entry, cfg)
 	return true
 end
 
@@ -1004,4 +1066,36 @@ function AuraEngine.getRegisteredCount()
 	local n = 0
 	for _ in pairs(entries) do n = n + 1 end
 	return n
+end
+
+function AuraEngine.getDebugInfo(ruleId)
+	if not active then return "inactive" end
+	local entry = entries[ruleId]
+	if not entry then return "unregistered" end
+	local ids = {}
+	if type(entry.watchedSpellIds) == "table" then
+		for sid in pairs(entry.watchedSpellIds) do ids[#ids + 1] = tostring(sid) end
+		table.sort(ids)
+	end
+	local function slotState(btn)
+		if not btn then return "nil" end
+		local okB, bS = pcall(btn.IsShown, btn)
+		local pi = btn.pulsableItem
+		local ab = pi and pi.applicationBar
+		local sg = pi and pi.spentGhost
+		local okA, aS = false, false
+		if ab then okA, aS = pcall(ab.IsShown, ab) end
+		local okG, gS = false, false
+		if sg then okG, gS = pcall(sg.IsShown, sg) end
+		return (okB and bS and "1" or "0") .. "/" .. (okA and aS and "1" or "0") .. "/" .. (okG and gS and "1" or "0")
+	end
+	local okAl, al = false, 0
+	if anchor then okAl, al = pcall(anchor.GetAlpha, anchor) end
+	local okTAl, tal = false, 0
+	if targetWrap then okTAl, tal = pcall(targetWrap.GetAlpha, targetWrap) end
+	return "a=" .. tostring(okAl and al or "?")
+		.. " ta=" .. tostring(okTAl and tal or "?")
+		.. " ids=[" .. table.concat(ids, ",") .. "]"
+		.. " A(b/a/g)=" .. slotState(entry.btnA)
+		.. " B(b/a/g)=" .. slotState(entry.btnB)
 end

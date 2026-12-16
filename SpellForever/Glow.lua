@@ -214,8 +214,7 @@ local function resolveFromMacroBody(macroIdx)
 		local parsed = parseMacroTextSpells(body)
 		if parsed then
 			local first = parsed[1]
-			local extra = (#parsed > 1) and parsed or nil
-			return safeSpellIdByName(first), first, extra
+			return safeSpellIdByName(first), first, parsed
 		end
 	end
 	return nil, nil, nil
@@ -223,14 +222,15 @@ end
 
 local function resolveFromMacroIndex(macroIdx)
 	if isSecret(macroIdx) or not macroIdx then return nil, nil, nil end
+	local _, _, bodyExtra = resolveFromMacroBody(macroIdx)
 	if GetMacroSpell then
 		local mok, mNameOrId, _, mId = pcall(GetMacroSpell, macroIdx)
 		if mok and not isSecret(mNameOrId) and mNameOrId then
 			if type(mNameOrId) == "number" then
-				return mNameOrId, safeSpellName(mNameOrId), nil
+				return mNameOrId, safeSpellName(mNameOrId), bodyExtra
 			elseif type(mNameOrId) == "string" then
 				local sid = (not isSecret(mId) and type(mId) == "number") and mId or safeSpellIdByName(mNameOrId)
-				return sid, mNameOrId, nil
+				return sid, mNameOrId, bodyExtra
 			end
 		end
 	end
@@ -246,18 +246,24 @@ local function resolveFromActionSlot(slot)
 	if actionType == "spell" then
 		return id, safeSpellName(id), nil
 	elseif actionType == "macro" then
-		-- Since WoW 10.2 (incl. Forever 1.60.1 & Classic Era 1.15.9), spell macros return ("macro", spellID, "spell")!
-		if subType == "spell" and type(id) == "number" and id > 0 then
-			return id, safeSpellName(id), nil
-		else
-			local macroIdx = id
-			if GetActionText and GetMacroIndexByName then
-				local tok, mText = pcall(GetActionText, slot)
-				if tok and not isSecret(mText) and type(mText) == "string" and mText ~= "" then
-					local iok, idx = pcall(GetMacroIndexByName, mText)
-					if iok and not isSecret(idx) and type(idx) == "number" and idx > 0 then macroIdx = idx end
-				end
+		local macroIdx = (subType ~= "spell") and id or nil
+		if GetActionText and GetMacroIndexByName then
+			local tok, mText = pcall(GetActionText, slot)
+			if tok and not isSecret(mText) and type(mText) == "string" and mText ~= "" then
+				local iok, idx = pcall(GetMacroIndexByName, mText)
+				if iok and not isSecret(idx) and type(idx) == "number" and idx > 0 then macroIdx = idx end
 			end
+		end
+		-- Since WoW 10.2 (incl. Forever 1.60.1 & Classic Era 1.15.9), spell macros return ("macro", spellID, "spell")!
+		-- Still inspect GetMacroBody(macroIdx) so multi-clause conditional macros (/cast [mod:shift] Ice Lance; Frostfire Bolt) glow ALL clauses!
+		if subType == "spell" and type(id) == "number" and id > 0 then
+			local extra
+			if macroIdx then
+				local _, _, bExtra = resolveFromMacroBody(macroIdx)
+				extra = bExtra
+			end
+			return id, safeSpellName(id), extra
+		else
 			return resolveFromMacroIndex(macroIdx)
 		end
 	end
@@ -375,7 +381,7 @@ local function buttonMatchesRule(info, rule, resolvedGlowNames)
 	end
 	local extras = info.extraNames
 	if extras then
-		for i = 2, #extras do
+		for i = 1, #extras do
 			if P.matchesGlowSpell(rule, nil, extras[i], resolvedGlowNames) then
 				return true
 			end
@@ -1148,18 +1154,22 @@ function Glow.getMatchingButtonRects(rule, resolvedGlowNames)
 	for i = 1, #scannedButtons do
 		local info = scannedButtons[i]
 		if info.btn and (not seen[info.btn]) and buttonMatchesRule(info, rule, resolvedGlowNames) then
-			seen[info.btn] = true
 			local rect = readButtonRect(info.btn, false, info.thirdParty)
-			if rect then out[#out + 1] = rect end
+			if rect then
+				seen[info.btn] = true
+				out[#out + 1] = rect
+			end
 		end
 	end
-	-- Pass 2: if no visible button matched, check out-of-combat hidden [combat] bars so they glow the instant combat starts!
-	if #out == 0 then
-		for i = 1, #scannedButtons do
-			local info = scannedButtons[i]
-			if info.btn and buttonMatchesRule(info, rule, resolvedGlowNames) then
-				local rect = readButtonRect(info.btn, true, info.thirdParty)
-				if rect then out[#out + 1] = rect end
+	-- Pass 2: also include out-of-combat hidden [combat] bars (deduplicated against Pass 1) so multi-spell rules
+	-- with one spell on a visible bar and another on a [combat]-hidden bar light up BOTH!
+	for i = 1, #scannedButtons do
+		local info = scannedButtons[i]
+		if info.btn and (not seen[info.btn]) and buttonMatchesRule(info, rule, resolvedGlowNames) then
+			local rect = readButtonRect(info.btn, true, info.thirdParty)
+			if rect then
+				seen[info.btn] = true
+				out[#out + 1] = rect
 			end
 		end
 	end

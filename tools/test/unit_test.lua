@@ -372,5 +372,106 @@ do
 		"Catcher: on you first (procs, then the longest), then what was seen before")
 end
 
+-- 11. Forensic proc-lifecycle & cross-class regression tests
+do
+	-- 11a. Fingers of Frost 0-application lingering charge (400670 / 74396) stays active with dimmed Right ghost + glows Frostfire Bolt
+	local fof0 = P.evaluateRules(ns.RULES, {}, {
+		now = 1000, inCombat = true, playerClass = "MAGE",
+		playerBuffs = { { spellId = 400670, name = "Fingers of Frost", stacks = 0, duration = 15, expirationTime = 1005 } },
+		playerDebuffs = {}, targetDebuffs = {},
+	}, ns.DEFAULTS)
+	case(#fof0, 1, "FoF 0-application lingering charge stays active while time remains")
+	case(fof0[1].position, "BOTH", "FoF 0-application keeps BOTH layout for spentRight ghost")
+	case(fof0[1].spentRight, true, "FoF 0-application dims Right arc while keeping Left lit")
+	case(P.matchesGlowSpell(ns.RULE_BY_ID.mage_fingers_of_frost, 44614, "Frostfire Bolt"), true, "FoF glows Frostfire Bolt (44614)")
+
+	-- 11b. Passive talent/rune IDs are stripped from buff spellIds so they never cause false matches
+	local function hasId(rule, target)
+		for _, id in ipairs(rule.spellIds or {}) do if id == target then return true end end
+		return false
+	end
+	case(hasId(ns.RULE_BY_ID.mage_fingers_of_frost, 400647), false, "FoF strips passive rune ID 400647")
+	case(hasId(ns.RULE_BY_ID.mage_hot_streak, 44448), false, "Hot Streak strips passive talent ID 44448")
+	case(hasId(ns.RULE_BY_ID.mage_missile_barrage, 400588), false, "Missile Barrage strips passive rune ID 400588")
+	case(hasId(ns.RULE_BY_ID.lock_decimation, 63165), false, "Decimation strips passive talent ID 63165")
+	case(hasId(ns.RULE_BY_ID.pri_blackout, 15326), false, "Blackout strips passive talent ID 15326")
+	case(hasId(ns.RULE_BY_ID.pal_infusion_of_light, 426065), false, "Infusion of Light strips passive rune ID 426065")
+
+	-- 11c. Server glow on Frostfire Bolt (44614) matches Fingers of Frost (buff), NEVER target_debuff mage_shatter_frozen!
+	local srvFfb = P.evaluateRules(ns.RULES, {}, {
+		now = 1000, inCombat = true, playerClass = "MAGE",
+		playerBuffs = {}, playerDebuffs = {}, targetDebuffs = {},
+		serverOverlaySpells = {
+			[44614] = { triggeredAt = 1000, name = "Frostfire Bolt" },
+			[400640] = { triggeredAt = 1000, name = "Ice Lance" },
+		},
+	}, ns.DEFAULTS)
+	case(#srvFfb, 1, "Frostfire Bolt + Ice Lance server glows resolve to 1 buff rule (never double or hijack target_debuff)")
+	case(srvFfb[1].id, "mage_fingers_of_frost", "Frostfire Bolt server glow matches mage_fingers_of_frost, not mage_shatter_frozen")
+
+	-- 11d. Unknown Forever buff spell ID is NOT suppressed by AuraEngine even when AuraEngine watches the rule's known IDs
+	local unkActs = P.evaluateRules(ns.RULES, {}, {
+		now = 1000, inCombat = false, playerClass = "MAGE",
+		playerBuffs = { { spellId = 1249999, name = "Fingers of Frost", stacks = 1, duration = 15, expirationTime = 1005 } },
+		playerDebuffs = {}, targetDebuffs = {},
+		auraEngineRules = { mage_fingers_of_frost = true },
+		auraEngineGlowRules = { mage_fingers_of_frost = true },
+		auraEngineWatched = { mage_fingers_of_frost = { [400669] = true, [44544] = true, [400670] = true, [74396] = true } },
+	}, ns.DEFAULTS)
+	case(unkActs[1].showOverlay, true, "Unknown Forever FoF spell ID falls back to Lua overlay instead of being suppressed")
+	case(unkActs[1].showGlow, true, "Unknown Forever FoF spell ID falls back to Lua glow instead of being suppressed")
+
+	-- 11e. CDM past estDuration clears duration/remaining to 0 instead of collapsing to 0/15s stub; readable CDM expires wins
+	local cdmExpiredEst = P.evaluateRules(ns.RULES, {}, {
+		now = 1020, inCombat = true, playerClass = "MAGE",
+		playerBuffs = {}, playerDebuffs = {}, targetDebuffs = {},
+		cdmActiveRules = { mage_fingers_of_frost = { triggeredAt = 1000, stacks = 1 } },
+	}, ns.DEFAULTS)
+	case(#cdmExpiredEst, 1, "CDM buff still visible past estDuration stays active")
+	case(cdmExpiredEst[1].duration, 0, "CDM buff past estDuration resets duration=0 so Mask_V does not collapse")
+	case(cdmExpiredEst[1].remaining, 0, "CDM buff past estDuration resets remaining=0")
+
+	local cdmExact = P.evaluateRules(ns.RULES, {}, {
+		now = 1005, inCombat = true, playerClass = "MAGE",
+		playerBuffs = {}, playerDebuffs = {}, targetDebuffs = {},
+		cdmActiveRules = { mage_fingers_of_frost = { triggeredAt = 1000, duration = 15, expires = 1015, stacks = 2 } },
+	}, ns.DEFAULTS)
+	case(cdmExact[1].remaining, 10, "CDM readable expires computes exact remaining seconds")
+
+	-- 11f. mineOnly = true rejects another player's debuff (isMine=false) while accepting own (isMine=true)
+	local otherSS = P.evaluateRules(ns.RULES, {}, {
+		now = 1000, inCombat = true, playerClass = "SHAMAN",
+		targetExists = true, targetHostile = true, targetDead = false,
+		playerBuffs = {}, playerDebuffs = {},
+		targetDebuffs = { { spellId = 17364, name = "Stormstrike", stacks = 2, duration = 12, expirationTime = 1010, isMine = false } },
+	}, ns.DEFAULTS)
+	case(#otherSS, 0, "mineOnly rejects another Shaman's Stormstrike debuff (isMine=false)")
+	local ownSS = P.evaluateRules(ns.RULES, {}, {
+		now = 1000, inCombat = true, playerClass = "SHAMAN",
+		targetExists = true, targetHostile = true, targetDead = false,
+		playerBuffs = {}, playerDebuffs = {},
+		targetDebuffs = { { spellId = 17364, name = "Stormstrike", stacks = 2, duration = 12, expirationTime = 1010, isMine = true } },
+	}, ns.DEFAULTS)
+	case(#ownSS, 1, "mineOnly accepts player's own Stormstrike debuff (isMine=true)")
+
+	-- 11g. offCooldownSpells gates reactive & execute triggers when spell is on cooldown
+	local opOnCd = P.evaluateRules(ns.RULES, {}, {
+		now = 1000, inCombat = true, playerClass = "WARRIOR", stance = 2,
+		playerBuffs = {}, playerDebuffs = {}, targetDebuffs = {},
+		knownSpells = { war_overpower = true },
+		offCooldownSpells = { war_overpower = false },
+		reactiveWindows = { war_overpower = { triggeredAt = 999, expires = 1004 } },
+	}, ns.DEFAULTS)
+	case(#opOnCd, 0, "Reactive Overpower does not fire while spell is on cooldown")
+	local howOnCd = P.evaluateRules(ns.RULES, {}, {
+		now = 1000, inCombat = true, playerClass = "PALADIN",
+		targetExists = true, targetHostile = true, targetDead = false, targetHpPct = 15,
+		playerBuffs = {}, playerDebuffs = {}, targetDebuffs = {},
+		knownSpells = { pal_hammer_of_wrath = true },
+		offCooldownSpells = { pal_hammer_of_wrath = false },
+	}, ns.DEFAULTS)
+	case(#howOnCd, 0, "Execute Hammer of Wrath does not fire while spell is on cooldown")
+end
+
 print(bad == 0 and "ALL UNIT CASES PASS" or (bad .. " UNIT CASE(S) FAILED"))
 if bad > 0 then error("unit cases failed") end

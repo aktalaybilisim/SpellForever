@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.7
+
+- **Reliable First-Cast Target Debuffs & Split-Charge Procs (`Templates.xml`, `AuraEngine.lua`, `Data.lua`):**
+  - Directional slot templates now ship with built-in sizes, anchors, and a visible-by-default container for non-stack procs (`apps < 2`), so **Frost Nova**, **Frostbite**, **Freeze**, **Blackout**, and **Stormstrike** appear with their full overlay and action bar glows on the very first cast after `/reload` (even when triggered mid-combat).
+  - **Fingers of Frost** Left wing no longer binds `SetApplicationBar` — single-charge / 0-application procs (`#400670` / `#74396`) stay lit with their countdown and action bar glows until expired or spent, while the Right wing (`minApplications = 2`) cleanly fades to a dimmed silhouette after the first charge is cast.
+  - Added **Frostbolt** to **Frost Nova / Frostbite (Shatter)** button glows (for the classic *Frostbolt → Ice Lance* shatter combo) and **Frostfire Bolt** to **Fingers of Frost** button glows.
+  - Untimed next-spell buffs (*Presence of Mind*, *Inner Focus*, *Elemental Mastery / Nature's Swiftness*, *Divine Favor*) detach the drain mask cleanly so they never collapse to invisible.
+- **Cross-Class Accuracy, CDM Refresh & Multi-Clause Macros (`Core.lua`, `Parser.lua`, `Glow.lua`, `Overlay.lua`):**
+  - Stripped passive talent/rune IDs from proc aura lists (*Fingers of Frost*, *Hot Streak*, *Missile Barrage*, *Decimation*, *Blackout*, *Infusion of Light*), added missing `Ghostly Strike` aura name matching, added all 5 *Maelstrom Weapon* talent ranks (`51528`–`51532`), enforced `mineOnly` filtering on Lua target debuffs (*Stormstrike*, *Flame Shock*), and added cooldown checks so reactive/execute alerts (*Overpower*, *Revenge*, *Riposte*, *Hammer of Wrath*, *Counterattack*, *Mongoose Bite*) stay quiet while on cooldown.
+  - Fixed *Hot Streak* cast-time fallback when *Fireball* is also instant (*Brain Freeze*) and prevented false triggers while *Presence of Mind* is active.
+  - Split server activation overlays from button glows so global `SPELL_ACTIVATION_OVERLAY_HIDE(nil)` never wipes active button glows, prevented *Frostfire Bolt* glows from hijacking target-debuff rules, and stopped suppressing Lua fallback when an unknown custom Spell ID matches by name.
+  - Cooldown Manager fallback now reads live cooldown timestamps, resets on buff refresh or stack gain, avoids permanent negative caching on early login, and stays full instead of collapsing past estimated duration; raid aura scanning cap raised from 40 to 100.
+  - Multi-clause conditional macros (e.g. `/cast [mod:alt] Pyroblast; Ice Lance`) now glow for every branch under both Classic and WoW Forever 1.60 spell-macro formats, `[combat]` hidden bars deduplicate properly, and overlay slot shifts preserve fade-in opacity cleanly with zero extra combat GC allocations.
+
 ## 0.1.6
 
 - **Pictures (`Data.lua`, `UI.lua`, `Overlay.lua`, `AuraEngine.lua`, `Templates.xml`):**

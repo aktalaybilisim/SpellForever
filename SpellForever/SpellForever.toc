@@ -2,7 +2,7 @@
 ## Title: Spell Forever
 ## Notes: Advanced Spell Activation Overlay, reactive/overpower spell tracker, zero-taint action bar glows, live buff catcher and proc analytics for Mage and all classes. Moved and sized in the game's Edit Mode.
 ## Author: aktalaybilisim
-## Version: 0.1.6
+## Version: 0.1.7
 ## SavedVariables: SpellForeverDB
 ## OptionalDeps: Blizzard_AuraContainer
 ## IconTexture: Interface\AddOns\SpellForever\Media\Logo
