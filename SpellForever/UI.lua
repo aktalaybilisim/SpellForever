@@ -21,6 +21,7 @@ local selectTab = function() end
 local selectedClass = "MAGE"
 local rulePage = 1
 local customPage = 1
+local catcherPage = 1
 
 local WIDTH, HEIGHT = 700, 500
 local INSET_X, INSET_TOP, INSET_BOTTOM, PAGE_PAD = 12, 86, 14, 10
@@ -57,6 +58,7 @@ local cursorSizeBtns = {}
 local cursorModeBtns = {}
 local langTrBtn, langEnBtn
 local catcherRows = {}
+local catcherPrevBtn, catcherNextBtn, catcherPageText
 local customRows = {}
 local customPageText, customPrevBtn, customNextBtn
 local statRows = {}
@@ -384,21 +386,28 @@ local function tabsFallback(host, defs, parent)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Visual Overlay Picker Popup (4 tabs: 30 Organic In-Game Blizzard Overlays + 23 Custom Spell Forever VFX!)
+-- Visual Overlay Picker Popup: the game's proc pictures, its frames for the buff's own icon, our own pictures
 
-local pickerCtx = nil -- { title, currentArt, canReset, group, onPick(artId, kind), onReset() }
+local pickerCtx = nil -- { title, icon, currentArt, canReset, group, onPick(artId, kind), onReset() }
 
 local PICKER_GROUPS = {
-	{ id = "native_side", kind = "side",  w = 122, tr = "Oyun İçi Yan (16)",  en = "WoW Side (16)" },
-	{ id = "native_top",  kind = "crown", w = 122, tr = "Oyun İçi Üst (14)",  en = "WoW Top (14)" },
-	{ id = "custom_side", kind = "side",  w = 112, tr = "Özel Yan (13)",      en = "Custom Side (13)" },
-	{ id = "custom_top",  kind = "crown", w = 112, tr = "Özel Üst (10)",      en = "Custom Top (10)" },
+	{ id = "native_side", tr = "Oyun İçi Yan", en = "WoW Side" },
+	{ id = "native_top",  tr = "Oyun İçi Üst", en = "WoW Top" },
+	{ id = "icon",        tr = "Buff İkonu",   en = "Buff Icon" },
+	{ id = "custom_side", tr = "Özel Yan",     en = "Custom Side" },
+	{ id = "custom_top",  tr = "Özel Üst",     en = "Custom Top" },
 }
+-- A tab shows all its pictures at once: 7 x 5 for the sides, 5 x 5 for the rest
+local CARD = {
+	side  = { cols = 7, stepX = 84,  w = 80,  h = 86, artW = 36,  artH = 72 },
+	crown = { cols = 5, stepX = 118, w = 114, h = 86, artW = 124, artH = 62 },
+}
+local CARD_TOP, CARD_STEP_Y = -80, 90
 
 local function artGroupOf(artId, preferHoriz)
 	local st = ns.ART_BY_ID and ns.ART_BY_ID[artId]
 	if st and st.group then
-		if st.fileId and not (ns.hasNativeBlizzOverlays and ns.hasNativeBlizzOverlays()) then
+		if not ns.hasArt(st) then
 			return (st.kind == "crown") and "custom_top" or "custom_side"
 		end
 		return st.group
@@ -424,23 +433,13 @@ local function refreshArtPicker()
 	end
 
 	artPicker.title:SetText(L("Overlay Seç: ", "Pick Overlay: ") .. (pickerCtx.title or ""))
-	local tx = 14
-	for _, tb in ipairs(artPicker.tabBtns) do
-		local isNativeTab = (tb.groupId == "native_side" or tb.groupId == "native_top")
-		local vis = hasNative or (not isNativeTab)
-		tb:SetShown(vis)
-		if vis then
-			tb:ClearAllPoints()
-			at(tb, artPicker, tx, -52)
-			tx = tx + (tb:GetWidth() or 112) + 6
-			setLockedHighlight(tb, tb.groupId == grp)
-		end
-	end
+	for _, tb in ipairs(artPicker.tabBtns) do setLockedHighlight(tb, tb.groupId == grp) end
 	artPicker.resetBtn:SetShown(pickerCtx.canReset == true)
 
 	for _, card in ipairs(artPicker.allCards) do
 		local show = (card.groupId == grp)
 		card:SetShown(show)
+		if show and card.buffIcon then card.buffIcon:SetTexture(pickerCtx.icon or "Interface\\Icons\\INV_Misc_QuestionMark") end
 		if show and card.SetBackdropBorderColor then
 			local sel = (matchArt == card.artId)
 			if sel then
@@ -457,7 +456,7 @@ end
 local function buildArtPicker()
 	if artPicker then return artPicker end
 	local f = CreateFrame("Frame", "SpellForeverArtPicker", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	f:SetSize(618, 456)
+	f:SetSize(618, 540)
 	f:SetFrameStrata("DIALOG")
 	f:SetToplevel(true)
 	f:EnableMouse(true)
@@ -490,10 +489,11 @@ local function buildArtPicker()
 	end
 
 	f.title = label(f, "", 16, -14, F_HEAD)
-	f.title:SetWidth(540)
-	local sub = label(f, L("Organik oyun içi Blizzard efektleri veya Spell Forever özel VFX'leri — tıkla, anında canlı gör!",
-		"Organic in-game Blizzard overlays or custom Spell Forever VFX — click any card to preview live!"), 16, -32, F_SMALL)
-	sub:SetWidth(576)
+	f.title:SetWidth(460)
+	if f.title.SetWordWrap then f.title:SetWordWrap(false) end
+	local sub = label(f, L("Tıkla, ekranda hemen gör. Buff İkonu: buff'ın kendi ikonu, oyunun çerçevelerinde (üstte veya altta).",
+		"Click one to see it on the screen. Buff Icon: the buff's own icon in the game's frames (top or bottom)."), 16, -32, F_SMALL)
+	sub:SetWidth(586)
 
 	local ok, close = pcall(CreateFrame, "Button", nil, f, "UIPanelCloseButton")
 	if not (ok and close) then close = button(f, "X", 22, 20) end
@@ -501,45 +501,45 @@ local function buildArtPicker()
 	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
 	close:SetScript("OnClick", function() f:Hide() end)
 
+	-- Pictures this client does not have are left out, and so is a tab without any
+	local arts, counts = {}, {}
+	for _, st in ipairs(ns.ART_STYLES) do
+		if ns.hasArt(st) then
+			arts[#arts + 1] = st
+			counts[st.group] = (counts[st.group] or 0) + 1
+		end
+	end
+
 	f.tabBtns = {}
-	local tx = 14
 	for _, g in ipairs(PICKER_GROUPS) do
-		local tb = button(f, L(g.tr, g.en), g.w, 22, function()
-			if pickerCtx then pickerCtx.group = g.id; refreshArtPicker() end
-		end, true)
-		at(tb, f, tx, -52)
-		tb.groupId = g.id
-		f.tabBtns[#f.tabBtns + 1] = tb
-		tx = tx + g.w + 6
+		if counts[g.id] then
+			local tb = button(f, L(g.tr, g.en) .. " (" .. counts[g.id] .. ")", 114, 22, function()
+				if pickerCtx then pickerCtx.group = g.id; refreshArtPicker() end
+			end, true)
+			at(tb, f, 14 + #f.tabBtns * 118, -52)
+			tb.groupId = g.id
+			f.tabBtns[#f.tabBtns + 1] = tb
+		end
 	end
 
 	f.resetBtn = button(f, L("Varsayılan", "Default"), 92, 22, function()
 		if pickerCtx and pickerCtx.onReset then pickerCtx.onReset() end
 	end, true)
-	at(f.resetBtn, f, 512, -52)
+	at(f.resetBtn, f, 488, -8)
 
 	f.sideCards = {}
 	f.crownCards = {}
 	f.allCards = {}
 	local idxByGroup = {}
 
-	for _, st in ipairs(ns.ART_STYLES) do
-		local gid = st.group or (st.kind == "crown" and "custom_top" or "custom_side")
-		local n = (idxByGroup[gid] or 0) + 1
-		idxByGroup[gid] = n
+	for _, st in ipairs(arts) do
+		local gid, size = st.group, CARD[st.kind]
+		local n = idxByGroup[gid] or 0
+		idxByGroup[gid] = n + 1
 
 		local card = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
-		if st.kind == "side" then
-			local col = (n - 1) % 6
-			local rowIdx = math.floor((n - 1) / 6)
-			card:SetSize(92, 110)
-			at(card, f, 14 + col * 99, -84 - rowIdx * 118)
-		else
-			local col = (n - 1) % 4
-			local rowIdx = math.floor((n - 1) / 4)
-			card:SetSize(142, 84)
-			at(card, f, 14 + col * 149, -84 - rowIdx * 90)
-		end
+		card:SetSize(size.w, size.h)
+		at(card, f, 14 + (n % size.cols) * size.stepX, CARD_TOP - math.floor(n / size.cols) * CARD_STEP_Y)
 
 		if card.SetBackdrop then
 			card:SetBackdrop(BACKDROP_THIN)
@@ -547,24 +547,31 @@ local function buildArtPicker()
 			card:SetBackdropBorderColor(0.45, 0.38, 0.22, 0.65)
 		end
 
+		-- (a wide picture is a little wider than its card: it is empty at both ends)
 		local prev = card:CreateTexture(nil, "ARTWORK")
-		if st.kind == "side" then
-			prev:SetSize(42, 84)
-			prev:SetPoint("TOP", card, "TOP", 0, -4)
-		else
-			prev:SetSize(116, 58)
-			prev:SetPoint("TOP", card, "TOP", 0, -4)
+		prev:SetSize(size.artW, size.artH)
+		prev:SetPoint("CENTER", card, "TOP", 0, -37)
+		prev:SetTexture(ns.resolveArtTexture(st.id, st.kind == "crown" and "TOP" or "LEFT"))
+		if st.icon then
+			card.buffIcon = card:CreateTexture(nil, "BORDER")
+			ns.placeBuffIcon(card.buffIcon, prev, size.artW)
 		end
-		local tex = ns.resolveArtTexture and ns.resolveArtTexture(st.id, st.kind == "crown" and "TOP" or "LEFT")
-			or ns.TEX[st.id] or ns.TEX.arcane
-		prev:SetTexture(tex)
 
+		-- The tab says whose picture it is, so the card does not repeat it; the whole name is in the tooltip
+		local name = ns.isTr() and st.nameTr or st.name
 		local lbl = text(card, F_SMALL, "CENTER")
-		lbl:SetPoint("BOTTOM", card, "BOTTOM", 0, 4)
-		lbl:SetSize(st.kind == "side" and 86 or 134, 14)
+		lbl:SetPoint("BOTTOM", card, "BOTTOM", 0, 2)
+		lbl:SetSize(size.w - 4, 12)
 		if lbl.SetWordWrap then lbl:SetWordWrap(false) end
 		if lbl.SetMaxLines then lbl:SetMaxLines(1) end
-		lbl:SetText(ns.isTr() and st.nameTr or st.name)
+		lbl:SetText((name:gsub("^WoW ", ""):gsub("^[^:]+: ", "")))
+		card:SetScript("OnEnter", function(self)
+			if not GameTooltip then return end
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(T(name), 1, 0.82, 0)
+			GameTooltip:Show()
+		end)
+		card:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 		card.artId = st.id
 		card.groupId = gid
@@ -607,7 +614,7 @@ end
 local function ensurePreviewBar()
 	if previewBar then return previewBar end
 	local b = CreateFrame("Frame", "SpellForeverPreviewBar", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	b:SetSize(462, 36)
+	b:SetSize(332, 36)
 	b:SetPoint("TOP", UIParent, "TOP", 0, -14)
 	b:SetFrameStrata("DIALOG")
 	b:SetToplevel(true)
@@ -624,16 +631,10 @@ local function ensurePreviewBar()
 	freezeBtn:SetPoint("LEFT", b, "LEFT", 8, 0)
 	b.freezeBtn = freezeBtn
 
-	local guideBtn = button(b, L("Çubuğu Taşı", "Move Strip"), 124, 24, function()
-		if Core and Core.togglePreviewDragGuide then Core.togglePreviewDragGuide() end
-	end, true)
-	guideBtn:SetPoint("LEFT", freezeBtn, "RIGHT", 6, 0)
-	b.guideBtn = guideBtn
-
 	local btn = button(b, L("Bitir / Panele Dön", "Stop / Back to Panel"), 166, 24, function()
 		Core.stopPreview()
 	end, true)
-	btn:SetPoint("LEFT", guideBtn, "RIGHT", 6, 0)
+	btn:SetPoint("LEFT", freezeBtn, "RIGHT", 6, 0)
 	b.btn = btn
 
 	b:SetScript("OnHide", function()
@@ -650,18 +651,11 @@ end
 function UI.refreshPreviewBar()
 	if not (previewBar and Core) then return end
 	local frozen = Core.isPreviewFrozen and Core.isPreviewFrozen() or false
-	local guide = Core.isPreviewDragGuide and Core.isPreviewDragGuide() or false
 	if previewBar.freezeBtn then
 		previewBar.freezeBtn:SetText(frozen
 			and L("Sabit (SS): AÇIK", "Freeze (SS): ON")
 			or L("Sabitle (SS)", "Freeze (SS)"))
 		setLockedHighlight(previewBar.freezeBtn, frozen)
-	end
-	if previewBar.guideBtn then
-		previewBar.guideBtn:SetText(guide
-			and L("Taşıma: AÇIK", "Move Strip: ON")
-			or L("Çubuğu Taşı", "Move Strip"))
-		setLockedHighlight(previewBar.guideBtn, guide)
 	end
 end
 
@@ -738,6 +732,22 @@ end
 
 -- ---------------------------------------------------------------------------------------------
 -- Page 1: Spells (Class Filter + Per-Rule Toggle / Art Picker / Slot / Sound / Test)
+
+-- The rule's next slot. A side picture cannot go to the top or the bottom, so its partner takes over there, and back.
+local function nextSlot(ruleId)
+	local raw = findRawRule(ruleId)
+	if not (raw and db) then return end
+	local eff = P.effectiveRule(raw, db.rules and db.rules[ruleId])
+	local patch = { position = nextInCatalog(ns.POSITIONS, eff.position) }
+	local horiz = patch.position == "TOP" or patch.position == "BOTTOM"
+	local kind = artKindOf(eff.art)
+	if horiz and kind ~= "crown" then
+		patch.art = ns.CROWN_FOR_ART[eff.art] or "crown_frostfire"
+	elseif not horiz and patch.position ~= "NONE" and kind == "crown" then
+		patch.art = ns.SIDE_FOR_CROWN[eff.art] or "arcane"
+	end
+	Core.setRuleOverrides(ruleId, patch)
+end
 
 local function rulesForSelectedClass()
 	local out = {}
@@ -836,7 +846,7 @@ local function buildSpellsPage(p)
 	end)
 	previewBtn:SetPoint("LEFT", masterBtn, "RIGHT", 8, 0)
 
-	local hintLbl = label(p, L("Sınıfı seçin, Görsel'e tıklayıp 30 oyun içi + 23 özel efektten seçin.", "Pick a class, click Skill Art for 30 native WoW + 23 custom overlays."), 278, -6, F_SMALL)
+	local hintLbl = label(p, L("Sınıfı seçin, sonra büyünün görselini Görsel'e tıklayıp değiştirin.", "Pick a class, then click a spell's Skill Art to change its picture."), 278, -6, F_SMALL)
 	hintLbl:SetWidth(374)
 	if hintLbl.SetWordWrap then hintLbl:SetWordWrap(false) end
 
@@ -927,7 +937,7 @@ local function buildSpellsPage(p)
 		end)
 		r:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
-		-- Per-skill Visual Overlay Picker button (lets ANY class pick ANY of the 53 overlays!)
+		-- Per-skill Visual Overlay Picker button (lets ANY class pick ANY picture!)
 		local artBtn = button(r, "", 142, 22, function()
 			if r.ruleId then UI.openRuleArtPicker(r.ruleId) end
 		end, true)
@@ -935,8 +945,8 @@ local function buildSpellsPage(p)
 			if not GameTooltip then return end
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:AddLine(T(L("Overlay Görseli Seç", "Pick Overlay Art")), 1, 0.82, 0)
-			GameTooltip:AddLine(T(L("30 organik oyun içi Blizzard efekti + 23 özel VFX arasından dilediğini seç.",
-				"Choose from 30 organic in-game Blizzard overlays + 23 custom VFX.")), 1, 1, 1, true)
+			GameTooltip:AddLine(T(L("Oyunun proc görselleri, buff'ın kendi ikonu için çerçeveler ve bizim görsellerimiz.",
+				"The game's proc pictures, frames for the buff's own icon, and our own pictures.")), 1, 1, 1, true)
 			GameTooltip:Show()
 		end)
 		artBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -944,20 +954,7 @@ local function buildSpellsPage(p)
 		r.artBtn = artBtn
 
 		local posBtn = button(r, "", 84, 22, function()
-			if not r.ruleId then return end
-			local raw = findRawRule(r.ruleId)
-			if not raw then return end
-			local eff = P.effectiveRule(raw, db.rules and db.rules[r.ruleId])
-			local nextPos = nextInCatalog(ns.POSITIONS, eff.position)
-			local isNowHoriz = (nextPos == "TOP" or nextPos == "BOTTOM")
-			local curKind = artKindOf(eff.art)
-			local patch = { position = nextPos }
-			if isNowHoriz and curKind ~= "crown" then
-				patch.art = (ns.CROWN_FOR_ART and ns.CROWN_FOR_ART[eff.art]) or "crown_frostfire"
-			elseif (not isNowHoriz) and nextPos ~= "NONE" and curKind == "crown" then
-				patch.art = (ns.SIDE_FOR_CROWN and ns.SIDE_FOR_CROWN[eff.art]) or "arcane"
-			end
-			Core.setRuleOverrides(r.ruleId, patch)
+			if r.ruleId then nextSlot(r.ruleId) end
 		end, true)
 		posBtn:SetPoint("LEFT", artBtn, "RIGHT", 4, 0)
 		r.posBtn = posBtn
@@ -1442,18 +1439,32 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Page 3: Custom Rule Builder & Live Buff Catcher
 
+local function durationText(seconds)
+	if not seconds or seconds <= 0 then return "" end
+	if seconds <= 180 then return format(" (%ds)", math.floor(seconds + 0.5)) end
+	if seconds < 5400 then return format(L(" (%d dk)", " (%dm)"), math.floor(seconds / 60 + 0.5)) end
+	return format(L(" (%d sa)", " (%dh)"), math.floor(seconds / 3600 + 0.5))
+end
+
 local function refreshCustomPage()
 	if not db then return end
 	local recent = Core.recentAuras()
+	local pages = math.max(1, math.ceil(#recent / CATCHER_ROWS))
+	catcherPage = math.max(1, math.min(catcherPage, pages))
+	catcherPageText:SetText(format("%d / %d", catcherPage, pages))
+	catcherPageText:SetShown(pages > 1)
+	catcherPrevBtn:SetShown(pages > 1)
+	catcherNextBtn:SetShown(pages > 1)
+	setEnabled(catcherPrevBtn, catcherPage > 1)
+	setEnabled(catcherNextBtn, catcherPage < pages)
 	for i = 1, CATCHER_ROWS do
 		local row = catcherRows[i]
-		local a = recent[i]
+		local a = recent[(catcherPage - 1) * CATCHER_ROWS + i]
 		if a then
 			row.entry = a
 			row.icon:SetTexture(a.icon)
 			local idTxt = a.spellId and (" #" .. a.spellId) or ""
-			local durTxt = (a.duration and a.duration > 0) and format(" (%ds)", math.floor(a.duration + 0.5)) or ""
-			row.text:SetText(a.name .. idTxt .. durTxt)
+			row.text:SetText(a.name .. idTxt .. durationText(a.duration))
 			row:Show()
 		else
 			row.entry = nil
@@ -1473,7 +1484,9 @@ local function refreshCustomPage()
 			local eff = P.effectiveRule(r, db.rules and db.rules[r.id])
 			row.ruleId = r.id
 			row.icon:SetTexture(Core.getRuleIcon(eff))
-			row.text:SetText(eff.name .. " [" .. catalogName(ns.POSITIONS, eff.position) .. "]")
+			row.text:SetText(eff.name)
+			row.artBtn:SetText(catalogName(ns.ART_STYLES, eff.art))
+			row.posBtn:SetText(catalogName(ns.POSITIONS, eff.position))
 			row:Show()
 		else
 			row.ruleId = nil
@@ -1491,10 +1504,23 @@ end
 
 local function buildCustomPage(p)
 	label(p, L("Canlı Buff Yakalayıcı", "Live Buff Catcher"), 0, -2, F_HEAD)
-	label(p, L("Aldığınız son buff/proc'lar (tek tıkla ekle):", "Recent buffs/procs seen on you (1-click add):"), 0, -20, F_SMALL)
+	label(p, L("Önce üzerinizdeki buff'lar, sonra son görülenler:", "On you now, then the last ones seen:"), 0, -20, F_SMALL)
+
+	local function turnPage(by)
+		catcherPage = catcherPage + by
+		refreshCustomPage()
+	end
+	catcherPrevBtn = button(p, "<", 24, 18, function() turnPage(-1) end, true)
+	at(catcherPrevBtn, p, 228, 0)
+	catcherPageText = text(p, F_SMALL)
+	catcherPageText:SetPoint("LEFT", catcherPrevBtn, "RIGHT", 6, 0)
+	catcherNextBtn = button(p, ">", 24, 18, function() turnPage(1) end, true)
+	catcherNextBtn:SetPoint("LEFT", catcherPrevBtn, "RIGHT", 44, 0)
 
 	for i = 1, CATCHER_ROWS do
 		local r = rowFrame(p, 0, -40 - (i - 1) * 34, 320, 30)
+		r:EnableMouseWheel(true)
+		r:SetScript("OnMouseWheel", function(_, delta) turnPage(delta > 0 and -1 or 1) end)
 		local icon = r:CreateTexture(nil, "ARTWORK")
 		icon:SetSize(22, 22)
 		icon:SetPoint("LEFT", r, "LEFT", 6, 0)
@@ -1511,6 +1537,7 @@ local function buildCustomPage(p)
 		local addBtn = button(r, L("+ Ekle", "+ Add"), 62, 20, function()
 			if not r.entry then return end
 			local e = r.entry
+			customPage = math.huge -- show the new rule: it is the last one
 			Core.addCustomRule({
 				name = e.name,
 				spellId = e.spellId,
@@ -1555,6 +1582,7 @@ local function buildCustomPage(p)
 			ns.Print(L("Lütfen bir buff adı veya Spell ID girin.", "Please enter a buff name or Spell ID."))
 			return
 		end
+		customPage = math.huge
 		Core.addCustomRule({
 			name = strtrim(customNameEdit:GetText() or ""),
 			auraInput = auraRaw,
@@ -1650,7 +1678,7 @@ local function buildCustomPage(p)
 
 		local fs = text(r, F_WHITE)
 		fs:SetPoint("LEFT", icon, "RIGHT", 8, 0)
-		fs:SetSize(490, 16)
+		fs:SetSize(PAGE_W - 400, 16)
 		if fs.SetWordWrap then fs:SetWordWrap(false) end
 		if fs.SetMaxLines then fs:SetMaxLines(1) end
 		r.text = fs
@@ -1661,6 +1689,16 @@ local function buildCustomPage(p)
 			end
 		end, true)
 		tBtn:SetPoint("RIGHT", r, "RIGHT", -66, 0)
+
+		r.posBtn = button(r, "", 84, 20, function()
+			if r.ruleId then nextSlot(r.ruleId) end
+		end, true)
+		r.posBtn:SetPoint("RIGHT", tBtn, "LEFT", -6, 0)
+
+		r.artBtn = button(r, "", 142, 20, function()
+			if r.ruleId then UI.openRuleArtPicker(r.ruleId) end
+		end, true)
+		r.artBtn:SetPoint("RIGHT", r.posBtn, "LEFT", -6, 0)
 
 		local delBtn = button(r, L("Sil", "Del"), 54, 20, function()
 			if r.ruleId then Core.removeCustomRule(r.ruleId) end
@@ -1703,11 +1741,11 @@ local function buildDisplayPage(p)
 	stepper(p, L("Acil Uyarı", "Urgency Flash"), 336, -76, "urgencySeconds", 0.5, 0.5, 6.0, function(v)
 		return format("%.1fs", v)
 	end, 140)
-	stepper(p, L("Yatay Kaydırma X", "Offset X"), 4, -104, "overlayOffsetX", 10, -2600, 2600, nil, 140)
-	stepper(p, L("Dikey Kaydırma Y", "Offset Y"), 336, -104, "overlayOffsetY", 10, -1000, 1000, nil, 140)
-	stepper(p, L("Süre Yazı Boyutu", "Timer Size"), 4, -132, "timerSize", 2, 14, 40, function(v)
+	stepper(p, L("Süre Yazı Boyutu", "Timer Size"), 4, -104, "timerSize", 2, 14, 40, function(v)
 		return format("%dpx", math.floor(v + 0.5))
 	end, 140)
+	label(p, L("Görselleri ve proc çubuğunu taşımak için: Esc > Edit Mode, sonra Spell Forever kutusuna tıkla.",
+		"To move the pictures and the proc strip: Esc > Edit Mode, then click the Spell Forever box."), 4, -135, F_GOLD)
 
 	label(p, L("Aksiyon Barı Parlama Stili (Sıfır-Taint)", "Action Bar Glow Style (Zero-Taint)"), 0, -164, F_HEAD)
 	check(p, L("Aksiyon Butonlarını Parlat (Tüm Bar UI & Makrolar)", "Glow Action Buttons (All Action Bar UIs & Macros)"), 0, -182, "glowEnabled")
@@ -1727,7 +1765,6 @@ local function buildDisplayPage(p)
 
 	label(p, L("Aktif Proc Çubuğu", "Active Proc Strip"), 0, -242, F_HEAD)
 	check(p, L("Çubuğu Göster", "Show Proc Strip"), 0, -260, "stripEnabled")
-	check(p, L("Konumu Kilitle (sürüklemeyi kapat)", "Lock Position (disable dragging)"), 210, -260, "stripLocked")
 
 	label(p, L("Çubuk boyutu", "Strip size"), 4, -293)
 	for i, ss in ipairs(ns.STRIP_SIZES) do
@@ -1740,12 +1777,7 @@ local function buildDisplayPage(p)
 		stripSizeBtns[#stripSizeBtns + 1] = b
 	end
 
-	local resetBtn = button(p, L("Konumları Sıfırla", "Reset Positions"), 150, 22, function()
-		Core.resetPositions()
-	end)
-	at(resetBtn, p, 0, -326)
-
-	check(p, L("Blizzard Cooldown Manager ikonlarını gizle (çift ikon önleme)", "Hide Blizzard Cooldown Manager icons (prevent duplicate icons)"), 172, -325, "hideBlizzardCdm")
+	check(p, L("Blizzard Cooldown Manager ikonlarını gizle (çift ikon önleme)", "Hide Blizzard Cooldown Manager icons (prevent duplicate icons)"), 0, -325, "hideBlizzardCdm")
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1835,8 +1867,8 @@ local function buildSettingsPage(p)
 	langEnBtn:SetPoint("LEFT", langTrBtn, "RIGHT", 8, 0)
 
 	label(p, L("Komutlar & Tuş Atama", "Commands & Key Bindings"), 0, -284, F_HEAD)
-	local note = label(p, L("Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf scan (barları tara), /sf mouse (mouse HUD), /sf lock (çubuk), /sf harf, /sf log\nTuş Atama: Esc > Key Bindings > Spell Forever. Sıfır-taint tasarım: savaşta kilitlenmez.",
-		"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot), /sf scan (rescan bars), /sf mouse (mouse HUD), /sf lock (strip), /sf harf, /sf log\nKey Bindings: Esc > Key Bindings > Spell Forever. Zero-taint design: combat-lockdown safe."), 0, -304, F_SMALL)
+	local note = label(p, L("Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf scan (barları tara), /sf mouse (mouse HUD), /sf harf, /sf log\nTuş Atama: Esc > Key Bindings > Spell Forever. Sıfır-taint tasarım: savaşta kilitlenmez.",
+		"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot), /sf scan (rescan bars), /sf mouse (mouse HUD), /sf harf, /sf log\nKey Bindings: Esc > Key Bindings > Spell Forever. Zero-taint design: combat-lockdown safe."), 0, -304, F_SMALL)
 	note:SetWidth(PAGE_W)
 	note:SetJustifyH("LEFT")
 end
@@ -2044,8 +2076,8 @@ local function buildOptionsPanel()
 	help:SetPoint("TOPLEFT", logo, "BOTTOMLEFT", 0, -100)
 	help:SetWidth(560)
 	help:SetJustifyH("LEFT")
-	help:SetText(L("Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf scan (barları tara), /sf mouse (mouse HUD), /sf lock (çubuk), /sf help.\n",
-		"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot), /sf scan (rescan bars), /sf mouse (mouse HUD), /sf lock (strip), /sf help.\n")
+	help:SetText(L("Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf scan (barları tara), /sf mouse (mouse HUD), /sf help.\n",
+		"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot), /sf scan (rescan bars), /sf mouse (mouse HUD), /sf help.\n")
 		.. L("Tuş atama: Esc > Key Bindings > Spell Forever.", "Key binding: Esc > Key Bindings > Spell Forever."))
 
 	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
@@ -2127,6 +2159,7 @@ function UI.openRuleArtPicker(ruleId)
 	local isHoriz = (eff.position == "TOP" or eff.position == "BOTTOM")
 	openArtPickerWith({
 		title = ns.isTr() and eff.nameTr or eff.name,
+		icon = Core.getRuleIcon(eff),
 		currentArt = eff.art,
 		group = artGroupOf(eff.art, isHoriz),
 		canReset = not raw.custom,

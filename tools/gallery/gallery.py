@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 from PIL import Image, ImageFilter
 
@@ -121,6 +122,17 @@ def page(bg, shade, body, pos="center"):
     )
 
 
+def wait(path, seconds=30):
+    """Until the file is there and written: Edge may hand the work to another process and return at once."""
+    size = -1
+    for _ in range(seconds * 5):
+        now = os.path.getsize(path) if os.path.exists(path) else -1
+        if now > 0 and now == size:
+            return
+        size = now
+        time.sleep(.2)
+
+
 def render(cards):
     """cards: {"01_hero": html}. Writes media/gallery/<name>.jpg and a contact sheet, whose path it prints."""
     want = sys.argv[1:] or list(cards)
@@ -139,6 +151,7 @@ def render(cards):
                  "--window-size=1920,1080", "--virtual-time-budget=6000", "--screenshot=" + png,
                  "file:///" + page_file.replace("\\", "/")],
                 capture_output=True, timeout=90)
+            wait(png)
         finally:
             os.remove(page_file)
         if not os.path.exists(png):

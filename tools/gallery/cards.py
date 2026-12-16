@@ -3,14 +3,14 @@
 The game pictures are crops of the user's own screenshots; src/ keeps the crops. No player's name may be in one: names
 and other windows are covered with a piece of the same scene (cover). What a screenshot cannot show (a picture that
 empties, the ring while casting, the glow styles) is drawn with the addon's own textures from SpellForever/Media, and
-the card says so.
+the card says so. The game's own pictures are read out of the installed game (game_art.py).
 """
 import math
 import os
 import sys
 
 sys.dont_write_bytecode = True
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter
 
 from gallery import ALL, DARK, LEFT, NOTE, ROOT, SHOTS, SRC, TOP, crop, page, render, scene
 
@@ -51,6 +51,25 @@ def cover(stamp, box, name, patches=(), lines=(), blur=(), size=None, ext="png")
     im.save(to, **({"quality": 92, "optimize": True} if ext == "jpg" else {}))
 
 
+def solid(stamp, box, name, to=None):
+    """A window of ours without what shines through it (the quest list, names): the darkest tones become one plain
+    colour, everything brighter stays as it is. to: a second copy, for the READMEs."""
+    out = os.path.join(SRC, name + ".png")
+    path = SHOTS % stamp
+    if not os.path.exists(path):
+        if os.path.exists(out):
+            return
+        sys.exit("no screenshot for %s: %s" % (name, path))
+    im = Image.open(path).convert("RGB").crop(box)
+    r, g, b = im.split()
+    light = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    mask = light.point(lambda v: max(0, min(255, int((v - 56) * 255 / 40))))
+    im = Image.composite(im, Image.new("RGB", im.size, (13, 12, 15)), mask)
+    im.save(out)
+    if to:
+        im.save(os.path.join(ROOT, "media", to), optimize=True)
+
+
 def own(tga, name, rgb=None):
     """One of the addon's own textures -> src/<name>.png; the white ones (rings, trails, glows) in a colour."""
     part = "Cursor" if tga.startswith(("Cursor_", "Particle_")) else "Overlays"
@@ -61,6 +80,40 @@ def own(tga, name, rgb=None):
     os.makedirs(SRC, exist_ok=True)
     im.save(os.path.join(SRC, name + ".png"))
 
+
+CASC, ICONS = None, {}
+
+
+def art(name, file, spell=None):
+    """One of the game's own pictures (a file number of Data.lua) -> src/<name>.png. spell: its icon stands in the hole of
+    the frame, where ns.placeBuffIcon puts it."""
+    global CASC
+    to = os.path.join(SRC, name + ".png")
+    if os.path.exists(to):
+        return
+    import game_art
+    CASC = CASC or game_art.Casc("wowf")
+    im = game_art.picture(CASC.get(file))
+    if spell:
+        if not ICONS:
+            for r in game_art.table(CASC.get(1003144)).values():  # SpellMisc: the icon is field 10, the spell the relation
+                ICONS.setdefault(r[-1], r[10])
+        icon = game_art.picture(CASC.get(ICONS[spell])).convert("RGB").crop((5, 5, 59, 59)).resize((49, 49), Image.LANCZOS)
+        under = Image.new("RGBA", im.size)
+        under.paste(icon, (105, 41))
+        under.alpha_composite(im)
+        im = under
+    im.save(to)
+
+
+SIDES = [450914, 449489, 1030393, 450925, 449490, 458740, 450932, 1029139, 774420, 6160021, 623952, 450915]
+FRAMES = [(629198, 10060), (629203, 29166)]
+for n, f in enumerate(SIDES):
+    art("side%d" % n, f)
+for n, (f, spell) in enumerate(FRAMES):
+    art("frame%d" % n, f, spell)
+
+solid("121626_084445", (1079, 245, 1766, 845), "win_picker", "shot_ui_picker_icon.png")  # the Buff Icon tab
 
 FIGHT = "121526_012152"  # Fingers of Frost with one charge spent, a frozen target, the mouse ring: a real fight
 PATCHES = [  # other windows and names around it, covered with sand
@@ -84,7 +137,6 @@ scene("120626_121953", (440, 40, 1250, 496), "bg_camp")
 crop("121326_003508", (790, 430, 1126, 676), "me", (1008, 738), True)  # the character alone, for the drawn overlays
 crop("121326_003508", (630, 480, 1107, 670), "me_wide", (1431, 570), True)
 
-crop("121326_003620", (600, 290, 1893, 783), "picker")  # every WoW side picture, the chosen one live
 SET = (616, 268, 1304, 655)  # between the old timers above and below
 SETS = [("121326_003009", "Frost mage", False), ("121326_003030", "Fire mage", True),
         ("121326_003051", "Arcane mage", False), ("121326_003123", "Frostfire mage", False),
@@ -126,8 +178,7 @@ dialog(EDIT, (1270, 552, 1677, 804), "win_edit", [
     ((1408, 555, 1530, 577), True), ((1276, 597, 1314, 615), True), ((1400, 595, 1616, 616), False), ((1620, 592, 1673, 618), False),
     ((1276, 630, 1303, 656), False), ((1312, 633, 1487, 655), True), ((1278, 666, 1479, 695), False),
     ((1286, 731, 1654, 760), False), ((1286, 765, 1654, 795), False)])
-crop("121326_003508", (1133, 284, 1874, 404), "win_overlay")
-crop("121326_003508", (1133, 551, 1874, 684), "win_strip")
+crop("121326_003508", (1133, 284, 1443, 404), "win_overlay", (930, 360), True)
 crop("121326_003457", (1133, 534, 1384, 590), "win_lang")
 
 CYAN, FIRE, VIOLET, GOLD = (.45, .85, 1), (1, .55, .2), (.75, .45, 1), (1, .82, .3)
@@ -292,10 +343,13 @@ C["07_looks"] = page("bg_desert", DARK, CSS + '''<div class=in><h1>Rings and com
 <div class="abs plate" style="left:968px;top:340px;width:856px;height:574px;padding:20px 24px;background:#07080ce8"><div class=h2 style="font-size:36px;text-align:center">11 trails, or none</div>
 <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px 20px;margin-top:8px">''' + "".join(trail(n, 182, 152) for n in range(len(TRAILS))) + '</div></div>' + NOTE)
 
-C["08_pictures"] = page("bg_forest", TOP, CSS + '''<div class=in><h1>53 pictures, each shown live</h1>
+C["08_pictures"] = page("bg_forest", DARK, CSS + '''<div class=in><h1>107 pictures, each shown live</h1>
 <p class=s style="width:1700px">Click one and it lights up around your character at once. Every proc can have its own.</p></div>
-<img class="shot abs" src=picker.png style="left:96px;top:296px;width:1728px;height:659px">
-<div class="lab abs" style="left:96px;top:978px;width:1728px">30 of them are the game's own and need WoW Forever. In Classic Era the addon's own 23 take their place.</div>''')
+<div class="h2 abs" style="left:96px;top:292px;width:800px;font-size:38px">59 of the game's own proc pictures</div>'''
+    + "".join(img("side%d" % n, 96 + 136 * (n % 6), 350 + 236 * (n // 6), 118, 236) for n in range(len(SIDES)))
+    + '''<div class="h2 abs" style="left:96px;top:850px;width:800px;font-size:38px">25 frames with the buff's own icon in them</div>
+<div class="lab abs" style="left:96px;top:908px;width:800px">And 23 pictures of the addon's own. Classic Era has those and 18 of the frames.</div>
+<img class="shot abs" src=win_picker.png style="left:956px;top:284px;width:868px;height:758px">''')
 
 C["09_sets"] = page("bg_coast", ALL, CSS + '''<div class=in><h1>The look of your spec, in one click</h1>
 <p class=s style="width:1700px">One button changes all pictures and colours together. Four sets for mages, three for every other class.</p></div>
@@ -322,14 +376,15 @@ C["10_classes"] = page("bg_forest", DARK, CSS + '''<div class=in><h1>49 procs fo
 BUFFS = [("Power Infusion", True), ("Berserking", False), ("Ephemeral Power", False), ("Innervate", False)]
 C["11_custom"] = page("bg_uc", LEFT, CSS + '''<div class=in><div style="width:690px"><h1>Any buff can light up like a proc</h1>
 <p class=s>A trinket, a friend's spell, your own cooldown: the addon lists the buffs it has just seen on you. One click adds it.</p>
-<p class=s>Choose its picture and its place, and the button that should glow with it.</p></div></div>
+<p class=s>Change its picture whenever you like. Or show its own icon in one of the game's frames, and put that anywhere in Edit Mode:</p></div></div>
+''' + "".join(img("frame%d" % n, x, 752, 300, 150) for n, x in ((0, 80), (1, 400))) + '''
 <div class="plate g abs" style="left:880px;top:120px;width:944px;padding:26px 34px 30px;background:#0b0d11f2;border-color:#a58a4c">
 <div style="font-size:38px;color:#ffd100;margin-bottom:14px;text-shadow:2px 2px 0 #000">Recent buffs seen on you</div>''' + "".join(
     '<div class=row style="height:78px;justify-content:space-between;border-top:1px solid #ffffff22;font-size:36px;color:#fff;text-shadow:2px 2px 0 #000"><span>%s</span>'
     '<span class=but style="width:150px;height:54px;font-size:32px;%s">+ Add</span></div>' % (n, "background:linear-gradient(#ff2a1c,#a3140d);color:#fff" if hot else "") for n, hot in BUFFS) + '''</div>
 <div class="tile abs" style="left:880px;top:578px;width:944px;height:376px"><div class=fill style="background-image:url(me_wide.png)"></div>
 <div class=fill style="background:linear-gradient(90deg,#0a0608d0 20%,#0a060822 55%)"></div>
-<div class=abs style="left:34px;top:96px;width:330px"><div class=h2 style="font-size:38px">Added</div><div class=lab style="margin-top:10px">From now on it lights up beside you too.</div></div>'''
+<div class=abs style="left:34px;top:96px;width:330px"><div class=h2 style="font-size:38px">Added</div><div class=lab style="margin-top:10px">From now on it lights up around you too.</div></div>'''
     + arc("arc_holy", 663, 190, 178, 420, 1) + arc("arc_holy", 663, 190, 178, 420, 1, True) + timer("15s", 485, 318, 40) + '</div>' + NOTE)
 
 
@@ -337,18 +392,13 @@ def point(t, s):
     return '<div style="padding:16px 0;border-top:1px solid #a07c3a88"><div class=h2 style="font-size:38px">%s</div><div class=lab>%s</div></div>' % (t, s)
 
 
-C["12_settings"] = page("bg_coast", ALL, CSS + '''<div class=in><h1>Make it yours in a minute</h1>
-<p class=s style="width:1640px">It works as it is. What you want another way, you change in its window: type /sf.</p></div>
-<div class=abs style="left:96px;top:330px;width:1080px"><img class=shot src=win_overlay.png style="width:1080px;height:175px">
-<img class=shot src=win_strip.png style="width:1080px;height:194px;margin-top:40px"><img class=shot src=win_lang.png style="width:500px;height:112px;margin-top:40px"></div>
-<div class=abs style="left:1240px;top:318px;width:590px">'''
-    + point("See it without a fight", "/sf test lights it all up on the spot.") + point("Size, place, strength", "Bigger, higher, wider apart or paler.")
-    + point("Each proc by itself", "Left, right, above, below, or only a glow.") + point("Two languages", "English and Turkish.") + '</div>')
-
-C["13_edit_mode"] = page("bg_camp", LEFT, CSS + '''<div class=in><div style="width:800px"><h1>Move it all in the game's Edit Mode</h1>
-<p class=s>The pictures and their seconds are one group. Drag the box, and all of it moves; change the size, and all of it grows or shrinks.</p></div></div>
-<img class="shot abs" src=win_edit.png style="left:96px;top:548px;width:660px;height:409px">
-<img class="shot abs" src=edit_box.png style="left:1000px;top:84px;width:824px;height:873px">
-<div class="lab abs" style="left:1000px;top:976px;width:824px">The row of icons has a box of its own.</div>''')
+C["12_settings"] = page("bg_coast", ALL, CSS + '''<div class=in><h1>Make it yours in the game's Edit Mode</h1>
+<p class=s style="width:1700px">Drag the box, and all of it moves as one. Everything else is in its window: type /sf.</p></div>
+<img class="shot abs" src=edit_box.png style="left:96px;top:326px;width:616px;height:652px">
+<div class=abs style="left:752px;top:326px;width:470px"><img class=shot src=win_edit.png style="width:470px;height:291px">
+<img class=shot src=win_overlay.png style="width:470px;height:182px;margin-top:37px"><img class=shot src=win_lang.png style="width:470px;height:105px;margin-top:37px"></div>
+<div class=abs style="left:1276px;top:318px;width:560px">'''
+    + point("Where you want it", "One box for all the pictures. A buff's own frame has its own.") + point("As big as you want it", "Pictures, gaps and seconds grow together.")
+    + point("See it without a fight", "Edit Mode shows examples, and so does /sf test.") + point("Each proc by itself", "Left, right, above, below, or only a glow.") + '''</div>''')
 
 render(C)

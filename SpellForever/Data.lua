@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.1.5"
+ns.VERSION = "0.1.6"
 ns.ADDON = ADDON
 ns.LOGO = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Logo"
 
@@ -111,17 +111,19 @@ ns.CLASSES = {
 ns.CLASS_BY_ID = {}
 for _, c in ipairs(ns.CLASSES) do ns.CLASS_BY_ID[c.id] = c end
 
--- Complete 53-Overlay Visual Catalog:
---   30 Authentic Organic In-Game Blizzard FileDataIDs (native WoW Forever 1.60 / Retail, auto-fallback on Classic Era 1.15.9)
---   23 Custom Spell Forever Hand-Painted VFX (13 Side Arcs + 10 Creative Top/Bottom VFX)
+-- The pictures:
+--   59 of the game's own proc pictures (35 side, 24 top / bottom): WoW Forever / Retail; Classic Era shows `fallback`
+--   25 of the game's extra button frames with the buff's own icon in the middle (`icon`); `era`: Classic Era has the file too
+--   23 of our own (13 side, 10 top / bottom)
+-- `pair`: the picture that takes over when the rule goes from a side to the top or bottom, or back (else see the maps below)
 ns.ART_STYLES = {
-	-- 16 Authentic Organic In-Game Blizzard Side Arcs (128x256 / 256x512)
+	-- 35 Authentic Organic In-Game Blizzard Side Arcs (128x256 / 256x512)
 	{ id = "blizz_frost",      group = "native_side", kind = "side",  fileId = 449489, fallback = "frost",      name = "WoW Frozen Fingers",   nameTr = "WoW Buz Parmakları" },
 	{ id = "blizz_fire",       group = "native_side", kind = "side",  fileId = 449490, fallback = "fire",       name = "WoW Hot Streak",       nameTr = "WoW Hot Streak" },
 	{ id = "blizz_arcane",     group = "native_side", kind = "side",  fileId = 449486, fallback = "arcane",     name = "WoW Arcane Missiles",  nameTr = "WoW Arcane Missiles" },
 	{ id = "blizz_clearcast",  group = "native_side", kind = "side",  fileId = 450921, fallback = "arcane",     name = "WoW Mana Arc",         nameTr = "WoW Mana Yayı" },
 	{ id = "blizz_sudden",     group = "native_side", kind = "side",  fileId = 449493, fallback = "blade",      name = "WoW Sudden Death",     nameTr = "WoW Sudden Death" },
-	{ id = "blizz_blood",      group = "native_side", kind = "side",  fileId = 449487, fallback = "blood",      name = "WoW Blood Surge",      nameTr = "WoW Blood Surge" },
+	{ id = "blizz_blood",      group = "native_side", kind = "side",  fileId = 511104, fallback = "blood",      name = "WoW Blood Boil",       nameTr = "WoW Kan Kabarcığı" },
 	{ id = "blizz_raging",     group = "native_side", kind = "side",  fileId = 962497, fallback = "blade",      name = "WoW Raging Blow",      nameTr = "WoW Raging Blow" },
 	{ id = "blizz_sword",      group = "native_side", kind = "side",  fileId = 449494, fallback = "dagger",     name = "WoW Sword & Board",    nameTr = "WoW Kılıç & Kalkan" },
 	{ id = "blizz_nightfall",  group = "native_side", kind = "side",  fileId = 449492, fallback = "shadow",     name = "WoW Nightfall",        nameTr = "WoW Nightfall" },
@@ -132,7 +134,26 @@ ns.ART_STYLES = {
 	{ id = "blizz_nature",     group = "native_side", kind = "side",  fileId = 450929, fallback = "nature",     name = "WoW Nature's Grace",   nameTr = "WoW Doğa Zarafeti" },
 	{ id = "blizz_feral",      group = "native_side", kind = "side",  fileId = 510823, fallback = "feral",      name = "WoW Feral Clarity",    nameTr = "WoW Feral Pençe" },
 	{ id = "blizz_whitetiger", group = "native_side", kind = "side",  fileId = 603339, fallback = "lightning",  name = "WoW White Tiger",      nameTr = "WoW Beyaz Kaplan" },
-	-- 14 Authentic Organic In-Game Blizzard Top / Bottom Arches (256x128 / 512x256)
+	{ id = "blizz_ember", group = "native_side", kind = "side", fileId = 449491, fallback = "fire", pair = "blizz_top_impact", name = "WoW Burning Edge", nameTr = "WoW Yanan Kenar" },
+	{ id = "blizz_moon", group = "native_side", kind = "side", fileId = 450914, fallback = "solarlunar", pair = "blizz_top_stars", name = "WoW Crescent Moon", nameTr = "WoW Hilal" },
+	{ id = "blizz_sun", group = "native_side", kind = "side", fileId = 450915, fallback = "solarlunar", pair = "blizz_top_handlight", name = "WoW Blazing Sun", nameTr = "WoW Güneş" },
+	{ id = "blizz_crusader", group = "native_side", kind = "side", fileId = 450925, fallback = "holy", pair = "blizz_top_handlight", name = "WoW Golden Shield", nameTr = "WoW Altın Kalkan" },
+	{ id = "blizz_doom", group = "native_side", kind = "side", fileId = 450932, fallback = "shadow", pair = "blizz_top_maw", name = "WoW Skull Mist", nameTr = "WoW Kurukafa Sisi" },
+	{ id = "blizz_icecrack", group = "native_side", kind = "side", fileId = 458740, fallback = "frost", pair = "blizz_top_rime", name = "WoW Cracked Ice", nameTr = "WoW Kırık Buz" },
+	{ id = "blizz_daybreak", group = "native_side", kind = "side", fileId = 459313, fallback = "holy", pair = "blizz_top_handlight", name = "WoW Daybreak", nameTr = "WoW Gün Doğumu" },
+	{ id = "blizz_violet", group = "native_side", kind = "side", fileId = 592058, fallback = "shadow", pair = "blizz_top_backlash", name = "WoW Violet Edge", nameTr = "WoW Mor Işık" },
+	{ id = "blizz_brew", group = "native_side", kind = "side", fileId = 623950, fallback = "nature", pair = "blizz_top_gale", name = "WoW Golden Brew", nameTr = "WoW Altın İçki" },
+	{ id = "blizz_jade", group = "native_side", kind = "side", fileId = 623951, fallback = "nature", pair = "blizz_top_tide", name = "WoW Jade Mist", nameTr = "WoW Yeşim Sisi" },
+	{ id = "blizz_stormvein", group = "native_side", kind = "side", fileId = 623952, fallback = "lightning", pair = "blizz_top_maelstrom", name = "WoW Storm Veins", nameTr = "WoW Fırtına Damarı" },
+	{ id = "blizz_claws", group = "native_side", kind = "side", fileId = 774420, fallback = "feral", pair = "blizz_top_blood", name = "WoW Bloody Claws", nameTr = "WoW Kanlı Pençe" },
+	{ id = "blizz_paw", group = "native_side", kind = "side", fileId = 1001511, fallback = "feral", pair = "blizz_top_maw", name = "WoW Spirit Paw", nameTr = "WoW Ruh Pençesi" },
+	{ id = "blizz_runes", group = "native_side", kind = "side", fileId = 1027133, fallback = "arcane", pair = "blizz_top_circle", name = "WoW Arcane Runes", nameTr = "WoW Arcane Rünleri" },
+	{ id = "blizz_arrows", group = "native_side", kind = "side", fileId = 1029139, fallback = "nature", pair = "blizz_top_arrows", name = "WoW Twin Arrows", nameTr = "WoW Çift Ok" },
+	{ id = "blizz_flameblade", group = "native_side", kind = "side", fileId = 1030393, fallback = "blade", pair = "blizz_top_redstar", name = "WoW Flaming Sword", nameTr = "WoW Alevli Kılıç" },
+	{ id = "blizz_demon", group = "native_side", kind = "side", fileId = 2888300, fallback = "shadow", pair = "blizz_top_runestone", name = "WoW Demonic Core", nameTr = "WoW Demonic Core" },
+	{ id = "blizz_comet", group = "native_side", kind = "side", fileId = 4699056, fallback = "arcane", pair = "blizz_top_redstar", name = "WoW Rainbow Comet", nameTr = "WoW Gökkuşağı" },
+	{ id = "blizz_phoenix", group = "native_side", kind = "side", fileId = 6160021, fallback = "fire", pair = "blizz_top_circle", name = "WoW Phoenix Runes", nameTr = "WoW Anka Rünleri" },
+	-- 24 Authentic Organic In-Game Blizzard Top / Bottom Arches (256x128 / 512x256)
 	{ id = "blizz_top_rime",        group = "native_top",  kind = "crown", fileId = 450930, fallback = "crown_frost",     name = "WoW Rime (Frost)",    nameTr = "WoW Buz Kırağısı" },
 	{ id = "blizz_top_brainfreeze", group = "native_top",  kind = "crown", fileId = 449488, fallback = "crown_frostfire", name = "WoW Brain Freeze",    nameTr = "WoW Brain Freeze" },
 	{ id = "blizz_top_impact",      group = "native_top",  kind = "crown", fileId = 457658, fallback = "crown_fire",      name = "WoW Impact (Fire)",   nameTr = "WoW Ateş Darbesi" },
@@ -147,6 +168,42 @@ ns.ART_STYLES = {
 	{ id = "blizz_top_marksman",    group = "native_top",  kind = "crown", fileId = 450928, fallback = "crown_execute",   name = "WoW Marksman",        nameTr = "WoW Nişancı" },
 	{ id = "blizz_top_berserk",     group = "native_top",  kind = "crown", fileId = 510822, fallback = "crown_execute",   name = "WoW Berserk",         nameTr = "WoW Berserk" },
 	{ id = "blizz_top_generic",     group = "native_top",  kind = "crown", fileId = 450923, fallback = "crown_arcane",    name = "WoW Arcane Arch",     nameTr = "WoW Arcane Kemeri" },
+	{ id = "blizz_top_blood", group = "native_top", kind = "crown", fileId = 449487, fallback = "crown_dragon", pair = "blizz_blood", name = "WoW Blood Surge", nameTr = "WoW Blood Surge" },
+	{ id = "blizz_top_arrows", group = "native_top", kind = "crown", fileId = 450916, fallback = "crown_execute", pair = "blizz_arrows", name = "WoW Crossed Arrows", nameTr = "WoW Çapraz Oklar" },
+	{ id = "blizz_top_bolt", group = "native_top", kind = "crown", fileId = 450931, fallback = "crown_storm", pair = "blizz_stormvein", name = "WoW Thunderbolt", nameTr = "WoW Yıldırım" },
+	{ id = "blizz_top_maw", group = "native_top", kind = "crown", fileId = 461878, fallback = "crown_void", pair = "blizz_doom", name = "WoW Dark Maw", nameTr = "WoW Karanlık Çene" },
+	{ id = "blizz_top_stones", group = "native_top", kind = "crown", fileId = 467696, fallback = "crown_storm", pair = "blizz_whitetiger", name = "WoW Charged Stones", nameTr = "WoW Yüklü Taşlar" },
+	{ id = "blizz_top_runestone", group = "native_top", kind = "crown", fileId = 511105, fallback = "crown_fire", pair = "blizz_demon", name = "WoW Blood Runes", nameTr = "WoW Kan Rünleri" },
+	{ id = "blizz_top_gale", group = "native_top", kind = "crown", fileId = 627610, fallback = "crown_holy", pair = "blizz_brew", name = "WoW White Gale", nameTr = "WoW Beyaz Rüzgar" },
+	{ id = "blizz_top_tide", group = "native_top", kind = "crown", fileId = 2851788, fallback = "crown_frost", pair = "blizz_jade", name = "WoW High Tide", nameTr = "WoW Gelgit" },
+	{ id = "blizz_top_redstar", group = "native_top", kind = "crown", fileId = 4699057, fallback = "crown_fire", pair = "blizz_flameblade", name = "WoW Red Star", nameTr = "WoW Kızıl Yıldız" },
+	{ id = "blizz_top_circle", group = "native_top", kind = "crown", fileId = 6160020, fallback = "crown_arcane", pair = "blizz_runes", name = "WoW Arcane Circle", nameTr = "WoW Arcane Çemberi" },
+	-- 25 of the game's extra button frames (256x128), for the buff's own icon
+	{ id = "icon_light", group = "icon", kind = "crown", icon = true, era = true, fileId = 629198, pair = "blizz_holy", name = "Icon: Holy Light", nameTr = "İkon: Kutsal Işık" },
+	{ id = "icon_fire", group = "icon", kind = "crown", icon = true, fileId = 4880073, fallback = "crown_fire", pair = "blizz_fire", name = "Icon: Fire", nameTr = "İkon: Ateş" },
+	{ id = "icon_water", group = "icon", kind = "crown", icon = true, fileId = 4880074, fallback = "crown_frost", pair = "blizz_frost", name = "Icon: Water", nameTr = "İkon: Su" },
+	{ id = "icon_air", group = "icon", kind = "crown", icon = true, fileId = 4880072, fallback = "crown_holy", pair = "blizz_whitetiger", name = "Icon: Air", nameTr = "İkon: Hava" },
+	{ id = "icon_storm", group = "icon", kind = "crown", icon = true, fileId = 4861473, fallback = "crown_storm", pair = "blizz_stormvein", name = "Icon: Blue Storm", nameTr = "İkon: Mavi Fırtına" },
+	{ id = "icon_stormviolet", group = "icon", kind = "crown", icon = true, fileId = 4861474, fallback = "crown_storm", pair = "blizz_violet", name = "Icon: Violet Storm", nameTr = "İkon: Mor Fırtına" },
+	{ id = "icon_stormgold", group = "icon", kind = "crown", icon = true, fileId = 4861476, fallback = "crown_storm", pair = "blizz_daybreak", name = "Icon: Golden Storm", nameTr = "İkon: Altın Fırtına" },
+	{ id = "icon_fel", group = "icon", kind = "crown", icon = true, era = true, fileId = 1466424, pair = "blizz_felfire", name = "Icon: Fel", nameTr = "İkon: Fel" },
+	{ id = "icon_emerald", group = "icon", kind = "crown", icon = true, era = true, fileId = 629203, pair = "blizz_nature", name = "Icon: Emerald Dream", nameTr = "İkon: Zümrüt Rüya" },
+	{ id = "icon_twilight", group = "icon", kind = "crown", icon = true, era = true, fileId = 629202, pair = "blizz_nightfall", name = "Icon: Twilight", nameTr = "İkon: Alacakaranlık" },
+	{ id = "icon_soul", group = "icon", kind = "crown", icon = true, era = true, fileId = 796702, pair = "blizz_nightfall", name = "Icon: Spirits", nameTr = "İkon: Ruhlar" },
+	{ id = "icon_soulcage", group = "icon", kind = "crown", icon = true, era = true, fileId = 1589183, pair = "blizz_doom", name = "Icon: Soul Cage", nameTr = "İkon: Ruh Kafesi" },
+	{ id = "icon_crystal", group = "icon", kind = "crown", icon = true, era = true, fileId = 1016656, pair = "blizz_icecrack", name = "Icon: Mage Crystal", nameTr = "İkon: Büyücü Kristali" },
+	{ id = "icon_target", group = "icon", kind = "crown", icon = true, era = true, fileId = 667434, pair = "blizz_sudden", name = "Icon: Target Lock", nameTr = "İkon: Hedef" },
+	{ id = "icon_stars", group = "icon", kind = "crown", icon = true, era = true, fileId = 629480, pair = "blizz_daybreak", name = "Icon: Stars", nameTr = "İkon: Yıldızlar" },
+	{ id = "icon_gears", group = "icon", kind = "crown", icon = true, era = true, fileId = 774879, pair = "blizz_stormvein", name = "Icon: Gears", nameTr = "İkon: Dişliler" },
+	{ id = "icon_alliance", group = "icon", kind = "crown", icon = true, era = true, fileId = 1016652, pair = "blizz_crusader", name = "Icon: Alliance", nameTr = "İkon: Alliance" },
+	{ id = "icon_horde", group = "icon", kind = "crown", icon = true, era = true, fileId = 1016653, pair = "blizz_raging", name = "Icon: Horde", nameTr = "İkon: Horde" },
+	{ id = "icon_blades", group = "icon", kind = "crown", icon = true, era = true, fileId = 1016659, pair = "blizz_flameblade", name = "Icon: Blades", nameTr = "İkon: Bıçaklar" },
+	{ id = "icon_treasure", group = "icon", kind = "crown", icon = true, era = true, fileId = 1016658, pair = "blizz_sun", name = "Icon: Treasure", nameTr = "İkon: Hazine" },
+	{ id = "icon_keg", group = "icon", kind = "crown", icon = true, era = true, fileId = 629738, pair = "blizz_brew", name = "Icon: Brew Keg", nameTr = "İkon: Bira Fıçısı" },
+	{ id = "icon_web", group = "icon", kind = "crown", icon = true, fileId = 5907243, fallback = "crown_void", pair = "blizz_paw", name = "Icon: Spider Web", nameTr = "İkon: Örümcek Ağı" },
+	{ id = "icon_hearth", group = "icon", kind = "crown", icon = true, era = true, fileId = 1016654, pair = "blizz_moon", name = "Icon: Hearthstone", nameTr = "İkon: Hearthstone" },
+	{ id = "icon_armory", group = "icon", kind = "crown", icon = true, era = true, fileId = 1016651, pair = "blizz_sun", name = "Icon: Golden Burst", nameTr = "İkon: Altın Patlama" },
+	{ id = "icon_wolves", group = "icon", kind = "crown", icon = true, era = true, fileId = 1016655, pair = "blizz_ember", name = "Icon: Wolf Heads", nameTr = "İkon: Kurt Başları" },
 	-- 13 Custom Spell Forever Vertical Side Arcs
 	{ id = "frost",           group = "custom_side", kind = "side",  name = "Frost Shards",     nameTr = "Buz Kristali" },
 	{ id = "fire",            group = "custom_side", kind = "side",  name = "Fire Plumes",      nameTr = "Ateş Alevi" },
@@ -181,6 +238,26 @@ function ns.hasNativeBlizzOverlays()
 	return (C_Secrets and C_Secrets.GetSpellAuraSecrecy ~= nil) or false
 end
 
+-- Whether this client has the picture itself, not only its stand-in
+function ns.hasArt(st)
+	return st.fileId == nil or st.era == true or ns.hasNativeBlizzOverlays()
+end
+
+-- A frame with the buff's own icon in it: only at the top and the bottom, and never turned upside down
+function ns.isIconFrame(artId, side)
+	local st = ns.ART_BY_ID[artId]
+	return st ~= nil and st.icon == true and (side == "TOP" or side == "BOTTOM") and ns.hasArt(st)
+end
+
+-- Where the icon sits in those frames (the same place in all of them). `width`: how wide the frame is drawn.
+function ns.placeBuffIcon(icon, frame, width)
+	local k = width / 256
+	icon:ClearAllPoints()
+	icon:SetPoint("CENTER", frame, "CENTER", 1.5 * k, -1.5 * k)
+	icon:SetSize(49 * k, 49 * k)
+	icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+end
+
 ns.CROWN_FOR_ART = {
 	-- Native Blizzard side -> native Blizzard top
 	blizz_frost      = "blizz_top_rime",
@@ -188,7 +265,7 @@ ns.CROWN_FOR_ART = {
 	blizz_arcane     = "blizz_top_stars",
 	blizz_clearcast  = "blizz_top_generic",
 	blizz_sudden     = "blizz_top_berserk",
-	blizz_blood      = "blizz_top_berserk",
+	blizz_blood      = "blizz_top_blood",
 	blizz_raging     = "blizz_top_impact",
 	blizz_sword      = "blizz_top_handlight",
 	blizz_nightfall  = "blizz_top_backlash",
@@ -250,6 +327,13 @@ ns.SIDE_FOR_CROWN = {
 	crown_dragon    = "blood",
 }
 
+for _, st in ipairs(ns.ART_STYLES) do
+	if st.pair then
+		local map = (st.kind == "crown") and ns.SIDE_FOR_CROWN or ns.CROWN_FOR_ART
+		map[st.id] = st.pair
+	end
+end
+
 -- Resolves an art ID + slot side ("LEFT"|"RIGHT"|"TOP"|"BOTTOM") into either a native Blizzard
 -- numeric FileDataID (on WoW Forever 1.60 / Retail) or a local .tga path (Custom VFX / Classic Era fallback).
 function ns.resolveArtTexture(artId, side)
@@ -267,9 +351,7 @@ function ns.resolveArtTexture(artId, side)
 		end
 	end
 	if st and st.fileId then
-		if ns.hasNativeBlizzOverlays() then
-			return st.fileId
-		end
+		if ns.hasArt(st) then return st.fileId end
 		return ns.TEX[st.fallback] or ns.TEX.arcane
 	end
 	return ns.TEX[key] or ns.TEX.arcane
@@ -1286,9 +1368,11 @@ ns.DEFAULTS = {
 	overlayScale = 1.0,         -- the size of the whole group: pictures, gaps and countdowns (also Edit Mode's Size)
 	overlayScaleBase = 1.0,     -- the Scale that overlaySpread and timerSize were chosen at (Parser.overlaySize)
 	overlayAlpha = 0.90,
-	overlayOffsetX = 0,
+	overlayOffsetX = 0,         -- the group's place from the middle of the screen, set in Edit Mode only
 	overlayOffsetY = 0,
-	overlayPlaces = {},         -- [Edit Mode layout name] = { x, y, strip }: the two offsets above and stripPos in that layout
+	overlayPlaces = {},         -- [Edit Mode layout name] = { x, y, strip, own }: the two offsets above, stripPos and ownPlaces there
+	ownPlaces = {},             -- [rule id] = { x, y }: where a frame with a buff's icon was put (Parser.ownPlace); nil: with the group
+	ownSizes = {},              -- [rule id] = its size; nil: the group's
 	overlaySpread = 128,
 	showTimer = true,
 	timerSize = 22,             -- bold countdown font size in px (14..40) across AuraEngine & Overlay
@@ -1301,7 +1385,6 @@ ns.DEFAULTS = {
 	-- Floating Active Proc Strip (crisp pixel presets, no SetScale blur)
 	stripEnabled = true,
 	stripSize = "medium", -- "small" | "medium" | "large"
-	stripLocked = false,
 	stripAlign = "CENTER", -- "LEFT" | "CENTER" | "RIGHT": where the icons stand in the strip (set in Edit Mode)
 	stripPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = -135 },
 	-- Sound settings (off by default so WoW's original spell proc sounds play untouched)
@@ -1338,6 +1421,5 @@ BINDING_HEADER_SPELLFOREVER = "Spell Forever"
 function ns.setBindingNames()
 	_G["BINDING_NAME_SPELLFOREVER_TOGGLE"] = ns.T(ns.L("Ayar penceresini aç / kapat", "Open / close Spell Forever window"))
 	_G["BINDING_NAME_SPELLFOREVER_TEST"] = ns.T(ns.L("Canlı önizlemeyi aç / kapat", "Toggle live overlay preview"))
-	_G["BINDING_NAME_SPELLFOREVER_LOCK"] = ns.T(ns.L("Proc çubuğunu kilitle / aç", "Lock / unlock active proc strip"))
 end
 ns.setBindingNames()

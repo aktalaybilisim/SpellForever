@@ -1,11 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.1.6
 
+- **Pictures (`Data.lua`, `UI.lua`, `Overlay.lua`, `AuraEngine.lua`, `Templates.xml`):**
+  - **Saved Custom Rules** in the **Custom** tab now have an **Art** and a **Slot** button: change the picture and the place of a buff after you have added it. The list turns to the buff you just added.
+  - New picture tab **Buff Icon**: 25 of the game's extra button frames with the buff's own icon in the middle, for the top or the bottom. 18 of them are in Classic Era too. A frame stays whole until the buff ends, also on a buff of an hour: the number tells the time.
+  - 29 more of the game's own proc pictures: 19 for the sides (moon, sun, shield, skulls, claws, arrows, flaming sword...) and 10 for the top and bottom. 107 pictures in all.
+  - The game's **Blood Surge** is a wide picture that was squeezed onto the sides. It is a top picture now, and the sides get **Blood Boil** in its place.
+  - A buff whose slot was changed stands in the right ring at once, not only after a reload.
+- **Live Buff Catcher (`Core.lua`, `Parser.lua`, `UI.lua`):**
+  - The list in the **Custom** tab now starts with the buffs that are on you, world buffs and other long ones too. Before, five short procs were enough to push Warchief's Blessing or Rallying Cry off the list for good. What was seen before comes after them.
+  - It has pages: the arrows over it, or the mouse wheel. Long buffs show minutes and hours instead of seconds.
 - **Edit Mode (`EditMode.lua`, `Snap.lua`, `Overlay.lua`, `AuraEngine.lua`, `Parser.lua`):**
   - The proc pictures are in the game's Edit Mode as one group. Dragging its box moves left, right, top, bottom, all outer rings and the countdowns together; **Size** grows or shrinks the pictures, the gaps between them and the countdowns in the same proportion. The box snaps to the grid, the middle of the screen and other frames, and example pictures show on every side while Edit Mode is open.
-  - Place and size are the **Display** tab's own **Offset X / Y** and **Scale**, so both places always agree. The place is kept for each Edit Mode layout. **Reset Position** and **Reset To Default** in Edit Mode bring back the middle of the screen and 100%.
-  - The **Active Proc Strip** has a box of its own there: move it, choose its size, and let its icons stand on the left, in the middle or on the right. Example icons show in it while Edit Mode is open. **Move Strip** still works as before.
+  - The place is kept for each Edit Mode layout. **Size** there and **Scale** in the **Display** tab are the same setting. **Reset To Default Position** and **Reset To Default** in Edit Mode bring back the middle of the screen and 100%.
+  - The **Active Proc Strip** has a box of its own there: move it, choose its size, and let its icons stand on the left, in the middle or on the right. Example icons show in it while Edit Mode is open.
+  - Each **Buff Icon** frame has a box of its own there, with the buff's name on it: put it anywhere, in its own size. One you never moved stays with the group; **Reset To Default Position** brings it back there.
+  - Edit Mode is now the only place to move things. Removed: **Offset X / Y**, **Lock Position** and **Reset Positions** in the **Display** tab, **Move Strip** in the preview bar, `/sf lock` and its key binding. What you had placed stays where it is. `/sf reset` still puts everything back, the settings window too.
   - **Scale** in the **Display** tab now sizes the whole group instead of the pictures alone. Existing profiles look the same as before until it is changed.
   - New files: quit the game and start it again after this update; `/reload` is not enough.
 - **Less Memory Churn (`Core.lua`, `Parser.lua`):**

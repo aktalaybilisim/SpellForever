@@ -16,10 +16,10 @@ local STRIP_MAX = 6
 
 local group           -- the box around the whole group: all of it hangs from here, Edit Mode moves this one frame
 local root            -- non-secure center overlay anchor (in the middle of the group)
-local slotFrames = {} -- LEFT, RIGHT, TOP, BOTTOM
-local strip           -- draggable active proc strip
+local slotFrames = {} -- LEFT, RIGHT, TOP, BOTTOM, and those in ownFrames
+local ownFrames = {}  -- [rule id] = the game's frame with that buff's icon in it: a place and a size of its own
+local strip           -- active proc strip
 local stripSlots = {} -- 1..STRIP_MAX
-local stripHeader     -- shown only while unlocked/test mode
 
 local activeSlots = {}
 local activeList = {}
@@ -48,7 +48,6 @@ local F_HINT      = makeFont("SpellForeverOvHint", 12, 1, 0.86, 0.30, "OUTLINE",
 local F_STRIP_T   = makeFont("SpellForeverStripTimer", 14, 1, 1, 1, "OUTLINE", NUM_FONT, 1, -1)
 local F_STRIP_K   = makeFont("SpellForeverStripKey", 9, 0.92, 0.97, 1, "OUTLINE", FONT, 1, -1)
 local F_STRIP_S   = makeFont("SpellForeverStripStack", 10, 1, 0.88, 0.20, "OUTLINE", NUM_FONT, 1, -1)
-local F_STRIP_HDR = makeFont("SpellForeverStripHdr", 12, 1, 0.86, 0.35, "OUTLINE", FONT, 1, -1)
 
 local function applyTimerFonts(settings)
 	local s = settings or currentSettings
@@ -68,7 +67,7 @@ local function formatOverlayTimer(rem)
 	return raw ~= "" and (raw .. "s") or ""
 end
 
--- Strict aspect-ratio safety across all 53 overlays (shared with Data.lua):
+-- Strict aspect-ratio safety across all pictures (shared with Data.lua):
 -- LEFT / RIGHT (1:2 vertical slots) ONLY use vertical Arc_*.tga textures (never squish a 2:1 crown sideways!).
 -- TOP / BOTTOM (2:1 horizontal slots) ONLY use horizontal Crown_*.tga textures.
 local CROWN_FOR_ART = ns.CROWN_FOR_ART or {}
@@ -110,13 +109,15 @@ local function texForArt(art, slotKey)
 	return ns.TEX[sk] or ns.TEX.arcane
 end
 
-local function createSlotFrame(slotKey)
+-- `own`: the id of the rule whose icon it holds, for a picture with a place of its own
+local function createSlotFrame(slotKey, own)
 	local side, layer = slotKind(slotKey)
 	local f = CreateFrame("Frame", nil, root)
 	f:EnableMouse(false)
 	local isHoriz = (side == "TOP" or side == "BOTTOM")
 	f.isHoriz = isHoriz
-	f.slotKey = slotKey
+	f.slotKey = not own and slotKey or nil
+	f.own = own
 	f.side = side
 	f.layer = layer
 	f:SetSize(isHoriz and 244 or 122, isHoriz and 122 or 244)
@@ -132,6 +133,9 @@ local function createSlotFrame(slotKey)
 	end
 	ghostTex:Hide()
 	f.ghostTex = ghostTex
+
+	-- The buff's own icon, behind the hole of its frame
+	if own then f.buffIcon = f:CreateTexture(nil, "BORDER") end
 
 	-- Primary active energy arc (drains smoothly as remaining duration shrinks!)
 	local tex = f:CreateTexture(nil, "ARTWORK")
@@ -247,6 +251,38 @@ local function placeGroup(x, y)
 	group:SetPoint("CENTER", UIParent, "CENTER", x, y)
 end
 
+-- Where Parser.ownPlace says. One that was never moved hangs from the group, and goes with it while it is dragged.
+local function placeOwn(f)
+	local s = currentSettings
+	local x, y, size, placed = P.ownPlace(s, f.own, f.side, ns.Core.ownRank(f.own))
+	local w, h = math.floor(236 * size + 0.5), math.floor(118 * size + 0.5)
+	f:SetSize(w, h)
+	f.baseW, f.baseH = w, h
+	f:ClearAllPoints()
+	if placed then
+		f:SetPoint("CENTER", UIParent, "CENTER", x, y)
+	else
+		f:SetPoint("CENTER", group, "CENTER", x - (s.overlayOffsetX or 0), y - (s.overlayOffsetY or 0))
+	end
+	ns.placeBuffIcon(f.buffIcon, f, w)
+	layoutBadge(f)
+	f.badge:SetScale(size / P.overlaySize(s)) -- (its texts have the group's size)
+end
+
+local function ownFrame(id, side)
+	local f = ownFrames[id]
+	if not f then
+		f = createSlotFrame("TOP_1", id)
+		ownFrames[id], slotFrames[id] = f, f
+		f.side = nil
+	end
+	if f.side ~= side then
+		f.side = side -- (the countdown is on its outer edge)
+		placeOwn(f)
+	end
+	return f
+end
+
 -- The box is there in Edit Mode only (else other addons' frames would snap to something nobody sees), and only while
 -- there are pictures to move
 local function showBox()
@@ -305,6 +341,7 @@ local function positionSlots(settings)
 		bf:SetPoint("TOP", root, "CENTER", 0, -dist)
 	end
 	for _, key in ipairs(SLOT_KEYS) do layoutBadge(slotFrames[key]) end
+	for _, f in pairs(ownFrames) do placeOwn(f) end
 
 	-- The box is around the inner ring, the four pictures that Edit Mode shows. Outer rings come out of it.
 	local side, top = slotFrames.LEFT_1, slotFrames.TOP_1
@@ -322,21 +359,6 @@ local function stripPreset(sizeId)
 		if p.id == sizeId then return p end
 	end
 	return ns.STRIP_SIZES[2]
-end
-
-local function saveStripPos()
-	if not (strip and ns.Core and ns.Core.db) then return end
-	local db = ns.Core.db()
-	if not db then return end
-	local point, _, relPoint, x, y = strip:GetPoint(1)
-	if point then
-		db.stripPos = {
-			point = point,
-			relPoint = relPoint or point,
-			x = math.floor((x or 0) + 0.5),
-			y = math.floor((y or 0) + 0.5),
-		}
-	end
 end
 
 local function createStripSlot(index)
@@ -436,15 +458,6 @@ function Overlay.layoutStrip(settings)
 		slot:ClearAllPoints()
 		slot:SetPoint("LEFT", strip, "LEFT", pad + (i - 1) * (sz + pad), 0)
 	end
-
-	local locked = s.stripLocked == true
-	strip:EnableMouse(false) -- click-through outside live preview drag-guide mode (prevents combat click-swallowing!)
-	if stripHeader then
-		stripHeader:SetText(T(L("Spell Forever Çubuk (sürükle)", "Spell Forever Strip (drag)")))
-		if locked or (not s.stripEnabled) or #activeList == 0 then
-			stripHeader:Hide()
-		end
-	end
 end
 
 function Overlay.restoreStripPosition(pos)
@@ -486,7 +499,8 @@ local function applyDrainClip(f, frac, useDrain)
 	local fullW = f.baseW or (f.isHoriz and 240 or 118)
 	local fullH = f.baseH or (f.isHoriz and 120 or 236)
 	local u0, u1 = (side == "RIGHT") and 1 or 0, (side == "RIGHT") and 0 or 1
-	local v0, v1 = (side == "BOTTOM") and 1 or 0, (side == "BOTTOM") and 0 or 1
+	local flipped = side == "BOTTOM" and not f.own
+	local v0, v1 = flipped and 1 or 0, flipped and 0 or 1
 
 	if not useDrain or not frac or frac >= 0.995 then
 		setMaskAttached(f, false)
@@ -573,7 +587,8 @@ local function onOverlayUpdate(_, elapsed)
 			end
 
 			local isSpentDim = (act.spentRight == true and f.side == "RIGHT")
-			local slotDrain = (not isSpentDim) and (not act.noDrain) and useDrain
+			-- (a frame with an icon in it stays whole to the end: it is a thing, not a glow)
+			local slotDrain = (not isSpentDim) and (not act.noDrain) and (not f.own) and useDrain
 			applyDrainClip(f, slotDrain and frac or nil, slotDrain)
 
 			-- Crisp pop-in alpha + vibrant breathing pulse (spent stack dims softly into desaturated ghost!)
@@ -591,6 +606,7 @@ local function onOverlayUpdate(_, elapsed)
 				-- Preserve full multi-color native/hand-painted art (1, 1, 1) with silky breathing shimmer
 				f.tex:SetVertexColor(1, 1, 1, alpha)
 				f.ghostTex:SetVertexColor(1, 1, 1, alpha * 0.22)
+				if f.buffIcon then f.buffIcon:SetAlpha(alpha) end
 				f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.86) * 0.36 * fadeIn))
 			end
 
@@ -658,39 +674,15 @@ function Overlay.init()
 	end
 	positionSlots(currentSettings)
 
-	-- Draggable Active Proc Strip
+	-- Active Proc Strip: never takes a click; it is moved by its box in Edit Mode (EditMode.lua)
 	strip = CreateFrame("Frame", "SpellForeverProcStrip", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
 	strip:SetFrameStrata("MEDIUM")
-	strip:SetMovable(true)
 	strip:SetClampedToScreen(true)
-	strip:RegisterForDrag("LeftButton")
-	strip:SetScript("OnDragStart", function(self)
-		if currentSettings.stripLocked then return end
-		self:SetMovable(true) -- (LibEditMode turns it off when Edit Mode closes)
-		self:StartMoving()
-	end)
-	strip:SetScript("OnDragStop", function(self)
-		self:StopMovingOrSizing()
-		if self.SetUserPlaced then self:SetUserPlaced(false) end
-		saveStripPos()
-		if ns.EditMode and ns.EditMode.changed then ns.EditMode.changed() end
-	end)
+	strip:EnableMouse(false)
+	if strip.SetDontSavePosition then strip:SetDontSavePosition(true) end
 	strip:SetScript("OnHide", function(self)
 		if self.StopMovingOrSizing then self:StopMovingOrSizing() end
 	end)
-
-	-- Faint unlock backdrop (visible only when unlocked AND showing drag guide)
-	local guideBg = strip:CreateTexture(nil, "BACKGROUND")
-	guideBg:SetAllPoints(strip)
-	guideBg:SetTexture(WHITE8)
-	guideBg:SetVertexColor(0.06, 0.10, 0.18, 0.55)
-	guideBg:Hide()
-	strip.guideBg = guideBg
-
-	stripHeader = strip:CreateFontString(nil, "OVERLAY")
-	stripHeader:SetFontObject(F_STRIP_HDR)
-	stripHeader:SetPoint("BOTTOM", strip, "TOP", 0, 3)
-	stripHeader:Hide()
 
 	for i = 1, STRIP_MAX do
 		stripSlots[i] = createStripSlot(i)
@@ -731,9 +723,68 @@ function Overlay.putBack()
 	if group then placeGroup(placeX, placeY) end
 end
 
+-- One activation's picture, with its countdown and labels, in the frame `f`
+local function showPicture(slotKey, f, act, now, keybindFn, badgedRule)
+	activeSlots[slotKey] = act
+	local texPath = texForArt(act.art, f.slotKey or act.position)
+	f.ghostTex:SetTexture(texPath)
+	f.tex:SetTexture(texPath)
+	f.pulseTex:SetTexture(texPath)
+	f.tex:SetVertexColor(1, 1, 1, currentSettings.overlayAlpha or 0.88)
+	if f.own then f.buffIcon:SetTexture(act.icon or "Interface\\Icons\\INV_Misc_QuestionMark") end
+
+	local prev = slotBirth[slotKey]
+	if not prev or prev.id ~= act.id then
+		slotBirth[slotKey] = { id = act.id, t = now }
+	end
+
+	-- Show clean text badge once per unique activation (no duplicate icon next to the proc strip!)
+	if not badgedRule[act.id] then
+		badgedRule[act.id] = true
+		local tStr = (currentSettings.showTimer ~= false) and formatOverlayTimer(act.remaining) or ""
+		f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
+		f.badge.timer:SetText(tStr)
+		if f.badge.timerBg then f.badge.timerBg:SetShown(tStr ~= "") end
+
+		local stStr = ""
+		if currentSettings.showStacks ~= false and act.stacks and act.stacks > 0 then
+			if act.maxStacks and act.maxStacks > 1 then
+				stStr = format("%d/%d", act.stacks, act.maxStacks)
+			elseif act.stacks > 1 then
+				stStr = format("x%d", act.stacks)
+			end
+		end
+		f.badge.stack:SetText(stStr)
+
+		local kb = (currentSettings.showKeybind ~= false and keybindFn) and keybindFn(act) or ""
+		local kbStr = kb ~= "" and ("[" .. kb .. "]") or ""
+		f.badge.key:SetText(kbStr)
+
+		local hint = act.stanceHint and T(ns.isTr() and (act.stanceHintTr or act.stanceHint) or act.stanceHint) or ""
+		local hintStr = hint ~= "" and ("(" .. hint .. ")") or ""
+		f.badge.hint:SetText(hintStr)
+
+		-- Re-anchor badge sub-labels cleanly when timer is hidden or has no duration (Execute, Combo Points, etc.)
+		layoutLabels(f.badge, tStr ~= "")
+		f.badge:SetShown(tStr ~= "" or stStr ~= "" or kbStr ~= "" or hintStr ~= "")
+	else
+		f.badge:Hide()
+	end
+	f:Show()
+end
+
+local function hideOwnFrames(all)
+	for id, f in pairs(ownFrames) do
+		if all or not activeSlots[id] then
+			slotBirth[id] = nil
+			f:Hide()
+		end
+	end
+end
+
 -- Renders the assigned screen overlays and the active proc strip. `examples`: what the overlays show instead of the
 -- activations, and in `examples.strip` what the strip shows (Edit Mode).
-function Overlay.render(activations, settings, keybindFn, isTestMode, showStripGuide, examples)
+function Overlay.render(activations, settings, keybindFn, isTestMode, examples)
 	if not root then Overlay.init() end
 	currentSettings = settings or currentSettings
 	if pendingPlace and not inLockdown() then
@@ -759,60 +810,24 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, showStripG
 	wipe(activeSlots)
 	local anyVisual = false
 	if currentSettings.overlayEnabled ~= false and #pictures > 0 then
-		local assigned = P.assignSlots(pictures)
+		local assigned = P.assignSlots(pictures, ns.isIconFrame)
 		local badgedRule = {}
+		for i = 1, #pictures do
+			local act = pictures[i]
+			if act.showOverlay and ns.isIconFrame(act.art, act.position) then
+				anyVisual = true
+				showPicture(act.id, ownFrame(act.id, act.position), act, now, keybindFn, badgedRule)
+			end
+		end
+		hideOwnFrames()
 
 		-- Order matters: badge attaches once per unique activation (alternating LEFT_1 / RIGHT_2 / LEFT_3 so side procs never collide!)
 		for _, slotKey in ipairs(RENDER_ORDER) do
 			local act = assigned[slotKey]
 			local f = slotFrames[slotKey]
 			if act then
-				activeSlots[slotKey] = act
 				anyVisual = true
-				local texPath = texForArt(act.art, slotKey)
-				f.ghostTex:SetTexture(texPath)
-				f.tex:SetTexture(texPath)
-				f.pulseTex:SetTexture(texPath)
-				f.tex:SetVertexColor(1, 1, 1, currentSettings.overlayAlpha or 0.88)
-
-				local prev = slotBirth[slotKey]
-				if not prev or prev.id ~= act.id then
-					slotBirth[slotKey] = { id = act.id, t = now }
-				end
-
-				-- Show clean text badge once per unique activation (no duplicate icon next to the proc strip!)
-				if not badgedRule[act.id] then
-					badgedRule[act.id] = true
-					local tStr = (currentSettings.showTimer ~= false) and formatOverlayTimer(act.remaining) or ""
-					f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
-					f.badge.timer:SetText(tStr)
-					if f.badge.timerBg then f.badge.timerBg:SetShown(tStr ~= "") end
-
-					local stStr = ""
-					if currentSettings.showStacks ~= false and act.stacks and act.stacks > 0 then
-						if act.maxStacks and act.maxStacks > 1 then
-							stStr = format("%d/%d", act.stacks, act.maxStacks)
-						elseif act.stacks > 1 then
-							stStr = format("x%d", act.stacks)
-						end
-					end
-					f.badge.stack:SetText(stStr)
-
-					local kb = (currentSettings.showKeybind ~= false and keybindFn) and keybindFn(act) or ""
-					local kbStr = kb ~= "" and ("[" .. kb .. "]") or ""
-					f.badge.key:SetText(kbStr)
-
-					local hint = act.stanceHint and T(ns.isTr() and (act.stanceHintTr or act.stanceHint) or act.stanceHint) or ""
-					local hintStr = hint ~= "" and ("(" .. hint .. ")") or ""
-					f.badge.hint:SetText(hintStr)
-
-					-- Re-anchor badge sub-labels cleanly when timer is hidden or has no duration (Execute, Combo Points, etc.)
-					layoutLabels(f.badge, tStr ~= "")
-					f.badge:SetShown(tStr ~= "" or stStr ~= "" or kbStr ~= "" or hintStr ~= "")
-				else
-					f.badge:Hide()
-				end
-				f:Show()
+				showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 			else
 				slotBirth[slotKey] = nil
 				f:Hide()
@@ -823,14 +838,13 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, showStripG
 			slotBirth[slotKey] = nil
 			slotFrames[slotKey]:Hide()
 		end
+		hideOwnFrames(true)
 	end
 
-	-- 2. Active Proc Strip (click-through in combat; draggable ONLY when Move Strip guide is active!)
+	-- 2. Active Proc Strip
 	-- In Edit Mode it is always there, or its box would come and go
 	local showStrip = currentSettings.stripEnabled ~= false
 		and (#tiles > 0 or isTestMode or (editing and currentSettings.enabled ~= false))
-	local showDragGuide = (not currentSettings.stripLocked) and (showStripGuide == true)
-	strip:EnableMouse(showDragGuide and true or false)
 	if showStrip then
 		local count = math.min(#tiles, STRIP_MAX)
 		local preset = stripPreset(currentSettings.stripSize)
@@ -880,17 +894,8 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, showStripG
 				slot:Hide()
 			end
 		end
-		if showDragGuide then
-			strip.guideBg:Show()
-			stripHeader:Show()
-		else
-			strip.guideBg:Hide()
-			stripHeader:Hide()
-		end
 		strip:Show()
 	else
-		strip.guideBg:Hide()
-		stripHeader:Hide()
 		strip:Hide()
 	end
 
@@ -907,6 +912,9 @@ function Overlay.getVisibleSlotCount()
 	local n = 0
 	for _, key in ipairs(SLOT_KEYS) do
 		if slotFrames[key] and slotFrames[key]:IsShown() then n = n + 1 end
+	end
+	for _, f in pairs(ownFrames) do
+		if f:IsShown() then n = n + 1 end
 	end
 	return n
 end

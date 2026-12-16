@@ -327,9 +327,13 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	if not appBar then return end
 
 	local isHoriz = (side == "TOP" or side == "BOTTOM")
-	local scale, grow = P.overlaySize(settings)
+	-- A frame with the buff's icon in it has a place and a size of its own, and does not drain: it is a thing, not a glow
+	local upright = ns.isIconFrame(eff.art, side)
+	local ownX, ownY, ownSize
+	if upright then ownX, ownY, ownSize = P.ownPlace(settings, entry.id, side, ns.Core.ownRank(entry.id)) end
+	local scale, grow = P.overlaySize(settings, ownSize)
 	local alpha = settings.overlayAlpha or 0.92
-	local useDrain = settings.overlayDrain ~= false
+	local useDrain = settings.overlayDrain ~= false and not upright
 	local visOverlay = (showOverlayVisual ~= false)
 	local showTimer = visOverlay and showTimerText and (settings.showTimer ~= false)
 
@@ -343,7 +347,9 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		local parent = btn:GetParent() or anchor
 		btn:ClearAllPoints()
 		btn:SetSize(w, h)
-		if side == "LEFT" then
+		if upright then
+			btn:SetPoint("CENTER", parent, "CENTER", ownX - (settings.overlayOffsetX or 0), ownY - (settings.overlayOffsetY or 0))
+		elseif side == "LEFT" then
 			btn:SetPoint("RIGHT", parent, "LEFT", -outerPx, 0)
 		elseif side == "RIGHT" then
 			btn:SetPoint("LEFT", parent, "RIGHT", outerPx, 0)
@@ -358,7 +364,8 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 
 	local texPath = texForArt(eff.art, side)
 	local u0, u1 = (side == "RIGHT") and 1 or 0, (side == "RIGHT") and 0 or 1
-	local v0, v1 = (side == "BOTTOM") and 1 or 0, (side == "BOTTOM") and 0 or 1
+	local flipped = side == "BOTTOM" and not upright
+	local v0, v1 = flipped and 1 or 0, flipped and 0 or 1
 
 	local ctex = appBar.customTexture
 	local gtex = appBar.ghostTexture
@@ -368,6 +375,15 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		ctex:SetTexCoord(u0, u1, v0, v1)
 		ctex:SetVertexColor(1, 1, 1, visOverlay and alpha or 0)
 		ctex:SetShown(visOverlay)
+	end
+	local buffIcon = appBar.buffIcon
+	if buffIcon then
+		if upright then
+			buffIcon:SetTexture(ns.Core.getRuleIcon(eff))
+			ns.placeBuffIcon(buffIcon, appBar, w)
+			buffIcon:SetAlpha(alpha)
+		end
+		buffIcon:SetShown(upright and visOverlay)
 	end
 	if sghost then
 		if visOverlay and showSpentGhost then
@@ -825,30 +841,28 @@ function AuraEngine.registerRule(rule, settings, autoOuter)
 	return true
 end
 
+-- How far out a rule's picture stands: the first one on the sides (and at the top or bottom) is next to the character,
+-- later ones further out. `counts`: how many are there already.
+local function nextOuter(r, eff, counts)
+	if r.outerOffset ~= nil then return r.outerOffset end
+	if not eff.enabled or eff.position == "NONE" or ns.isIconFrame(eff.art, eff.position) then return 0 end
+	if eff.position == "TOP" or eff.position == "BOTTOM" then
+		counts.horiz = (counts.horiz or 0) + 1
+		return (counts.horiz == 1) and 0 or 0.48
+	end
+	counts.side = (counts.side or 0) + 1
+	return (counts.side == 1) and 0 or (counts.side == 2 and 0.56 or 1.08)
+end
+
 function AuraEngine.registerClassRules(playerClass, customRules, settings)
 	if not active then return end
 	latestSettings = settings or latestSettings
-	local sideCount, horizCount = 0, 0
+	local counts = {}
 
 	local function registerOne(r)
 		if r.trigger ~= "buff" and r.trigger ~= "debuff" and r.trigger ~= "target_debuff" then return end
 		local eff = P.effectiveRule(r, latestSettings.rules and latestSettings.rules[r.id])
-		local autoOuter = r.outerOffset
-		if autoOuter == nil then
-			if eff.enabled and eff.position ~= "NONE" then
-				local isHoriz = (eff.position == "TOP" or eff.position == "BOTTOM")
-				if isHoriz then
-					autoOuter = (horizCount == 0) and 0 or 0.48
-					horizCount = horizCount + 1
-				else
-					autoOuter = (sideCount == 0) and 0 or (sideCount == 1 and 0.56 or 1.08)
-					sideCount = sideCount + 1
-				end
-			else
-				autoOuter = 0
-			end
-		end
-		AuraEngine.registerRule(r, latestSettings, autoOuter)
+		AuraEngine.registerRule(r, latestSettings, nextOuter(r, eff, counts))
 	end
 
 	for _, r in ipairs(ns.RULES) do
@@ -906,9 +920,15 @@ function AuraEngine.applySettings(settings)
 	anchor:SetPoint("CENTER", UIParent, "CENTER", ox, oy)
 	anchor:SetSize(math.floor(spread * 1.44 + 0.5), math.floor(spread * 1.50 + 0.5))
 
+	-- A rule that was moved to another side stands where it would after a reload
+	local counts = {}
 	for _, id in ipairs(entryOrder) do
 		local entry = entries[id]
-		if entry then applyEntry(entry, latestSettings) end
+		if entry then
+			local eff = P.effectiveRule(entry.raw, latestSettings.rules and latestSettings.rules[id])
+			entry.autoOuter = nextOuter(entry.raw, eff, counts)
+			applyEntry(entry, latestSettings)
+		end
 	end
 
 	updateContainerAlpha()

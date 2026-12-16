@@ -610,7 +610,8 @@ end
 local SIDE_LAYERS  = { 1, 2, 3 }
 local HORIZ_LAYERS = { 1, 2 }
 
-function Parser.assignSlots(activations)
+-- `elsewhere(art, position)`: true for the pictures with a place of their own (Parser.ownPictures); they take no slot.
+function Parser.assignSlots(activations, elsewhere)
 	local slots = {} -- slotKey (e.g. "LEFT_1", "RIGHT_1", "LEFT_2", "TOP_1") -> activation
 	if type(activations) ~= "table" then return slots end
 
@@ -639,7 +640,7 @@ function Parser.assignSlots(activations)
 
 	for i = 1, #activations do
 		local act = activations[i]
-		if act.showOverlay then
+		if act.showOverlay and not (elsewhere and elsewhere(act.art, act.position)) then
 			local pos = act.position
 			if pos == "BOTH" then
 				claimBoth(act)
@@ -674,10 +675,56 @@ end
 -- How big the on-screen group is. Returns the pictures' scale, the share by which everything between and around them
 -- (gaps, countdowns) grows with it, and the spread at that size. `overlayScaleBase` is the Scale at which the spread and
 -- the timer size in the settings were chosen: 1, or the Scale a profile had when Scale still grew the pictures only.
-function Parser.overlaySize(settings)
-	local scale = clampScale(settings.overlayScale)
+-- `size`: another scale than the group's.
+function Parser.overlaySize(settings, size)
+	local scale = clampScale(size or settings.overlayScale)
 	local grow = scale / clampScale(settings.overlayScaleBase)
 	return scale, grow, (tonumber(settings.overlaySpread) or 128) * grow
+end
+
+-- The order of the Live Buff Catcher. What is on you now comes first: procs, the newest on top, then the long buffs, the
+-- longest on top (world buffs before your own armor). After those what was seen before, procs first.
+function Parser.catcherOrder(a, b)
+	if a.onYou ~= b.onYou then return a.onYou end
+	if a.shortProc ~= b.shortProc then return a.shortProc end
+	if a.onYou and not a.shortProc and a.duration ~= b.duration then return a.duration > b.duration end
+	if a.gainedAt ~= b.gainedAt then return a.gainedAt > b.gainedAt end
+	if a.name ~= b.name then return a.name < b.name end
+	return (a.spellId or 0) < (b.spellId or 0)
+end
+
+-- The pictures with a place of their own: the game's frames with a buff's icon in them (`isFrame(art, position)`).
+-- Returns { id, rule, nth } for each that this class can see. `nth` counts them at the top and at the bottom.
+function Parser.ownPictures(rules, customRules, settings, class, isFrame)
+	local list, count = {}, { TOP = 0, BOTTOM = 0 }
+	local function add(raw)
+		if raw.class and raw.class ~= class and raw.class ~= "ALL" then return end
+		local rule = preparedRule(raw, settings.rules and settings.rules[raw.id])
+		if not (rule.enabled and rule.showOverlay and isFrame(rule.art, rule.position)) then return end
+		if rule.category == "burst" and settings.showBurst == false then return end
+		count[rule.position] = count[rule.position] + 1
+		list[#list + 1] = { id = raw.id, rule = rule, nth = count[rule.position] }
+	end
+	for _, raw in ipairs(rules) do add(raw) end
+	for _, raw in ipairs(type(customRules) == "table" and customRules or {}) do add(raw) end
+	return list
+end
+
+-- Where such a picture stands until it is moved: over the group's own picture at the top (under it at the bottom), the
+-- next ones further out. From the middle of the screen to its middle.
+function Parser.ownHome(settings, position, nth, size)
+	local scale, _, spread = Parser.overlaySize(settings)
+	local away = spread * 0.75 + (74 + (nth - 1) * 95) * scale + 59 * size
+	return settings.overlayOffsetX or 0, (settings.overlayOffsetY or 0) + (position == "BOTTOM" and -away or away)
+end
+
+-- Where it is, its size, and whether it was given a place. Without one it stays with the group.
+function Parser.ownPlace(settings, id, position, nth)
+	local size = clampScale(settings.ownSizes and settings.ownSizes[id] or settings.overlayScale)
+	local at = settings.ownPlaces and settings.ownPlaces[id]
+	if at then return at.x, at.y, size, true end
+	local x, y = Parser.ownHome(settings, position, nth, size)
+	return x, y, size, false
 end
 
 -- Pure session proc analytics helpers.

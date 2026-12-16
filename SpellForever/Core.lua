@@ -8,7 +8,7 @@ ns.Core = Core
 
 local db
 local LOG_MAX = 400
-local RECENT_AURA_MAX = 24
+local RECENT_AURA_MAX = 40
 local lastBlockedSay = -1000
 local lastSoundAt = -1000
 
@@ -35,12 +35,12 @@ local resolvedNames = {}     -- [ruleId] = { [normLocalizedName] = true }
 local resolvedGlowNames = {} -- [ruleId] = { [normLocalizedName] = true }
 local activePrev = {}        -- [ruleId] = { triggeredAt, expires, name }
 local sessionStats = {}      -- [ruleId] = stat entry
-local recentAuras = {}       -- newest-first list of recently observed buffs/procs for 1-click Catcher!
+local recentAuras = {}       -- what is on you now, then what was seen before (Parser.catcherOrder), for the 1-click Catcher!
 local testMode = false
 local previewClass = nil
 local previewFrozen = true
-local previewDragGuide = false
 local singlePreviewId = nil
+local ownPictures, ownRanks = {}, {} -- the frames with a buff's icon that can show (Parser.ownPictures), and [rule id] = nth
 local editExamples = nil     -- the game's Edit Mode is open: what stands in for the procs (see buildEditExamples)
 local currentActivations = {}
 local combatFlag = false
@@ -81,7 +81,6 @@ function Core.sessionStats() return sessionStats end
 function Core.recentAuras() return recentAuras end
 function Core.isTestMode() return testMode end
 function Core.isPreviewFrozen() return previewFrozen end
-function Core.isPreviewDragGuide() return previewDragGuide end
 function Core.activeActivations() return currentActivations end
 
 -- ---------------------------------------------------------------------------------------------
@@ -765,49 +764,53 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Live Buff Catcher (captures player buffs/procs seen during gameplay for 1-click custom rules!)
 
-local function recordRecentAuras(buffs, debuffs)
-	local t = now()
-	local function ingest(list, triggerType)
-		for i = 1, #list do
-			local a = list[i]
-			if a.name and a.name ~= "" then
-				local dur = a.duration or 0
-				local isShortProc = (dur > 0 and dur <= 180)
-				local key = tostring(a.spellId or P.normName(a.name))
-				local foundIdx = nil
-				for j = 1, #recentAuras do
-					if recentAuras[j].key == key then foundIdx = j; break end
-				end
-				-- Avoid letting permanent/long buffs (Arcane Intellect, Fortitude) overwrite short combat procs at top!
-				if (not isShortProc) and foundIdx then
-					recentAuras[foundIdx].seenAt = t
-				else
-					local entry = {
-						key = key,
-						spellId = a.spellId,
-						name = a.name,
-						icon = a.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
-						duration = dur,
-						stacks = a.stacks or 0,
-						trigger = triggerType,
-						seenAt = t,
-						shortProc = isShortProc,
-					}
-					if foundIdx then table.remove(recentAuras, foundIdx) end
-					if isShortProc then
-						table.insert(recentAuras, 1, entry)
-					else
-						recentAuras[#recentAuras + 1] = entry
-					end
-					while #recentAuras > RECENT_AURA_MAX do
-						table.remove(recentAuras)
-					end
-				end
+local function recordAuras(list, triggerType, t)
+	local changed = false
+	for i = 1, #list do
+		local a = list[i]
+		if a.name and a.name ~= "" then
+			local key = a.spellId or P.normName(a.name)
+			local entry
+			for j = 1, #recentAuras do
+				if recentAuras[j].key == key then entry = recentAuras[j]; break end
 			end
+			if not entry then
+				entry = { key = key, spellId = a.spellId, name = a.name, duration = 0, trigger = triggerType, shortProc = false }
+				recentAuras[#recentAuras + 1] = entry
+			end
+			entry.icon = a.icon or entry.icon or "Interface\\Icons\\INV_Misc_QuestionMark"
+			entry.stacks = a.stacks or 0
+			local duration = a.duration or 0
+			if duration > 0 and duration ~= entry.duration then -- (0 also when the game hides it)
+				entry.duration, entry.shortProc = duration, duration <= 180
+				changed = true
+			end
+			if not entry.wasOnYou and not entry.onYou then
+				entry.gainedAt = t
+				changed = true
+			end
+			entry.onYou = true
 		end
 	end
-	ingest(buffs, "buff")
-	ingest(debuffs, "debuff")
+	return changed
+end
+
+-- `hidden`: how many auras the game did not let us read. Then one that is missing may still be there.
+local function recordRecentAuras(buffs, debuffs, hidden)
+	local t = now()
+	for i = 1, #recentAuras do
+		local entry = recentAuras[i]
+		entry.wasOnYou = entry.onYou
+		if hidden == 0 then entry.onYou = false end
+	end
+	local changed = recordAuras(buffs, "buff", t)
+	changed = recordAuras(debuffs, "debuff", t) or changed
+	for i = 1, #recentAuras do
+		if recentAuras[i].wasOnYou and not recentAuras[i].onYou then changed = true end
+	end
+	if not changed then return end
+	table.sort(recentAuras, P.catcherOrder)
+	for i = #recentAuras, RECENT_AURA_MAX + 1, -1 do recentAuras[i] = nil end
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -924,12 +927,18 @@ end
 -- `strip`: what the proc strip shows meanwhile.
 local function buildEditExamples()
 	local sides, crowns = rulesBySide(playerClass)
-	local side, crown = sides[1] and sides[1].art, crowns[1] and crowns[1].art
+	local side, crown = sides[1] and sides[1].art, nil
+	for _, rule in ipairs(crowns) do
+		if not crown and not ns.isIconFrame(rule.art, rule.position) then crown = rule.art end
+	end
+	crown = crown or side
+	if ns.isIconFrame(crown, "TOP") then crown = ns.SIDE_FOR_CROWN[crown] end -- (those are not in the group)
 	local list = { strip = buildShowcase(playerClass, true) }
-	for i, position in ipairs({ "BOTH", "TOP", "BOTTOM" }) do
-		list[i] = {
-			id = "edit_" .. position,
-			art = (position == "BOTH") and (side or crown) or (crown or side),
+	local function add(id, art, position, icon)
+		list[#list + 1] = {
+			id = id,
+			art = art,
+			icon = icon,
 			position = position,
 			stacks = 0,
 			remaining = 12.0,
@@ -938,6 +947,12 @@ local function buildEditExamples()
 			noDrain = true,
 			showOverlay = true,
 		}
+	end
+	add("edit_BOTH", side or crown, "BOTH")
+	add("edit_TOP", crown, "TOP")
+	add("edit_BOTTOM", crown, "BOTTOM")
+	for _, own in ipairs(ownPictures) do
+		add(own.id, own.rule.art, own.rule.position, Core.getRuleIcon(own.rule))
 	end
 	return list
 end
@@ -1136,7 +1151,7 @@ function Core.evaluate(forceCombat)
 			auraCache.locked = locked
 			markAurasDirty()
 		end
-		if refreshPlayerAuras(t) then recordRecentAuras(auraCache.buffs, auraCache.debuffs) end
+		if refreshPlayerAuras(t) then recordRecentAuras(auraCache.buffs, auraCache.debuffs, lastAuraSecretCount) end
 		local buffs, debuffs = auraCache.buffs, auraCache.debuffs
 
 		local tExists, tHostile, tDead, tHpPct, tCreature = readTargetState()
@@ -1209,7 +1224,7 @@ function Core.evaluate(forceCombat)
 	currentActivations = activations
 
 	if ns.Overlay and ns.Overlay.render then
-		ns.Overlay.render(activations, db, keybindOf, isPreview, isPreview and previewDragGuide, examples)
+		ns.Overlay.render(activations, db, keybindOf, isPreview, examples)
 	end
 	if ns.CursorHUD and ns.CursorHUD.render then
 		local mousePreview = isPreview or ((not inCombat) and ns.UI and ns.UI.isMouseTabOpen and ns.UI.isMouseTabOpen()) or false
@@ -1223,17 +1238,24 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Public Actions & Rule Management
 
+-- The frames with a buff's icon in them, each with a place of its own: { id, rule, nth }
+function Core.ownPictures() return ownPictures end
+function Core.ownRank(ruleId) return ownRanks[ruleId] or 1 end
+
+local function findOwnPictures()
+	ownPictures = P.ownPictures(ns.RULES, db.customRules, db, playerClass, ns.isIconFrame)
+	wipe(ownRanks)
+	for _, own in ipairs(ownPictures) do ownRanks[own.id] = own.nth end
+end
+
 function Core.changed()
 	if not db then return end
+	findOwnPictures()
 	if db.enabled == false and (testMode or singlePreviewId) then
 		testMode = false
 		previewClass = nil
-		previewDragGuide = false
 		singlePreviewId = nil
 		if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
-	end
-	if db.stripLocked or db.stripEnabled == false then
-		previewDragGuide = false
 	end
 	if ns.Overlay and ns.Overlay.applySettings then
 		ns.Overlay.applySettings(db)
@@ -1271,16 +1293,6 @@ function Core.togglePreviewFreeze()
 	Core.setPreviewFrozen(not previewFrozen)
 end
 
-function Core.togglePreviewDragGuide()
-	previewDragGuide = not previewDragGuide
-	if previewDragGuide and db then
-		if db.stripLocked then db.stripLocked = false end
-		if db.stripEnabled == false then db.stripEnabled = true end
-	end
-	Core.evaluate()
-	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
-end
-
 local function isCombatLockedForPreview()
 	return combatFlag
 		or (InCombatLockdown and InCombatLockdown())
@@ -1295,12 +1307,7 @@ function Core.setTestMode(on, cls)
 	end
 	testMode = on and true or false
 	previewClass = testMode and cls or nil
-	if testMode then
-		previewFrozen = true
-		previewDragGuide = false
-	else
-		previewDragGuide = false
-	end
+	if testMode then previewFrozen = true end
 	singlePreviewId = nil
 	Core.evaluate()
 	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
@@ -1315,7 +1322,6 @@ function Core.stopPreview()
 	local wasActive = testMode or (singlePreviewId ~= nil)
 	testMode = false
 	previewClass = nil
-	previewDragGuide = false
 	singlePreviewId = nil
 	if wasActive then Core.evaluate() end
 	if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
@@ -1367,7 +1373,6 @@ function Core.previewRule(ruleId)
 	testMode = false
 	previewClass = nil
 	previewFrozen = true
-	previewDragGuide = false
 	singlePreviewId = ruleId
 	local raw = ns.RULE_BY_ID[ruleId]
 	if not raw and db and db.customRules then
@@ -1546,6 +1551,10 @@ function Core.removeCustomRule(ruleId)
 		if db.customRules[i].id == ruleId then
 			table.remove(db.customRules, i)
 			if db.rules then db.rules[ruleId] = nil end
+			db.ownPlaces[ruleId], db.ownSizes[ruleId] = nil, nil
+			for _, places in pairs(db.overlayPlaces) do
+				if type(places.own) == "table" then places.own[ruleId] = nil end
+			end
 			wipe(cdmCache)
 			if ns.AuraEngine and ns.AuraEngine.removeRule then
 				ns.AuraEngine.removeRule(ruleId)
@@ -1570,6 +1579,7 @@ function Core.resetPositions()
 	db.overlaySpread = 128
 	db.overlayScale = 1.0
 	db.overlayScaleBase = 1.0
+	db.ownPlaces, db.ownSizes = {}, {}
 	db.stripPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = -135 }
 	db.mainPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 40 }
 	if ns.UI and ns.UI.restoreMainPosition then ns.UI.restoreMainPosition() end
@@ -1758,12 +1768,6 @@ local function onSlash(raw)
 		end
 	elseif cmd == "ss" or cmd == "screenshot" or cmd == "sabitle" then
 		Core.toggleScreenshotMode()
-	elseif cmd == "lock" or cmd == "kilit" then
-		db.stripLocked = not db.stripLocked
-		Core.changed()
-		Print(db.stripLocked
-			and L("Aktif proc çubuğu kilitlendi.", "Active proc strip locked.")
-			or L("Aktif proc çubuğu kilidi açıldı (/sf test -> Çubuğu Taşı ile sürükleyebilirsiniz).", "Active proc strip unlocked (drag via /sf test -> Move Strip)."))
 	elseif cmd == "on" or cmd == "ac" then
 		db.enabled = true
 		Core.changed()
@@ -1830,8 +1834,8 @@ local function onSlash(raw)
 		end
 	else
 		Print(L(
-			"Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf scan (barları yeniden tara), /sf mouse (mouse HUD), /sf lock (çubuk kilidi), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log",
-			"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot mode), /sf scan (rescan action bars), /sf mouse (mouse HUD), /sf lock (strip lock), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log"
+			"Komutlar: /sf (pencere), /sf test (önizleme), /sf ss (temiz ekran görüntüsü), /sf scan (barları yeniden tara), /sf mouse (mouse HUD), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log",
+			"Commands: /sf (window), /sf test (preview), /sf ss (clean screenshot mode), /sf scan (rescan action bars), /sf mouse (mouse HUD), /sf on|off, /sf lang tr|en, /sf harf, /sf reset, /sf log"
 		))
 	end
 end
@@ -1899,6 +1903,7 @@ on("PLAYER_LOGIN", function()
 	if ns.Glow and ns.Glow.scanButtons then
 		ns.Glow.scanButtons()
 	end
+	findOwnPictures()
 	if ns.AuraEngine and ns.AuraEngine.init then
 		if ns.AuraEngine.init() then
 			ns.AuraEngine.setResolvedGlowNames(resolvedGlowNames)
@@ -2051,7 +2056,6 @@ on("PLAYER_LOGIN", function()
 		if testMode or singlePreviewId then
 			testMode = false
 			previewClass = nil
-			previewDragGuide = false
 			singlePreviewId = nil
 			if ns.UI and ns.UI.cancelPreviewForCombat then ns.UI.cancelPreviewForCombat() end
 		end
@@ -2151,12 +2155,6 @@ end
 
 _G.SpellForever_ToggleTest = function()
 	Core.togglePreview()
-end
-
-_G.SpellForever_ToggleLock = function()
-	if not db then return end
-	db.stripLocked = not db.stripLocked
-	Core.changed()
 end
 
 _G.SpellForever_OnAddonCompartmentClick = function()

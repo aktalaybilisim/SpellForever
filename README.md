@@ -6,6 +6,8 @@
 
 An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero-taint action bar glow engine, and **Comet Sparkle Mouse Cursor HUD** for World of Warcraft — crafted for **Mage** and **all other Classic/Forever classes**.
 
+**Moved and sized in the game's own Edit Mode:** the proc pictures as one group, the proc strip in a box of its own (`Esc > Edit Mode`).
+
 **Works across clients from one package:**
 
 | Game | Client | Download |
@@ -13,7 +15,7 @@ An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Version 0.1.5. Everything runs inside the game. No external desktop app and no internet connection required.
+Version 0.1.6. Everything runs inside the game. No external desktop app and no internet connection required.
 
 ---
 
@@ -56,9 +58,9 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 
 ### Live Visual Overlay Picker, Mouse HUD Studio & Settings UI
 
-| 4-Tab Visual Overlay Picker (Live Side Preview) | 4-Tab Visual Overlay Picker (Live Top Crown Preview) |
-|---|---|
-| <p align="center"><img src="media/shot_ui_picker_side.png" alt="Spell Forever Visual Overlay Picker Side"></p> | <p align="center"><img src="media/shot_ui_picker_top.png" alt="Spell Forever Visual Overlay Picker Top"></p> |
+| 5-Tab Visual Picker: the Buff's Own Icon in the Game's Frames |
+|---|
+| <p align="center"><img src="media/shot_ui_picker_icon.png" alt="Spell Forever picture picker, Buff Icon tab: 25 of the game's frames with the buff's icon in them"></p> |
 
 | Mouse HUD — 14 Cursor Ring & Core Styles | Mouse HUD — 12 Comet & Sparkle Trails |
 |---|---|
@@ -70,11 +72,11 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 
 ### One Group in the Game's Edit Mode
 
-<p align="center"><img src="media/gallery/13_edit_mode.jpg" alt="Spell Forever proc pictures as one box in the game's Edit Mode, with the Size setting"></p>
+<p align="center"><img src="media/gallery/12_settings.jpg" alt="Spell Forever proc pictures as one box in the game's Edit Mode, with the Size setting"></p>
 
-### 30 Native Organic Blizzard Overlays + 23 Custom Spell Forever VFX
+### 107 Pictures: the Game's Proc Art, Frames for the Buff's Own Icon, and Our Own
 
-<p align="center"><img src="media/asset_gallery.png" alt="Spell Forever 53-Overlay Catalog"></p>
+<p align="center"><img src="media/gallery/08_pictures.jpg" alt="Spell Forever pictures: the game's own proc art and its frames with the buff's icon in them"></p>
 
 ### 1-Click Class & Talent Spec Sets (Mage Frost / Fire / Arcane / Frostfire + All Classes)
 
@@ -88,10 +90,11 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 
 ## Features
 
-- **53 Selectable Overlays in a 4-Tab Visual Picker (Any Class -> Any Skill):**
-  - **30 Authentic Organic In-Game Blizzard Overlays** (16 Side Arcs + 14 Top/Bottom Arches loaded directly from WoW Forever's embedded `FileDataID`s with automatic local `.tga` fallback on Classic Era 1.15).
+- **107 Selectable Pictures in a 5-Tab Visual Picker (Any Class -> Any Skill):**
+  - **59 Authentic Organic In-Game Blizzard Overlays** (35 Side Arcs + 24 Top/Bottom Arches loaded directly from WoW Forever's embedded `FileDataID`s with automatic local `.tga` fallback on Classic Era 1.15).
+  - **25 of the Game's Extra Button Frames with the Buff's Own Icon in Them** (top or bottom; 18 of them on Classic Era 1.15 too).
   - **23 Custom Spell Forever VFX** (13 Vertical Side Arcs + 10 Creative Top/Bottom VFX including *Glacial Shatter Crest*, *Phoenix Solar Wings*, *Dalaran Astral Astrolabe*, *Frostfire Elemental Vortex*, *Crimson Reaper Blades*, *Seraphim Sunburst Halo*, *Emerald Spirit Wind*, *Cosmic Void Rift Eye*, *Maelstrom Lightning Arc*, and *Spectral Dragon Horns*).
-  - Click any skill's **Skill Art** button to browse all 53 cards visually, preview live on screen, and auto-protect aspect ratios so horizontal and vertical art never stretches or squishes.
+  - Click any skill's **Skill Art** button to browse all the cards visually, preview live on screen, and auto-protect aspect ratios so horizontal and vertical art never stretches or squishes.
 - **Native WoW Forever 1.60 / Midnight `AuraContainer` Engine:**
   - Uses Blizzard's native `Blizzard_AuraContainer` API in combat so **both player buffs** (*Fingers of Frost*, *Missile Barrage*, *Clearcasting*, *Wake of Fire*, etc.) **and target debuffs** (*Frostbite*, *Frost Nova*, *Freeze*, *Deep Freeze* -> Top Arch!) work even when combat auras are secret — with zero taint.
   - **Real-Time Draining Duration Mask (`Mask_V` / `Mask_H`):** Overlays smoothly drain proportionally as remaining duration ticks down.
@@ -101,8 +104,9 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 - **Concentric Spaced Multi-Layer Layout, Crisp Countdown Timers & 1-Click Spec Sets:** Multiple simultaneous side procs sit side-by-side in spaced concentric rings (`LEFT_1..3` / `RIGHT_1..3`) and stacked crowns (`TOP_1..2` / `BOTTOM_1..2`) without stealing each other's slots, with alternating Left/Right badge placement so simultaneous side timers never collide. Bold `FRIZQT__` countdown timers with a soft-feathered dark `Timer_Pill` halo and live **Timer Size** (`14px`–`40px`) stepper on the **Display** tab keep every second readable over any terrain. Every class also gets 1-click Spec Sets (*Frost*, *Fire*, *Arcane*, *Frostfire*, *Arms*, *Fury*, *Prot*, etc.) with distinct art per skill.
 - **Stance-Aware Reactive & Execute Windows:** Tracks `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) and `UNIT_SPELLCAST_SUCCEEDED` (never registers restricted `COMBAT_LOG_EVENT_UNFILTERED`) for exact 5-second windows on *Overpower*, *Revenge*, *Riposte*, *Counterattack*, and *Mongoose Bite* — including *Battle Stance* / *Defensive Stance* hints.
 - **Lightweight Universal Zero-Taint Action Bar Glow Engine (All Bar UIs + Native Secret-Safe Combat Glows):** 4 selectable animated glow styles (`Blizzard Glow`, `Pixel Chase`, `Autocast Sparkle`, `Soft Pulse`) automatically discovering buttons across **Blizzard**, **ElvUI**, **Bartender4**, **Dominos**, **FlareUI**, **DragonflightUI**, **Tukui**, **NDui**, **AzeriteUI**, **GW2_UI**, **ConsolePort**, **Neuron**, **Masque**-skinned bars, and conditional/ranked **Macros** (`[@mouseover,harm]`, `(Rank X)`, multi-clause `;`, `/use 13`). Powered natively inside `AuraContainer` on WoW Forever 1.60 so even secret target debuffs like **Frost Nova** / **Frostbite** immediately light up *Ice Lance*, *Cone of Cold*, *Deep Freeze*, and *Frostfire Bolt* on the very first cast in combat (including **Glow Only** mode) — anchored strictly to `UIParent`, never touching secure buttons, with zero FPS hit.
-- **Draggable Active Proc Strip, Live Buff Catcher & Session Analytics:** Crisp pixel-preset Active Proc Strip (`Small` / `Medium` / `Large`), 1-click Live Buff Catcher for custom WoW Forever procs/trinkets, and Session Proc Reaction Analytics (fired, used, expired, efficiency %, avg reaction time).
-- **Soft, Silky Animations & 100% Frozen Previews (`/sf ss`):** Smooth, slow-breathing animations across overlays, Mouse HUD, comet trails, and button glows, plus soft-feathered drain masks (`Mask_V` / `Mask_H`). Every preview mode (*Live Preview*, *Spec Set*, single-spell *Test*, *Visual Picker*, `/sf test`, `/sf ss`) stays 100% full and frozen until you stop it or enter combat, with a 1-click toggle for looping drain preview and strip dragging.
+- **Placed in the Game's Edit Mode:** `Esc > Edit Mode`, then click the **Spell Forever** box. All proc pictures and their countdowns move and grow as one group; the Active Proc Strip has a box of its own (place, size, left / center / right), and so has each Buff Icon frame (place, size). All snap to the grid, the middle of the screen and other frames, show examples while you place them, and keep a place for each Edit Mode layout.
+- **Active Proc Strip, Live Buff Catcher & Session Analytics:** Crisp pixel-preset Active Proc Strip (`Small` / `Medium` / `Large`), 1-click Live Buff Catcher for custom WoW Forever procs/trinkets (picture and slot can be changed at any time after adding), and Session Proc Reaction Analytics (fired, used, expired, efficiency %, avg reaction time).
+- **Soft, Silky Animations & 100% Frozen Previews (`/sf ss`):** Smooth, slow-breathing animations across overlays, Mouse HUD, comet trails, and button glows, plus soft-feathered drain masks (`Mask_V` / `Mask_H`). Every preview mode (*Live Preview*, *Spec Set*, single-spell *Test*, *Visual Picker*, `/sf test`, `/sf ss`) stays 100% full and frozen until you stop it or enter combat, with a 1-click toggle for looping drain preview.
 - **Forever Family UI + Bilingual EN/TR:** Native Blizzard portrait-framed 6-tab window (`Spells`, `Mouse HUD`, `Custom`, `Display`, `Stats`, `Settings`), draggable Minimap medallion, Addon Compartment, `Esc > Options > AddOns` entry, and full English & Turkish interface (`/sf lang tr` | `/sf lang en`, `/sf harf` for custom fonts).
 
 ---
@@ -146,6 +150,7 @@ Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic E
    - WoW Forever: `World of Warcraft\_forever_\Interface\AddOns\SpellForever`
    - Classic Era: `World of Warcraft\_classic_era_\Interface\AddOns\SpellForever`
 3. Restart the game, then open settings with `/sf` or click the Minimap medallion.
+4. To move the pictures or the proc strip, open the game's Edit Mode (`Esc > Edit Mode`) and drag the **Spell Forever** box.
 
 ---
 
@@ -154,22 +159,20 @@ Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic E
 | Command | Action |
 |---|---|
 | `/sf` or `/spellforever` | Open / close the main configuration window |
-| `/sf test` | Toggle 100% frozen live preview mode (with Freeze/Loop & Move Strip top bar) |
+| `/sf test` | Toggle 100% frozen live preview mode (with a Freeze/Loop top bar) |
 | `/sf ss` | Toggle spotless full-screen screenshot showcase mode (100% frozen, top bar hidden) |
 | `/sf scan` | Rescan action bars immediately across all third-party UI addons & macros |
 | `/sf mouse` | Toggle Mouse Cursor HUD on / off |
-| `/sf lock` | Lock / unlock the draggable Active Proc Strip |
 | `/sf on` / `/sf off` | Enable / disable Spell Forever |
 | `/sf lang tr` / `/sf lang en` | Switch interface language (Turkish / English) |
 | `/sf harf` | Toggle native Turkish letters (`ş ğ ı`) for custom fonts |
-| `/sf reset` | Reset overlay offsets and strip position to defaults |
+| `/sf reset` | Put the pictures, the strip and the settings window back to their first place and size |
 | `/sf debug` | Print live aura, `AuraEngine`, and Cooldown Manager diagnostics |
 | `/sf log` | Show recent action / block debug log entries |
 
 **Key Bindings (`Esc > Key Bindings > Spell Forever`):**
 - Open / close Spell Forever window
 - Toggle live overlay preview
-- Lock / unlock active proc strip
 
 ---
 

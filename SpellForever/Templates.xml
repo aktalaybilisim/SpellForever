@@ -20,6 +20,9 @@
 							<Layer level="ARTWORK">
 								<Texture parentKey="ghostTexture" setAllPoints="true"/>
 							</Layer>
+							<Layer level="ARTWORK" textureSubLevel="1">
+								<Texture parentKey="buffIcon" hidden="true"/>
+							</Layer>
 							<Layer level="OVERLAY">
 								<Texture parentKey="customTexture" setAllPoints="true">
 									<Animations>

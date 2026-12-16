@@ -132,12 +132,36 @@ for _, r in ipairs(ns.RULES) do
 	end
 end
 case(badArtCount, 0, "All built-in rules have canonical orientation-matched art")
-case(#ns.ART_STYLES, 53, "Catalog contains all 30 native Blizzard + 23 custom overlays")
+case(#ns.ART_STYLES, 107, "Catalog: 59 proc pictures of the game, 25 of its frames, 23 of our own")
+-- 4c. Every picture has its own id, a partner of the other kind, and something to show on Classic Era
+local seenId, seenFile, badArt, eraIcons = {}, {}, {}, 0
+for _, st in ipairs(ns.ART_STYLES) do
+	local pair = st.kind == "crown" and ns.SIDE_FOR_CROWN[st.id] or st.kind == "side" and ns.CROWN_FOR_ART[st.id]
+	local other = pair and artById[pair]
+	if seenId[st.id] or (st.fileId and seenFile[st.fileId]) or not other or other.kind == st.kind
+		or (st.fileId and not st.era and not ns.TEX[st.fallback]) or (st.icon and st.kind ~= "crown") then
+		badArt[#badArt + 1] = st.id
+	end
+	seenId[st.id] = true
+	if st.fileId then seenFile[st.fileId] = true end
+	if st.icon and ns.hasArt(st) then eraIcons = eraIcons + 1 end
+end
+case(table.concat(badArt, " "), "", "Every picture: own id, own file, a partner, a stand-in")
+case(eraIcons, 18, "Classic Era has 18 of the 25 frames")
+case(ns.resolveArtTexture("icon_light", "TOP"), 629198, "Classic Era draws a frame it has itself")
+case(ns.resolveArtTexture("icon_fire", "TOP"), ns.TEX.crown_fire, "Classic Era: a stand-in for a frame it lacks")
+case(ns.isIconFrame("icon_light", "BOTTOM"), true, "A frame holds the buff's icon at the top and the bottom")
+case(ns.isIconFrame("icon_light", "LEFT"), false, "... not on a side: its partner is there")
+case(ns.isIconFrame("icon_fire", "TOP"), false, "... and not in a stand-in")
+case(ns.isIconFrame("blizz_top_rime", "TOP"), false, "Other pictures have no icon")
 -- Classic Era fallback (no C_Secrets): blizz_frost resolves cleanly to local Arc_Frost path
 case(ns.resolveArtTexture("blizz_frost", "LEFT"), ns.TEX.frost, "Classic Era auto-falls back blizz_frost to local .tga")
 -- WoW Forever 1.60 (C_Secrets.GetSpellAuraSecrecy): blizz_frost resolves to native Blizzard FileDataID 449489!
 C_Secrets = { GetSpellAuraSecrecy = function() return 1 end }
 case(ns.resolveArtTexture("blizz_frost", "LEFT"), 449489, "WoW Forever resolves blizz_frost to native Blizzard FileDataID 449489")
+case(ns.resolveArtTexture("icon_fire", "TOP"), 4880073, "WoW Forever has every frame")
+case(ns.isIconFrame("icon_fire", "TOP"), true, "... with the buff's icon in it")
+case(ns.resolveArtTexture("icon_fire", "LEFT"), 449490, "... and its partner on the sides")
 case(ns.resolveArtTexture("blizz_top_rime", "TOP"), 450930, "WoW Forever resolves blizz_top_rime to native Blizzard FileDataID 450930")
 C_Secrets = nil
 
@@ -301,6 +325,52 @@ case(size(1.5, 1, 128), "1.500 1.500 192.0", "Group at 150%: the gaps grow with 
 case(size(1.4, 1.4, 200), "1.400 1.000 200.0", "A profile from before with Scale 1.4 keeps its gaps and countdowns")
 case(size(0.7, 1.4, 200), "0.700 0.500 100.0", "Half of that: half the gaps")
 case(size(9, nil, nil), "1.800 1.800 230.4", "Scale stays within 0.5 .. 1.8; missing settings have defaults")
+
+-- 9. The frames with a buff's icon in them: a place and a size of their own
+do
+	local isFrame = function(art, position) return art == "frame" and (position == "TOP" or position == "BOTTOM") end
+	local rules = {
+		{ id = "a", class = "MAGE", art = "frame", position = "TOP" }, { id = "b", class = "MAGE", art = "fire", position = "TOP" },
+		{ id = "c", class = "ROGUE", art = "frame", position = "TOP" }, { id = "d", class = "ALL", art = "frame", position = "BOTH" },
+	}
+	local custom = {
+		{ id = "e", class = "ALL", art = "frost", position = "BOTH" }, { id = "f", art = "frame", position = "BOTTOM" },
+		{ id = "g", class = "ALL", art = "frame", position = "TOP", defaultEnabled = false },
+	}
+	local function list(settings)
+		local out = {}
+		for i, own in ipairs(P.ownPictures(rules, custom, settings, "MAGE", isFrame)) do out[i] = own.id .. own.nth end
+		return table.concat(out, " ")
+	end
+	case(list({}), "a1 f1", "Own places: this class's frames at the top and the bottom, and nothing else")
+	case(list({ rules = { e = { art = "frame", position = "TOP" }, f = { showOverlay = false } } }), "a1 e2", "... after the player's own choices")
+
+	local s = { overlayOffsetX = 10, overlayOffsetY = -20, overlayScale = 1, overlaySpread = 128, ownPlaces = { q = { x = 300, y = 5 } }, ownSizes = { q = 1.5, r = 0.5 } }
+	case((string.format("%g %g %g", P.ownPlace(s, "z", "TOP", 1))), "10 209 1", "Never moved: over the group's own top picture")
+	case((string.format("%g %g %g", P.ownPlace(s, "z", "BOTTOM", 1))), "10 -249 1", "... or under the bottom one")
+	case((string.format("%g %g", P.ownPlace(s, "z", "TOP", 2))), "10 304", "... the next one further out")
+	case((string.format("%g %g %g", P.ownPlace(s, "r", "TOP", 1))), "10 179.5 0.5", "... a smaller one as near to the group")
+	case((string.format("%g %g %g", P.ownPlace(s, "q", "TOP", 1))), "300 5 1.5", "Moved: where it was put, in its own size")
+	case(select(4, P.ownPlace(s, "q", "TOP", 1)), true, "... and it no longer goes with the group")
+	local slots = P.assignSlots({ { id = "a", art = "frame", position = "TOP", showOverlay = true }, { id = "b", art = "fire", position = "TOP", showOverlay = true } }, isFrame)
+	case(slots.TOP_1.id, "b", "A frame with its own place takes no slot of the group")
+end
+
+-- 10. The order of the Live Buff Catcher
+do
+	local function e(name, onYou, duration, gainedAt)
+		return { name = name, onYou = onYou, duration = duration, shortProc = duration > 0 and duration <= 180, gainedAt = gainedAt }
+	end
+	local list = {
+		e("old proc", false, 10, 5), e("mount", true, 0, 9), e("armor", true, 1800, 9), e("gone long", false, 3600, 8), e("warchief", true, 3600, 2),
+		e("new proc", false, 15, 7), e("rallying cry", true, 7200, 1), e("shield", true, 60, 3), e("trinket", true, 20, 6),
+	}
+	table.sort(list, P.catcherOrder)
+	local names = {}
+	for i, x in ipairs(list) do names[i] = x.name end
+	case(table.concat(names, ", "), "trinket, shield, rallying cry, warchief, armor, mount, new proc, old proc, gone long",
+		"Catcher: on you first (procs, then the longest), then what was seen before")
+end
 
 print(bad == 0 and "ALL UNIT CASES PASS" or (bad .. " UNIT CASE(S) FAILED"))
 if bad > 0 then error("unit cases failed") end

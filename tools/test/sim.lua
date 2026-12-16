@@ -63,6 +63,8 @@ local function frameMethod(k)
 	if k == "UnregisterEvent" then return function(self, ev) if self._events then self._events[ev] = nil end end end
 	if k == "CreateTexture" or k == "CreateFontString" or k == "CreateAnimationGroup" or k == "CreateMaskTexture" then return function() return frameStub() end end
 	if k == "SetText" then return function(self, s) self._text = s end end
+	if k == "SetTexture" then return function(self, t) self._tex = t end end
+	if k == "SetTexCoord" then return function(self, ...) self._uv = { ... } end end
 	if k == "GetText" then return function(self) return self._text end end
 	if k == "SetAttribute" then return function(self, a, v) self["@" .. a] = v end end
 	if k == "GetAttribute" then return function(self, a) return self["@" .. a] end end
@@ -95,6 +97,7 @@ local function frameMethod(k)
 	end end
 	if k == "GetSize" then return function(self) return self._w or 36, self._h or 36 end end
 	if k == "GetScale" then return function() return 1 end end
+	if k == "SetScale" then return function(self, v) self._scale = v end end
 	if k == "SetFont" then return function(self, _, size) self._fontSize = size end end
 	if k == "SetFontObject" then return function(self, f) self._fontObj = f end end
 	if k == "SetFrameStrata" then return function(self, s) self._strata = s end end
@@ -442,6 +445,44 @@ expectNoCombatViolations("zero combat lockdown violations while glowing protecte
 
 -- Scenario 2: Live Buff Catcher captures recent buffs & creates 1-click custom rule
 expect(#ns.Core.recentAuras() >= 2, "Live Buff Catcher recorded Hot Streak and Fingers of Frost")
+do
+	-- World buffs are not pushed off the list by the procs of a fight
+	local fight = fakeBuffs
+	fakeBuffs = {}
+	for i = 1, 6 do fakeBuffs[i] = { spellId = 99200 + i, name = "Sim Proc " .. i, icon = "p", applications = 0, duration = 10 + i, expirationTime = clock + 10 } end
+	fakeBuffs[7] = { spellId = 16609, name = "Warchief's Blessing", icon = "wb", applications = 0, duration = 3600, expirationTime = clock + 3000 }
+	fakeBuffs[8] = { spellId = 22888, name = "Rallying Cry of the Dragonslayer", icon = "rc", applications = 0, duration = 7200, expirationTime = clock + 7000 }
+	fire("UNIT_AURA", "player")
+	local worldBuffs = { fakeBuffs[7], fakeBuffs[8] }
+	fakeBuffs = worldBuffs
+	clock = clock + 2
+	fire("UNIT_AURA", "player")
+	local recent = ns.Core.recentAuras()
+	expect(recent[1].name == "Rallying Cry of the Dragonslayer" and recent[2].name == "Warchief's Blessing" and recent[3].shortProc and not recent[3].onYou,
+		"world buffs on you come before the procs that are over")
+	local first = recent[1]
+	fire("UNIT_AURA", "player")
+	expect(ns.Core.recentAuras()[1] == first and #recent >= 10, "read again: the same entries, nothing lost")
+	fakeBuffs = { { spellId = SECRET_NUM, name = SECRET_STR, duration = SECRET_NUM, expirationTime = SECRET_NUM } }
+	fire("UNIT_AURA", "player")
+	expect(ns.Core.recentAuras()[1] == first, "auras the game hides do not push them down")
+
+	local function buttonOf(match)
+		for _, f in ipairs(frames) do if rawget(f, "entry") and f:IsVisible() and f.entry.name:find(match, 1, true) then return f end end
+	end
+	ns.UI.openTab(3)
+	local row = buttonOf("Rallying Cry")
+	expect(row and row.text:GetText():find("(2h)", 1, true) and buttonOf("Warchief"):IsShown(), "the Custom tab shows them, with the hours")
+	expect(not buttonOf("Sim Proc 6"), "more than five: the rest is on the next page")
+	row._OnMouseWheel(row, -1)
+	expect(buttonOf("Sim Proc 6") and not buttonOf("Rallying Cry"), "the wheel turns the page")
+	for _ = 1, 20 do row._OnMouseWheel(row, -1) end
+	for _ = 1, 20 do row._OnMouseWheel(row, 1) end
+	expect(buttonOf("Rallying Cry"), "and back, never past the ends")
+	ns.UI.toggle()
+	fakeBuffs = fight
+	fire("UNIT_AURA", "player")
+end
 local added = ns.Core.addCustomRule({ name = "Trinket Power", auraInput = "99123, Trinket Power", position = "TOP", art = "arcane" })
 expect(added ~= nil and #ns.Core.db().customRules == 1, "Custom rule added cleanly")
 
@@ -555,10 +596,36 @@ expect(ns.Core.db().rules.mage_shatter_frozen.art == "blizz_top_impact", "Mage F
 expect(ns.Core.applySpecSet("MAGE", "frost") == true, "1-click Mage Frost Spec Set applies cleanly")
 expect(ns.Core.db().rules.mage_shatter_frozen.art == "blizz_top_rime", "Mage Frost Set assigns authentic WoW Rime frost top arch to Frostbite")
 
--- Cross-class Visual Overlay Picker: 4 tabs (30 native WoW + 23 custom VFX)
+-- Cross-class Visual Overlay Picker, as WoW Forever builds it: 5 tabs
+C_Secrets = { GetSpellAuraSecrecy = function() return 1 end }
 ns.UI.openRuleArtPicker("mage_fingers_of_frost")
+C_Secrets = nil
 expect(_G.SpellForeverArtPicker and _G.SpellForeverArtPicker:IsShown() == true, "Visual Overlay Picker opens for Mage Fingers of Frost")
-expect(#_G.SpellForeverArtPicker.allCards == 53, "Picker exposes all 53 overlays across 4 tabs (30 native WoW + 23 custom)")
+expect(#_G.SpellForeverArtPicker.allCards == #ns.ART_STYLES and #_G.SpellForeverArtPicker.tabBtns == 5, "Picker shows every picture, in 5 tabs")
+do
+	local p = _G.SpellForeverArtPicker
+	local box = place(p)
+	local function edges(f)
+		local r = place(f)
+		return r[1] - r[3] / 2, r[1] + r[3] / 2, r[2] - r[4] / 2, r[2] + r[4] / 2
+	end
+	local cards = {}
+	for _, c in ipairs(p.allCards) do cards[#cards + 1] = c end
+	for _, b in ipairs(p.tabBtns) do cards[#cards + 1] = b end
+	local bad = {}
+	for i, a in ipairs(cards) do
+		local l, r, b, t = edges(a)
+		if l < box[1] - box[3] / 2 + 8 or r > box[1] + box[3] / 2 - 8 or b < box[2] - box[4] / 2 + 8 then bad[#bad + 1] = tostring(a.artId or a._text) end
+		for j = i + 1, #cards do
+			local o = cards[j]
+			if not a.artId or not o.artId or a.groupId == o.groupId then
+				local l2, r2, b2, t2 = edges(o)
+				if l < r2 and l2 < r and b < t2 and b2 < t then bad[#bad + 1] = tostring(a.artId or a._text) .. "/" .. tostring(o.artId or o._text) end
+			end
+		end
+	end
+	expect(#bad == 0, "every card and tab fits in the picker, none over another " .. table.concat(bad, " "))
+end
 local holyCard, execCrownCard
 for _, card in ipairs(_G.SpellForeverArtPicker.sideCards) do
 	if card.artId == "holy" then holyCard = card end
@@ -578,6 +645,87 @@ expect(ns.Core.db().rules.mage_fingers_of_frost.art == nil, "Default button clea
 expect(ns.Core.isPreviewActive() == true and ns.Core.isPreviewFrozen() == true, "ArtPicker preview stays 100% frozen while picker is open")
 _G.SpellForeverArtPicker:Hide()
 expect(ns.Core.isPreviewActive() == false, "Closing ArtPicker cleanly ends its pinned preview")
+
+-- The Custom tab: picture and slot of a rule that was added before
+do
+	local db = ns.Core.db()
+	for _ = 2, 5 do ns.Core.addCustomRule({ name = "Filler", auraInput = "99200", position = "BOTH", art = "frost" }) end
+	ns.UI.openTab(3)
+	for _, f in ipairs(frames) do
+		if f._text == "+ Add" or f._text == "+ Ekle" then f._OnClick(f) break end
+	end
+	expect(#db.customRules == 6, "a buff is added with one click")
+	local mine = db.customRules[6]
+	local row
+	for _, f in ipairs(frames) do
+		if rawget(f, "artBtn") and not rawget(f, "chk") and rawget(f, "ruleId") == mine.id then row = f end
+	end
+	expect(row ~= nil and row:IsShown(), "the list turns to the new rule")
+	local function eff() return ns.Parser.effectiveRule(mine, db.rules[mine.id]) end
+
+	local seen = {}
+	for _ = 1, #ns.POSITIONS do
+		row.posBtn._OnClick(row.posBtn)
+		local e = eff()
+		local st, horiz = ns.ART_BY_ID[e.art], e.position == "TOP" or e.position == "BOTTOM"
+		seen[e.position] = true
+		expect(e.position == "NONE" or (st.kind == "crown") == horiz, "Slot: " .. e.position .. " with a picture made for it")
+	end
+	expect(seen.BOTH and seen.LEFT and seen.RIGHT and seen.TOP and seen.BOTTOM and seen.NONE, "Slot goes through every place")
+
+	row.artBtn._OnClick(row.artBtn)
+	local picker, card = _G.SpellForeverArtPicker, nil
+	expect(picker:IsShown(), "Art opens the picker for the saved rule")
+	for _, c in ipairs(picker.allCards) do if c.artId == "icon_light" then card = c end end
+	local icon = ns.Core.getRuleIcon(eff())
+	for _, b in ipairs(picker.tabBtns) do if b.groupId == "icon" then b._OnClick(b) end end
+	card._OnClick(card)
+	expect(eff().art == "icon_light" and eff().position == "TOP", "a frame for the icon goes to the top")
+	expect(card.buffIcon._tex == icon and icon ~= nil, "its card shows the buff's own icon")
+
+	local slot, ownFrame = {}, nil
+	for _, f in ipairs(frames) do
+		if rawget(f, "slotKey") then slot[f.slotKey] = f end
+		if rawget(f, "own") == mine.id then ownFrame = f end
+	end
+	expect(ownFrame and ownFrame:IsShown() and ownFrame.tex._tex == 629198 and not slot.TOP_1:IsShown(), "the frame is on the screen, in no slot of the group")
+	expect(ownFrame.buffIcon:IsShown() and ownFrame.buffIcon._tex == icon, "with the buff's own icon in it")
+	ns.Core.setRuleOverride(mine.id, "position", "BOTTOM")
+	slot.BOTTOM_1._parent._OnUpdate(slot.BOTTOM_1._parent, 0.1)
+	expect(ownFrame:IsShown() and place(ownFrame)[2] < -200 and ownFrame.tex._uv[3] == 0, "at the bottom it is not upside down")
+	ns.Core.setRuleOverride(mine.id, "art", "crown_fire")
+	slot.BOTTOM_1._parent._OnUpdate(slot.BOTTOM_1._parent, 0.1)
+	expect(not ownFrame:IsShown() and slot.BOTTOM_1:IsShown() and slot.BOTTOM_1.tex._uv[3] == 1, "another picture: no icon, in the group, turned over as before")
+	ns.Core.setRuleOverride(mine.id, "art", "icon_light")
+
+	-- A long buff that is nearly over: its frame is as whole as in the first second, a glow has drained
+	ns.Core.stopPreview()
+	local long = ns.Core.addCustomRule({ name = "Sim Long Buff", auraInput = "99001", art = "icon_light", position = "TOP" })
+	fakeBuffs = { { spellId = 99001, name = "Sim Long Buff", icon = "a", applications = 0, duration = 3600, expirationTime = clock + 500 } }
+	fire("UNIT_AURA", "player")
+	local longFrame
+	for _, f in ipairs(frames) do if rawget(f, "own") == long.id then longFrame = f end end
+	local screen = longFrame._parent
+	screen._OnUpdate(screen, 0.1)
+	expect(longFrame:IsShown() and not longFrame.ghostTex:IsShown() and not longFrame.maskAttached, "a long buff nearly over: its frame is still whole")
+	ns.Core.setRuleOverrides(long.id, { art = "crown_fire", position = "TOP" })
+	screen._OnUpdate(screen, 0.1)
+	expect(slot.TOP_1:IsShown() and slot.TOP_1.ghostTex:IsShown() and not longFrame:IsShown(), "a glow drains as before")
+	fakeBuffs = {}
+	ns.Core.removeCustomRule(long.id)
+	fire("UNIT_AURA", "player")
+	picker:Hide()
+	expect(_G.SpellForeverMain:IsShown(), "closing the picker brings the window back")
+	ns.UI.refresh() -- (the page's OnShow, which the game fires with the window's)
+	expect(row.artBtn._text:find("Holy Light") or row.artBtn._text:find("Kutsal"), "the row names the new picture")
+	db.ownPlaces[mine.id], db.ownSizes[mine.id] = { x = 1, y = 2 }, 1.2
+	db.overlayPlaces.Test = { own = { [mine.id] = { x = 1, y = 2 } } }
+	for i = #db.customRules, 2, -1 do ns.Core.removeCustomRule(db.customRules[i].id) end
+	expect(db.rules[mine.id] == nil and db.ownPlaces[mine.id] == nil and db.ownSizes[mine.id] == nil and next(db.overlayPlaces.Test.own) == nil,
+		"a removed rule leaves no settings behind")
+	db.overlayPlaces.Test = nil
+	ns.UI.toggle()
+end
 
 ns.Core.db().cursorStyle = "nova_flare"
 ns.Core.db().cursorTrail = "rainbow_comet"
@@ -623,7 +771,19 @@ fire("PLAYER_REGEN_ENABLED")
 SlashCmdList["SPELLFOREVER"]("test")
 expect(ns.Core.isTestMode() == true, "/sf test enables live preview mode")
 expect(ns.Core.isPreviewFrozen() == true, "Live preview starts FROZEN (100% full, zero drain) for easy screenshots")
-expect(ns.Core.isPreviewDragGuide() == false, "Live preview hides strip drag guide by default for spotless screenshots")
+expect(SpellForeverProcStrip._OnDragStart == nil, "the proc strip has no drag of its own")
+do
+	local has = {}
+	for _, f in ipairs(frames) do
+		local s = f.GetText and f:GetText()
+		if type(s) == "string" then has[s] = true end
+	end
+	expect(has["Timer Size"] or has["Süre Yazi Boyutu"], "the Display tab is built")
+	for _, s in ipairs({ "Offset X", "Offset Y", "Lock Position (disable dragging)", "Reset Positions", "Move Strip",
+		"Yatay Kaydirma X", "Dikey Kaydirma Y", "Konumu Kilitle (sürüklemeyi kapat)", "Konumlari Sifirla", "Çubugu Tasi" }) do
+		expect(not has[s], "no place setting of our own: " .. s)
+	end
+end
 expect(ns.Overlay.getVisibleSlotCount() >= 3, "Live preview renders balanced Mage side + top crown showcase")
 do
 	local a1 = ns.Core.activeActivations()[1]
@@ -639,9 +799,6 @@ do
 	expect(ns.Core.isPreviewFrozen() == false, "Clicking Freeze toggle switches to looping live drain demo")
 	local aLive = ns.Core.activeActivations()[1]
 	expect(aLive and aLive.loopDrain == true and not aLive.frozen, "Unfrozen live preview loops drain smoothly")
-	-- Toggle strip drag guide on & verify strip becomes draggable
-	ns.Core.togglePreviewDragGuide()
-	expect(ns.Core.isPreviewDragGuide() == true, "Move Strip button enables drag guide cleanly on demand")
 end
 SlashCmdList["SPELLFOREVER"]("test")
 expect(ns.Core.isTestMode() == false, "/sf test again stops preview")
@@ -757,6 +914,8 @@ do
 				appBar.customTexture = frameStub()
 				appBar.customTexture.pulse = frameStub()
 				appBar.ghostTexture = frameStub()
+				appBar.buffIcon = frameStub()
+				appBar.buffIcon:Hide()
 				appBar.durationMask = frameStub()
 				appBar.durationText = frameStub()
 				btn.pulsableItem = { applicationBar = appBar, spentGhost = frameStub() }
@@ -780,7 +939,7 @@ do
 		Parser = ns.Parser, Glow = ns.Glow, RULES = ns.RULES, TEX = ns.TEX,
 		CROWN_FOR_ART = ns.CROWN_FOR_ART, SIDE_FOR_CROWN = ns.SIDE_FOR_CROWN,
 		ART_BY_ID = ns.ART_BY_ID, hasNativeBlizzOverlays = ns.hasNativeBlizzOverlays,
-		resolveArtTexture = ns.resolveArtTexture,
+		resolveArtTexture = ns.resolveArtTexture, isIconFrame = ns.isIconFrame, placeBuffIcon = ns.placeBuffIcon, Core = ns.Core,
 	}
 	aeChunk(ADDON, aeNs)
 	expect(aeNs.AuraEngine.init() == true, "Native AuraEngine activates cleanly on WoW Forever 1.60 / Midnight")
@@ -826,6 +985,54 @@ do
 	inCombat = false
 
 	expect(pCont.editModePreviewEnabled == false and tCont.editModePreviewEnabled == false, "the game's made-up auras of Edit Mode are off in our containers: real procs show in a fight")
+
+	-- The buff's own icon in a frame, and a rule that moved to another side, in the game's own half
+	do
+		local db = ns.Core.db()
+		local bar = fofA.btn.pulsableItem.applicationBar
+		expect(not bar.buffIcon:IsShown(), "no icon in a side picture")
+		ns.Core.setRuleOverrides("mage_fingers_of_frost", { art = "icon_fel", position = "BOTTOM" })
+		aeNs.AuraEngine.applySettings(db)
+		expect(bar.customTexture._tex == 1466424 and bar.customTexture._uv[3] == 0, "the game's half draws the frame, the right way up")
+		expect(bar.buffIcon:IsShown() and bar.buffIcon._tex == ns.Core.getRuleIcon(ns.RULE_BY_ID.mage_fingers_of_frost), "with the buff's icon")
+		local size = fofA.btn._w * 49 / 256
+		expect(math.abs(bar.buffIcon._w - size) < 0.01, "in the frame's size")
+		expect(not bar.durationMask:IsShown() and not bar.ghostTexture:IsShown(), "and whole to the end: it does not drain")
+		expect(math.abs(place(fofA.btn)[2] + 96 + 74 + 59) < 0.01 and place(fofA.btn)[1] == 0, "under the group's own bottom picture")
+		db.ownPlaces.mage_fingers_of_frost, db.ownSizes.mage_fingers_of_frost = { x = -410, y = 222 }, 1.5
+		db.overlayOffsetX, db.overlayOffsetY = 33, -44
+		aeNs.AuraEngine.applySettings(db)
+		local p = place(fofA.btn)
+		expect(math.abs(p[1] + 410) < 0.01 and math.abs(p[2] - 222) < 0.01 and p[3] == 354 and bar.durationText._fontSize == 33,
+			"moved in Edit Mode: there, in its own size, wherever the group is")
+		inCombat = true
+		db.ownPlaces.mage_fingers_of_frost = { x = 0, y = 0 }
+		aeNs.AuraEngine.applySettings(db)
+		expect(math.abs(place(fofA.btn)[1] + 410) < 0.01, "the game's half does not move in a fight")
+		expectNoCombatViolations("a place of its own: no protected call in a fight")
+		inCombat = false
+		db.ownPlaces, db.ownSizes, db.overlayOffsetX, db.overlayOffsetY = {}, {}, 0, 0
+		ns.Core.clearRuleOverride("mage_fingers_of_frost")
+		aeNs.AuraEngine.applySettings(db)
+		expect(not bar.buffIcon:IsShown() and fofA.btn._pt[4] == 0 and bar.durationMask:IsShown(), "back on the sides: no icon, next to the character, and it drains")
+
+		local function add(id, spell)
+			aeNs.AuraEngine.registerRule({ id = id, custom = true, class = "ALL", trigger = "buff", name = id, spellIds = { spell },
+				art = "frost", position = "BOTH" }, db, 0.56)
+		end
+		add("custom_sim1", 99300)
+		add("custom_sim2", 99301)
+		aeNs.AuraEngine.applySettings(db)
+		local a, b = pCont._slots.sf_custom_sim1_A.btn, pCont._slots.sf_custom_sim2_A.btn
+		expect(a._pt[4] == 0 and b._pt[4] < -60, "two new buffs on the sides stand next to each other, as after a reload")
+		db.rules.custom_sim1 = { position = "BOTTOM", art = "icon_light" }
+		aeNs.AuraEngine.applySettings(db)
+		expect(place(a)[2] < -200 and a.pulsableItem.applicationBar.buffIcon:IsShown(), "moved to the bottom, with its icon")
+		expect(b._pt[4] == 0, "and the other one moves up")
+		db.rules.custom_sim1 = nil
+		aeNs.AuraEngine.removeRule("custom_sim1")
+		aeNs.AuraEngine.removeRule("custom_sim2")
+	end
 
 	-- The game's own half of the group follows the same place and size as the Lua half
 	do
@@ -1136,7 +1343,7 @@ do
 	-- The game's side of a frame's place, for the library and the magnets
 	local strip = SpellForeverProcStrip
 	local oldCenter = { [group] = rawget(group, "GetCenter"), [strip] = rawget(strip, "GetCenter"), [UIParent] = rawget(UIParent, "GetCenter") }
-	for _, f in ipairs({ group, strip, UIParent }) do
+	local function measure(f)
 		f.GetRect = function(self)
 			local p = place(self)
 			return p[1] - p[3] / 2 + UIParent._w / 2, p[2] - p[4] / 2 + UIParent._h / 2, p[3], p[4]
@@ -1147,6 +1354,7 @@ do
 		f.GetTop = function(self) local _, b, _, h = self:GetRect() return b + h end
 		f.GetCenter = function(self) local l, b, w, h = self:GetRect() return l + w / 2, b + h / 2 end
 	end
+	for _, f in ipairs({ group, strip, UIParent }) do measure(f) end
 	local function drag(x, y) -- the box is taken by the mouse and let go at x, y from the middle of the screen
 		sel._OnDragStart(sel)
 		group._pt = { "CENTER", UIParent, "CENTER", x, y }
@@ -1222,7 +1430,7 @@ do
 	drag(137.04, -60)
 	local moved, at = snapshot()
 	expect(db.overlayOffsetX == 137 and db.overlayOffsetY == -60 and near(at[1], 137) and near(at[2], -60),
-		"dragged: the place goes into the Display tab's own offsets")
+		"dragged: the place goes into the settings")
 	expect(ratio(first, moved, 1, 0.001), "every picture, ring and countdown moved by the same amount")
 	drag(4, -5)
 	expect(db.overlayOffsetX == 0 and db.overlayOffsetY == 0, "dropped near the middle of the screen: it snaps to it")
@@ -1279,7 +1487,7 @@ do
 	-- a preview from the settings window, which the box opens
 	local given
 	local render = ns.Overlay.render
-	ns.Overlay.render = function(a, b, c, d, e, examples) given = examples return render(a, b, c, d, e, examples) end
+	ns.Overlay.render = function(a, b, c, d, examples) given = examples return render(a, b, c, d, examples) end
 	ns.Core.setTestMode(true)
 	expect(given == nil and shown() ~= "", "a preview shows instead of the examples")
 	ns.Core.stopPreview()
@@ -1409,18 +1617,9 @@ do
 		at = place(strip)
 		expect(near(at[1] + at[3] / 2, edge, 0.11) and near(l, at[1] - at[3] / 2, 8), "aligned left: the same for the left side")
 
-		-- the old drag (Move Strip) works after Edit Mode took the frame, and the two agree
-		strip:SetMovable(false)
-		local movable
-		strip.SetMovable = function(_, on) movable = on end
-		strip._OnDragStart(strip)
-		strip.GetPoint = function() return "CENTER", UIParent, "CENTER", 77, -88 end
-		strip._OnDragStop(strip)
-		strip.GetPoint, strip.SetMovable = nil, nil
-		ns.Core.changed()
-		expect(movable == true and db.stripPos.x == 77 and db.overlayPlaces[lem:GetActiveLayoutName()].strip.x == 77, "Move Strip still works, and the Edit Mode layout remembers it")
-
 		-- a place in every layout, with the pictures' place
+		db.stripPos = { point = "CENTER", relPoint = "CENTER", x = 77, y = -88 }
+		ns.Core.changed()
 		use(2, { "Raid" })
 		dragStrip(400, 300)
 		use(1)
@@ -1459,6 +1658,105 @@ do
 			"Reset Position and Reset To Default: under the character, medium, centered")
 	end
 
+	-- A frame with a buff's icon in it: a box of its own for each
+	do
+		ns.Core.resetPositions()
+		local one = ns.Core.addCustomRule({ name = "Warchief's Blessing", auraInput = "99101", art = "icon_horde", position = "TOP" })
+		local two = ns.Core.addCustomRule({ name = "Sim Elixir", auraInput = "99102", art = "icon_keg", position = "TOP" })
+		ns.Core.addCustomRule({ name = "Sim Wings", auraInput = "99103", art = "fire", position = "BOTH" })
+		local box, pic = {}, {}
+		for frame in pairs(lem.frameSelections) do
+			if rawget(frame, "home") then measure(frame); box[frame.id] = frame end
+		end
+		for _, f in ipairs(frames) do if rawget(f, "own") then pic[f.own] = f end end
+		local a, b = box[one.id], box[two.id]
+		local ka, kb = a and lem.frameSelections[a], b and lem.frameSelections[b]
+		expect(a and b and a:IsShown() and ka:IsShown() and ka.system:GetSystemName() == "Spell Forever: Warchief's Blessing",
+			"Edit Mode: a buff with its icon in a frame gets a box of its own, with its name")
+		local count = 0
+		for _, f in pairs(box) do if f:IsShown() then count = count + 1 end end
+		expect(count == 2, "a buff with wings stays in the group")
+		expect(pic[one.id]:IsShown() and pic[two.id]:IsShown() and shown() == "LEFT_1 RIGHT_1 TOP_1 BOTTOM_1", "its picture shows in it, beside the group's examples")
+		local function same(frame, picture)
+			local p, q = place(frame), place(picture)
+			return near(p[1], q[1], 0.11) and near(p[2], q[2], 0.11) and near(p[3], q[3], 1) and near(p[4], q[4], 1)
+		end
+		expect(same(a, pic[one.id]) and same(b, pic[two.id]) and place(b)[2] > place(a)[2] + 60, "the box is around the picture; two of them do not cover each other")
+		expect(not ForeverSnapFrames[a] and not a.placed, "one that goes with the group is no magnet for it")
+
+		local function dragOwn(frame, x, y)
+			local k = lem.frameSelections[frame]
+			k._OnDragStart(k)
+			frame._pt = { "CENTER", UIParent, "CENTER", x, y }
+			k._OnDragStop(k)
+		end
+		local gap = place(a)[2] - place(group)[2]
+		sel._OnDragStart(sel)
+		expect(not a:IsShown(), "the group is dragged: the boxes that go with it wait")
+		group._pt = { "CENTER", UIParent, "CENTER", -120, 40 }
+		expect(near(place(pic[one.id])[1], -120), "their pictures go with the mouse")
+		sel._OnDragStop(sel)
+		expect(a:IsShown() and near(place(a)[1], -120, 0.11) and near(place(a)[2] - 40, gap, 0.11) and same(a, pic[one.id]), "let go: never moved, it goes with the group")
+
+		dragOwn(a, 333.04, -222)
+		expect(db.ownPlaces[one.id].x == 333 and db.ownPlaces[one.id].y == -222 and same(a, pic[one.id]) and near(place(a)[1], 333), "dragged: it stands there")
+		expect(near(place(group)[1], -120) and near(place(b)[1], -120, 0.11) and db.ownPlaces[two.id] == nil, "the group and the other frame stay")
+		expect(ForeverSnapFrames[a] == true, "now other boxes snap to it")
+		drag(60, 60)
+		expect(near(place(a)[1], 333) and near(place(b)[1], 60, 0.11), "the group moves: this one stays, the other goes along")
+
+		local ownSize = lem.frameSettings[a][1]
+		ownSize.set("Modern", 150)
+		expect(db.ownSizes[one.id] == 1.5 and ownSize.get() == 150 and place(pic[one.id])[3] == 354 and near(pic[one.id].badge._scale, 1.5) and same(a, pic[one.id])
+			and near(place(a)[1], 333) and place(pic[two.id])[3] == 236, "its own size: the middle stays, the others keep theirs")
+		size.set("Modern", 50)
+		expect(place(pic[one.id])[3] == 354 and place(pic[two.id])[3] == 118 and near(pic[one.id].badge._scale, 3), "the group's size changes those without one")
+		size.set("Modern", 100)
+
+		-- a place in every layout
+		use(2, { "Raid" })
+		dragOwn(a, -50, 300)
+		dragOwn(b, 500, 0)
+		use(1)
+		expect(db.ownPlaces[one.id].x == 333 and db.ownPlaces[two.id] == nil and near(place(a)[1], 333), "another layout: its own places")
+		use(2)
+		expect(near(place(a)[1], -50) and near(place(b)[1], 500), "and back")
+		use(1, {})
+
+		-- a fight, a hidden rule, closed
+		inCombat = true
+		fire("PLAYER_REGEN_DISABLED")
+		lem.internal:MoveParentToPoint(ka, "CENTER", -400, 10)
+		ownSize.set("Modern", 60)
+		expect(near(place(a)[1], 333) and db.ownSizes[one.id] == 1.5, "in a fight it cannot be changed")
+		expectNoCombatViolations("own boxes in a fight: no protected call")
+		inCombat = false
+		fire("PLAYER_REGEN_ENABLED")
+		ns.Core.setRuleOverride(two.id, "position", "NONE")
+		expect(not b:IsShown() and not pic[two.id]:IsShown() and a:IsShown(), "switched to glow only: no box")
+		ns.Core.setRuleOverride(two.id, "position", "BOTTOM")
+		expect(b:IsShown() and place(b)[2] < place(group)[2] - 200 and same(b, pic[two.id]), "at the bottom: its box is there")
+
+		lem.internal:MoveParentToPoint(ka, "CENTER", a.home.x, a.home.y)
+		expect(db.ownPlaces[one.id] == nil and not a.placed, "Reset Position: with the group again")
+		for _, setting in ipairs(lem.frameSettings[a]) do setting.set("Modern", setting.default, true) end
+		expect(db.ownSizes[one.id] == nil and place(pic[one.id])[3] == 236, "Reset To Default: the group's size")
+
+		dragOwn(a, 10, 10)
+		EditModeManagerFrame:Hide()
+		expect(not a:IsShown() and not b:IsShown() and not pic[one.id]:IsShown() and root._OnUpdate == nil, "closed: no boxes, no pictures")
+		fakeBuffs = { { spellId = 99101, name = "Warchief's Blessing", icon = "wb", applications = 0, duration = 3600, expirationTime = clock + 500 } }
+		fire("UNIT_AURA", "player")
+		expect(pic[one.id]:IsShown() and near(place(pic[one.id])[1], 10) and shown() == "", "the buff is there: its frame shows where it was put")
+		fakeBuffs = {}
+		fire("UNIT_AURA", "player")
+		for i = #db.customRules, 1, -1 do
+			if db.customRules[i].id == one.id or db.customRules[i].id == two.id or db.customRules[i].name == "Sim Wings" then ns.Core.removeCustomRule(db.customRules[i].id) end
+		end
+		EditModeManagerFrame:Show()
+		expect(not a:IsShown() and not b:IsShown(), "removed buffs have no box")
+	end
+
 	-- back to the first place and size
 	lem.internal:MoveParentToPoint(sel, "CENTER", 0, 0)
 	expect(db.overlayOffsetX == 0 and db.overlayOffsetY == 0, "Edit Mode's Reset Position: the middle of the screen")
@@ -1467,7 +1765,7 @@ do
 	expect(ratio(first, (snapshot()), 1, 0.001), "the group is as it was at first")
 	db.overlayOffsetX, db.overlayScale, db.overlaySpread, db.overlayScaleBase = 90, 1.4, 200, 1.4
 	ns.Core.resetPositions()
-	expect(ratio(first, (snapshot()), 1, 0.001) and place(group)[1] == 0, "Reset Positions in the Display tab does the same")
+	expect(ratio(first, (snapshot()), 1, 0.001) and place(group)[1] == 0, "/sf reset does the same")
 	EditModeManagerFrame:Hide()
 	expect(not strip:IsShown(), "closed: the strip is gone until there is a proc")
 	runTimers()

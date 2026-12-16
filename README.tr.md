@@ -6,6 +6,8 @@
 
 World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştirilmiş **Spell Activation Overlay**, overpower/reaktif büyü takipçisi, sıfır-taint aksiyon barı parlatma motoru ve **Kuyruklu Yıldız Mouse HUD** eklentisi.
 
+**Oyunun kendi Edit Mode'unda taşınır ve boyutlandırılır:** proc görselleri tek grup olarak, proc çubuğu kendi kutusunda (`Esc > Edit Mode`).
+
 **Tek paketle her iki istemcide de çalışır:**
 
 | Oyun | İstemci | İndirme |
@@ -13,7 +15,7 @@ World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştiri
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Sürüm 0.1.5. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
+Sürüm 0.1.6. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
 
 ---
 
@@ -56,9 +58,9 @@ Sürüm 0.1.5. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 ### Canlı Görsel Overlay Seçici, Mouse HUD Stüdyosu ve Ayar Penceresi
 
-| 4 Sekmeli Görsel Seçici (Canlı Yan Önizleme) | 4 Sekmeli Görsel Seçici (Canlı Üst Taç Önizleme) |
-|---|---|
-| <p align="center"><img src="media/shot_ui_picker_side.png" alt="Spell Forever Görsel Seçici Yan"></p> | <p align="center"><img src="media/shot_ui_picker_top.png" alt="Spell Forever Görsel Seçici Üst"></p> |
+| 5 Sekmeli Görsel Seçici: Oyunun Çerçevelerinde Buff'ın Kendi İkonu |
+|---|
+| <p align="center"><img src="media/shot_ui_picker_icon.png" alt="Spell Forever görsel seçici, Buff İkonu sekmesi: içinde buff ikonu olan 25 oyun çerçevesi"></p> |
 
 | Mouse HUD — 14 İmleç Halkası ve Çekirdek Stili | Mouse HUD — 12 Kuyruklu Yıldız & Parıltı İzi |
 |---|---|
@@ -70,11 +72,11 @@ Sürüm 0.1.5. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 ### Oyunun Edit Mode'unda Tek Grup
 
-<p align="center"><img src="media/gallery/13_edit_mode.jpg" alt="Spell Forever proc görselleri oyunun Edit Mode'unda tek kutu, Boyut ayarıyla"></p>
+<p align="center"><img src="media/gallery/12_settings.jpg" alt="Spell Forever proc görselleri oyunun Edit Mode'unda tek kutu, Boyut ayarıyla"></p>
 
-### 30 Organik Oyun İçi Blizzard Overlay + 23 Özel Spell Forever VFX
+### 107 Görsel: Oyunun Proc Görselleri, Buff'ın Kendi İkonu İçin Çerçeveler ve Bizimkiler
 
-<p align="center"><img src="media/asset_gallery.png" alt="Spell Forever 53 Efekt Kataloğu"></p>
+<p align="center"><img src="media/gallery/08_pictures.jpg" alt="Spell Forever görselleri: oyunun kendi proc görselleri ve içinde buff ikonu olan çerçeveleri"></p>
 
 ### Tek Tıkla Sınıf & Spec Setleri (Mage Frost / Fire / Arcane / Frostfire + Tüm Sınıflar)
 
@@ -88,10 +90,11 @@ Sürüm 0.1.5. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 ## Özellikler
 
-- **4 Sekmeli Görsel Overlay Seçici — Toplam 53 Efekt (Her Sınıf -> Her Büyü):**
-  - **30 Organik Oyun İçi Blizzard Overlay'i** (16 Yan Yay + 14 Üst/Alt Kemer — WoW Forever 1.60'ta doğrudan istemcinin gömülü `FileDataID` dokularıyla sıfır yapaylık; Classic Era 1.15'te otomatik yerel `.tga` yedeği).
+- **5 Sekmeli Görsel Seçici — Toplam 107 Görsel (Her Sınıf -> Her Büyü):**
+  - **İçinde Buff'ın Kendi İkonu Olan 25 Oyun Çerçevesi** (üstte veya altta; 18'i Classic Era 1.15'te de var).
+  - **59 Organik Oyun İçi Blizzard Overlay'i** (35 Yan Yay + 24 Üst/Alt Kemer — WoW Forever 1.60'ta doğrudan istemcinin gömülü `FileDataID` dokularıyla sıfır yapaylık; Classic Era 1.15'te otomatik yerel `.tga` yedeği).
   - **23 Özel Spell Forever VFX** (13 Dikey Yan Yay + 10 Yaratıcı Üst/Alt VFX: *Buz Yıldız Patlaması*, *Anka Ateş Kanatları*, *Dalaran Usturlabı*, *Frostfire Girdabı*, *Kızıl Biçici Kılıç*, *Serafim Işık Halesi*, *Zümrüt Ruh Rüzgarı*, *Kozmik Void Gözü*, *Fırtına Şimşek Yayı* ve *Ejderha Boynuzu*).
-  - Herhangi bir büyünün satırındaki **Görsel (Skill)** butonuna tıklayıp 53 kartı önizleyebilir, beğendiğinizi tek tıkla atayıp ekranda canlı görebilirsiniz; yatay/dikey oranlar otomatik korunur.
+  - Herhangi bir büyünün satırındaki **Görsel (Skill)** butonuna tıklayıp bütün kartları önizleyebilir, beğendiğinizi tek tıkla atayıp ekranda canlı görebilirsiniz; yatay/dikey oranlar otomatik korunur.
 - **Yerel WoW Forever 1.60 / Midnight `AuraContainer` Motoru:**
   - Blizzard'ın resmi `Blizzard_AuraContainer` C++ motorunu kullanarak savaşta auralar gizli olsa bile **hem oyuncu buff'larını** (*Fingers of Frost*, *Missile Barrage*, *Clearcasting*, *Wake of Fire* vb.) **hem de hedef debuff'larını** (*Frostbite*, *Frost Nova*, *Freeze*, *Deep Freeze* -> Üst Kemer!) sıfır-taint ile yakalar.
   - **Gerçek Zamanlı Eriyen Süre Maskesi (`Mask_V` / `Mask_H`):** Kalan süre azaldıkça efekt pürüzsüz biçimde erir.
@@ -101,7 +104,8 @@ Sürüm 0.1.5. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 - **Mesafeli Çok Katmanlı Yerleşim, Net Geri Sayım Sayaçları & Tek Tıkla Spec Setleri:** Aynı anda birden fazla yan proc geldiğinde üst üste binmek yerine mesafeli yan yana katmanlarda (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`) dizilir; 1. katman sayacı solda, 2. katman sayacı sağda açılarak sıfır çakışma sağlar. Yumuşak koyu kapsüllü kalın `FRIZQT__` sayaçlar ve **Görünüm** sekmesindeki canlı **Süre Yazı Boyutu** (`14px`–`40px`) ayarıyla her zemin üstünde rahatça okunur. Her sınıf için ayrı skill görsellerine sahip tek tıkla Spec Setleri hazırdır.
 - **Duruş Farkındalıklı Reaktif ve Execute Pencereleri:** Kısıtlı `COMBAT_LOG_EVENT_UNFILTERED` olmadan `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) ve `UNIT_SPELLCAST_SUCCEEDED` üzerinden *Overpower*, *Revenge*, *Riposte*, *Counterattack* ve *Mongoose Bite* için tam 5 sn pencere + *Battle Stance / Defensive Stance* ipucu verir.
 - **Hafif Evrensel Sıfır-Taint Aksiyon Barı Parlatma (Tüm Bar UI'ları + Savaş İçi Yerel `AuraContainer` Desteği):** **Blizzard**, **ElvUI**, **Bartender4**, **Dominos**, **FlareUI**, **DragonflightUI**, **Tukui**, **NDui**, **AzeriteUI**, **GW2_UI**, **ConsolePort**, **Neuron**, **Masque** kaplamalı barlar ve koşullu/rank'lı **Makro** (`[@mouseover,harm]`, `(Rank X)`, çoklu `;`, `/use 13`) butonları için 4 animasyonlu parlama stili (`Klasik Parlama`, `Piksel Çerçeve`, `Yıldız Parıltısı`, `Yumuşak Nabız`). WoW Forever 1.60'ta doğrudan yerel `AuraContainer` motoruyla beslendiği için **Frost Nova / Frostbite** ile donan hedeflerde bile savaşın ilk anından itibaren *Ice Lance*, *Cone of Cold*, *Deep Freeze* ve *Frostfire Bolt* butonlarını anında parlatır (Sadece Parlat modunda da çalışır, sıfır FPS yükü).
-- **Sürüklenebilir Aktif Proc Çubuğu, Canlı Buff Yakalayıcı ve Oturum İstatistikleri:** Net piksel boyutlu Proc Çubuğu (`Küçük` / `Orta` / `Büyük`), tek tıkla özel proc/trinket ekleyen Canlı Buff Yakalayıcı ve tepki süresi / kullanım verimi analizi.
+- **Oyunun Edit Mode'unda Yerleştirme:** `Esc > Edit Mode`, sonra **Spell Forever** kutusuna tıklayın. Tüm proc görselleri ve sayaçları tek grup olarak taşınır ve büyür; Aktif Proc Çubuğu'nun kendi kutusu vardır (yer, boyut, sol / orta / sağ), her Buff İkonu çerçevesinin de (yer, boyut). Hepsi ızgaraya, ekranın ortasına ve diğer çerçevelere yapışır, siz yerleştirirken örnek gösterir ve her Edit Mode düzeni için yerini ayrı hatırlar.
+- **Aktif Proc Çubuğu, Canlı Buff Yakalayıcı ve Oturum İstatistikleri:** Net piksel boyutlu Proc Çubuğu (`Küçük` / `Orta` / `Büyük`), tek tıkla özel proc/trinket ekleyen Canlı Buff Yakalayıcı (görseli ve yeri ekledikten sonra da değişir) ve tepki süresi / kullanım verimi analizi.
 - **Yumuşak & Yavaş Animasyonlar + %100 Sabit Önizleme (`/sf ss`):** Tüm yaylar, Mouse HUD, kuyruk izi ve buton parlamaları göz yormayan akıcı hızdadır; erime maskeleri (`Mask_V` / `Mask_H`) yumuşak kenarlıdır. Tüm önizlemeler (*Canlı Önizle*, *Spec Seti*, tekil *Test*, *Görsel Seçici*, `/sf test`, `/sf ss`) siz kapatana kadar %100 dolu ve sabit kalır.
 - **Forever Ailesi Arayüz & Türkçe / İngilizce Destek:** `PortalForever` çizgisinde Blizzard portre pencereli 6 sekmeli ayar ekranı (`Büyüler`, `Mouse HUD`, `Özel / Yakala`, `Görünüm`, `İstatistik`, `Ayarlar`), sürüklenebilir Minimap madalyonu, Addon Compartment, `Esc > Options > AddOns` sayfası ve oyun fontlarına uyumlu Türkçe harf desteği (`/sf harf`).
 
@@ -146,6 +150,7 @@ Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.1
    - WoW Forever: `World of Warcraft\_forever_\Interface\AddOns\SpellForever`
    - Classic Era: `World of Warcraft\_classic_era_\Interface\AddOns\SpellForever`
 3. Oyunu yeniden başlatın; ayarları `/sf` komutuyla ya da Minimap madalyonuna tıklayarak açın.
+4. Görselleri ya da proc çubuğunu taşımak için oyunun Edit Mode'unu açın (`Esc > Edit Mode`) ve **Spell Forever** kutusunu sürükleyin.
 
 ---
 
@@ -154,22 +159,20 @@ Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.1
 | Komut | İşlev |
 |---|---|
 | `/sf` veya `/spellforever` | Ana ayar penceresini aç / kapat |
-| `/sf test` | %100 sabit canlı önizlemeyi aç / kapat (üstte Sabit/Akış ve Çubuğu Taşı barı ile) |
+| `/sf test` | %100 sabit canlı önizlemeyi aç / kapat (üstte Sabit/Akış barı ile) |
 | `/sf ss` | Tamamen temiz, barsız ekran görüntüsü modunu aç / kapat |
 | `/sf scan` | Tüm üçüncü parti UI addon'ları ve makrolar için aksiyon barlarını yeniden tara |
 | `/sf mouse` | Mouse HUD'u aç / kapat |
-| `/sf lock` | Sürüklenebilir Aktif Proc Çubuğu kilidini aç / kapat |
 | `/sf on` / `/sf off` | Spell Forever'ı aç / kapat |
 | `/sf lang tr` / `/sf lang en` | Arayüz dilini değiştir (Türkçe / İngilizce) |
 | `/sf harf` | Özel fontlar için gerçek Türkçe harfleri (`ş ğ ı`) aç / kapat |
-| `/sf reset` | Overlay ve çubuk konumlarını varsayılana sıfırla |
+| `/sf reset` | Görselleri, çubuğu ve ayar penceresini ilk yerine ve boyutuna döndür |
 | `/sf debug` | Canlı aura, `AuraEngine` ve Cooldown Manager tanı bilgisi yazdır |
 | `/sf log` | Son hata/engelleme kayıtlarını göster |
 
 **Tuş Atama (`Esc > Key Bindings > Spell Forever`):**
 - Ayar penceresini aç / kapat
 - Canlı önizlemeyi aç / kapat
-- Proc çubuğunu kilitle / aç
 
 ---
 

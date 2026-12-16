@@ -11,7 +11,7 @@ Your procs light up around your character, on your action bar and at your mouse,
 
 When a proc is ready, a picture lights up beside your character and empties as its time runs out. The button you should
 press glows on your action bar. A ring around your mouse shows that you are in combat, how far your cast is and when you
-can press the next button.
+can press the next button. You move and size the pictures in the game's own Edit Mode.
 
 No more Hot Streak that ran out unseen. No more searching through twenty buff icons. No more looking down at your cast
 bar in the middle of a fight.
@@ -22,7 +22,8 @@ bar in the middle of a fight.
 - **Works as soon as you log in.** It knows the procs of your class. There is no list to fill in.
 - **You see the time, not only the proc.** The picture drains, and a number counts the seconds.
 - **The right button glows,** on the game's own bars and on the well-known bar addons.
-- **It looks the way you like.** 53 pictures, a look for every spec, rings and comet trails for your mouse.
+- **It looks the way you like.** 107 pictures, a look for every spec, rings and comet trails for your mouse.
+- **You place it in the game's own Edit Mode,** all of it as one, like the rest of your screen.
 - **Free, open source, no ads.** In English and Turkish.
 
 ## It empties as the time runs out
@@ -80,12 +81,15 @@ You can also have it always on, or only while a proc is up.
 Pick a colour or the one of your class, one of four sizes and how long the tail is. The same ring follows you on all your
 characters.
 
-## 53 pictures, each shown live
+## 107 pictures, each shown live
 
-![53 pictures, each shown live](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/08_pictures.jpg)
+![107 pictures, each shown live](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/08_pictures.jpg)
 
-Every proc can have its own picture. Click one in the list and it lights up around your character at once. 30 of them are
-the game's own and need WoW Forever. In Classic Era the 23 that come with the addon take their place.
+Every proc can have its own picture. Click one in the list and it lights up around your character at once:
+
+- **59 of the game's own proc pictures,** for the sides, the top and the bottom. They need WoW Forever.
+- **25 frames of the game with the buff's own icon in them,** above or below you. Classic Era has 18 of them.
+- **23 that come with the addon.**
 
 ## The look of your spec, in one click
 
@@ -118,31 +122,34 @@ Some of these spells exist only in WoW Forever. In Classic Era those simply neve
 
 ![Any buff can light up like a proc](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/11_custom.jpg)
 
-A trinket, a friend's spell, your own cooldown: the **Custom** tab lists the buffs it has just seen on you. Click
+A world buff, a trinket, a friend's spell: the **Custom** tab lists the buffs you have and those it has just seen. Click
 **+ Add**. Or type the name yourself and choose the picture, the place and the button that should glow with it.
 
-## Make it yours
+You can change the picture and the place whenever you like, right in the list of the buffs you added.
 
-![Make it yours in a minute](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/12_settings.jpg)
+## Make it yours in the game's Edit Mode
 
-- **Each proc by itself:** on or off, left, right, both sides, above, below, or only the glow.
-- **All together:** size, strength, how far apart, higher or lower.
-- **Sounds:** you hear the game's own. If you like, give a spell an extra one.
-- **No double icons:** while the addon is on, the game's own Cooldown Manager proc icons are hidden. One box brings them
-  back.
-- **How well do you use them?** The **Stats** tab counts how many procs you used, how many ran out and how fast you were.
+![Make it yours in the game's Edit Mode](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/12_settings.jpg)
 
-## Move it all in the game's Edit Mode
-
-![Move it all in the game's Edit Mode](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/13_edit_mode.jpg)
-
-Press **Esc**, choose **Edit Mode** and click the **Spell Forever** box.
+You move and size it in the game's own Edit Mode, like the rest of your screen. Press **Esc**, choose **Edit Mode** and
+click the **Spell Forever** box.
 
 - **All as one:** left, right, above, below and the seconds move together, and grow or shrink together.
 - **Easy to line up:** the box snaps to the grid, the middle of the screen and the other frames. Examples show on every
   side while you place it.
-- **The row of icons** has a box of its own: its place, its size, and whether the icons start left, right or in the middle.
+- **A frame with a buff's icon** has a box of its own, with the buff's name on it. Put each one where you like, as big as you
+  like.
+- **The row of icons** has one too: its place, its size, and whether the icons start left, right or in the middle.
 - **Every layout keeps its own place.** Change the layout of the game, and Spell Forever goes along.
+
+Everything else is in its window, type `/sf`:
+
+- **Each proc by itself:** on or off, left, right, both sides, above, below, or only the glow.
+- **All together:** strength, how far apart, and the size here too.
+- **Sounds:** you hear the game's own. If you like, give a spell an extra one.
+- **No double icons:** while the addon is on, the game's own Cooldown Manager proc icons are hidden. One box brings them
+  back.
+- **How well do you use them?** The **Stats** tab counts how many procs you used, how many ran out and how fast you were.
 
 ## Getting started
 
@@ -150,20 +157,20 @@ Press **Esc**, choose **Edit Mode** and click the **Spell Forever** box.
 2. Type `/sf test` to see everything lit up, without a fight.
 3. Type `/sf` and click the set of your spec on the **Spells** tab.
 4. Open **Mouse HUD** and pick a ring and a trail.
+5. Want it somewhere else? Press **Esc**, choose **Edit Mode** and drag the **Spell Forever** box.
 
 | Command | What it does |
 | --- | --- |
 | `/sf` | opens the window |
-| `/sf test` | lights everything up, to look at it and place it |
+| `/sf test` | lights everything up, to look at it |
 | `/sf ss` | the same, without the buttons: for a screenshot |
 | `/sf mouse` | turns the ring at your mouse on or off |
-| `/sf lock` | locks the row of icons in its place, or frees it |
 | `/sf scan` | looks for your action buttons again |
 | `/sf off` | turns the addon off (`/sf on` turns it on again) |
 | `/sf lang en` | changes the language (`en` or `tr`) |
 | `/sf reset` | puts places and sizes back as they were at first |
 
-The window, the test and the lock can also have a key: **Esc > Key Bindings > Spell Forever**.
+The window and the test can also have a key: **Esc > Key Bindings > Spell Forever**.
 
 ## Questions
 
@@ -204,7 +211,7 @@ Spell Forever is free. If it helps you, you can support it on [Buy Me a Coffee](
 
 Bir proc hazır olunca karakterinizin yanında bir görsel parlar ve süresi azaldıkça boşalır. Basmanız gereken düğme action
 bar'ınızda ışıldar. Farenizin çevresindeki halka savaşta olduğunuzu, büyünüzün ne kadar ilerlediğini ve sıradaki düğmeye ne
-zaman basabileceğinizi gösterir.
+zaman basabileceğinizi gösterir. Görsellerin yerini ve boyutunu oyunun kendi Edit Mode'unda ayarlarsınız.
 
 Fark etmeden biten Hot Streak yok. Yirmi buff simgesi arasında arama yok. Savaşın ortasında gözünüzü cast bar'a indirmek
 yok.
@@ -215,7 +222,8 @@ yok.
 - **Oyuna girer girmez çalışır.** Sınıfınızın proc'larını bilir. Doldurulacak bir liste yoktur.
 - **Yalnız proc'u değil, süresini de görürsünüz.** Görsel boşalır, bir sayı saniyeleri sayar.
 - **Doğru düğme ışıldar,** hem oyunun kendi barlarında hem bilinen bar eklentilerinde.
-- **Sizin beğendiğiniz gibi görünür.** 53 görsel, her spec'e bir görünüm, fareniz için halkalar ve kuyruklu yıldız izleri.
+- **Sizin beğendiğiniz gibi görünür.** 107 görsel, her spec'e bir görünüm, fareniz için halkalar ve kuyruklu yıldız izleri.
+- **Oyunun kendi Edit Mode'unda yerleştirirsiniz,** ekranınızın geri kalanı gibi, hepsini bir arada.
 - **Ücretsiz, açık kaynak, reklamsız.** Türkçe ve İngilizce.
 
 ### Süre azaldıkça boşalır
@@ -260,10 +268,13 @@ süreceğini sayar. Ice Lance, Cone of Cold, Deep Freeze ve Frostfire Bolt'tan h
 14 halka ayarı: on iki halka, sınıfınıza uyan ya da yalnız iz. 12 iz ayarı: on bir iz ya da hiçbiri. Bir renk ya da
 sınıfınızın rengini, dört boyuttan birini ve kuyruğun uzunluğunu seçin. Aynı halka bütün karakterlerinizde sizinledir.
 
-### 53 görsel, hepsi canlı
+### 107 görsel, hepsi canlı
 
-Her proc'un kendi görseli olabilir. Listeden birine tıklayın, karakterinizin çevresinde hemen parlar. 30'u oyunun
-kendisinindir ve WoW Forever ister. Classic Era'da yerlerini eklentiyle gelen 23 görsel alır.
+Her proc'un kendi görseli olabilir. Listeden birine tıklayın, karakterinizin çevresinde hemen parlar:
+
+- **Oyunun kendi 59 proc görseli,** yanlar, üst ve alt için. WoW Forever ister.
+- **Oyunun 25 çerçevesi, içinde buff'ın kendi ikonu,** üstünüzde ya da altınızda. 18'i Classic Era'da da vardır.
+- **Eklentiyle gelen 23 görsel.**
 
 ### Spec'inizin görünümü tek tıkla
 
@@ -290,27 +301,31 @@ Bu büyülerin bir kısmı yalnız WoW Forever'da vardır; Classic Era'da onlar 
 
 ### Her buff proc gibi parlayabilir
 
-Bir trinket, arkadaşınızın büyüsü, kendi cooldown'unuz: **Özel / Yakala** sekmesi üzerinizde az önce gördüğü buff'ları
+Bir dünya buff'ı, trinket, arkadaşınızın büyüsü: **Özel / Yakala** sekmesi üzerinizdeki ve az önce gördüğü buff'ları
 listeler. **+ Ekle**'ye tıklayın. Ya da adını kendiniz yazın; görselini, yerini ve onunla ışıldayacak düğmeyi seçin.
+Görselini ve yerini sonradan da, eklediğiniz buff'ların listesinden değiştirebilirsiniz.
 
-### Kendinize göre ayarlayın
+### Oyunun Edit Mode'unda kendinize göre ayarlayın
 
-- **Her proc ayrı ayrı:** açık ya da kapalı, solda, sağda, iki yanda, üstte, altta ya da yalnız parlama.
-- **Hepsi birden:** boyut, belirginlik, aralarındaki mesafe, daha yukarıda ya da aşağıda.
-- **Sesler:** oyunun kendi seslerini duyarsınız. İsterseniz bir büyüye ek ses verin.
-- **Çift simge yok:** eklenti açıkken oyunun Cooldown Manager'ındaki proc simgeleri gizlenir. Tek kutuyla geri gelir.
-- **Ne kadar iyi kullanıyorsunuz?** **İstatistik** sekmesi kaç proc kullandığınızı, kaçının boşa gittiğini ve ne kadar
-  hızlı olduğunuzu sayar.
-
-### Hepsini oyunun Edit Mode'unda taşıyın
-
-**Esc**'ye basın, **Edit Mode**'u seçin ve **Spell Forever** kutusuna tıklayın.
+Yerini ve boyutunu, ekranınızın geri kalanı gibi, oyunun kendi Edit Mode'unda ayarlarsınız. **Esc**'ye basın, **Edit
+Mode**'u seçin ve **Spell Forever** kutusuna tıklayın.
 
 - **Hepsi bir arada:** sol, sağ, üst, alt ve saniyeler birlikte hareket eder, birlikte büyür ya da küçülür.
 - **Hizalaması kolay:** kutu ızgaraya, ekranın ortasına ve diğer çerçevelere yapışır. Siz yerleştirirken her tarafta örnek
   görseller durur.
-- **Simge sırasının** kendi kutusu vardır: yeri, boyutu ve simgelerin soldan mı, ortadan mı, sağdan mı dizileceği.
+- **Buff ikonlu her çerçevenin** kendi kutusu vardır, üstünde buff'ın adı yazar. Her birini istediğiniz yere, istediğiniz
+  boyutta koyun.
+- **Simge sırasının** da kendi kutusu vardır: yeri, boyutu ve simgelerin soldan mı, ortadan mı, sağdan mı dizileceği.
 - **Her düzenin kendi yeri vardır.** Oyunun düzenini değiştirirseniz Spell Forever da ona uyar.
+
+Geri kalan her şey kendi penceresinde, `/sf` yazın:
+
+- **Her proc ayrı ayrı:** açık ya da kapalı, solda, sağda, iki yanda, üstte, altta ya da yalnız parlama.
+- **Hepsi birden:** belirginlik, aralarındaki mesafe, boyut burada da var.
+- **Sesler:** oyunun kendi seslerini duyarsınız. İsterseniz bir büyüye ek ses verin.
+- **Çift simge yok:** eklenti açıkken oyunun Cooldown Manager'ındaki proc simgeleri gizlenir. Tek kutuyla geri gelir.
+- **Ne kadar iyi kullanıyorsunuz?** **İstatistik** sekmesi kaç proc kullandığınızı, kaçının boşa gittiğini ve ne kadar
+  hızlı olduğunuzu sayar.
 
 ### Başlarken
 
@@ -318,6 +333,7 @@ listeler. **+ Ekle**'ye tıklayın. Ya da adını kendiniz yazın; görselini, y
 2. `/sf test` yazın; savaşa girmeden her şeyi parlarken görün.
 3. `/sf` yazın, **Büyüler** sekmesinde spec'inizin setine tıklayın.
 4. **Mouse HUD** sekmesinde bir halka ve bir iz seçin.
+5. Başka bir yerde mi dursun? **Esc**'ye basın, **Edit Mode**'u seçin ve **Spell Forever** kutusunu sürükleyin.
 
 `/sf ss` aynı görünümü düğmesiz gösterir, ekran görüntüsü içindir. `/sf mouse` farenizdeki halkayı açıp kapatır. `/sf scan`
 action bar düğmelerinizi yeniden arar. `/sf off` eklentiyi kapatır, `/sf on` açar. `/sf lang tr` ve `/sf lang en` dili
