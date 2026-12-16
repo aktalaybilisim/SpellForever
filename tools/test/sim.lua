@@ -1230,6 +1230,10 @@ do
 	lem.internal:MoveParent(sel, 0.1)
 	expect(near(db.overlayOffsetX, 137.1), "the arrow keys' smallest step is kept")
 	lem.internal:MoveParent(sel, -0.1)
+	local coords = lem.internal.dialog.Coords
+	coords:Update(sel, "CENTER", 137.10000000000002, -3.0517578125e-05)
+	expect(coords.XEditBox:GetText() == 137.1 and coords.XEditBox.value == 137.1 and coords.YEditBox:GetText() == 0 and coords.YEditBox.value == 0,
+		"the X and Y boxes show tenths, not -3.0517578125e-05")
 
 	-- sized
 	expect(size.kind == lem.SettingType.Slider and size.get() == 100 and size.minValue == 50 and size.maxValue == 180, "Size in the box: 50% to 180%")

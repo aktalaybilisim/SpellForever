@@ -68,6 +68,10 @@ Sürüm 0.1.5. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 |---|---|
 | <p align="center"><img src="media/shot_ui_display.png" alt="Spell Forever Görünüm Ayarları"></p> | <p align="center"><img src="media/shot_ui_settings.png" alt="Spell Forever Genel Ayarlar"></p> |
 
+### Oyunun Edit Mode'unda Tek Grup
+
+<p align="center"><img src="media/gallery/13_edit_mode.jpg" alt="Spell Forever proc görselleri oyunun Edit Mode'unda tek kutu, Boyut ayarıyla"></p>
+
 ### 30 Organik Oyun İçi Blizzard Overlay + 23 Özel Spell Forever VFX
 
 <p align="center"><img src="media/asset_gallery.png" alt="Spell Forever 53 Efekt Kataloğu"></p>

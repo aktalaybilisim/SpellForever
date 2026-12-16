@@ -68,6 +68,10 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 |---|---|
 | <p align="center"><img src="media/shot_ui_display.png" alt="Spell Forever Display Settings"></p> | <p align="center"><img src="media/shot_ui_settings.png" alt="Spell Forever General Settings"></p> |
 
+### One Group in the Game's Edit Mode
+
+<p align="center"><img src="media/gallery/13_edit_mode.jpg" alt="Spell Forever proc pictures as one box in the game's Edit Mode, with the Size setting"></p>
+
 ### 30 Native Organic Blizzard Overlays + 23 Custom Spell Forever VFX
 
 <p align="center"><img src="media/asset_gallery.png" alt="Spell Forever 53-Overlay Catalog"></p>

@@ -132,6 +132,18 @@ A trinket, a friend's spell, your own cooldown: the **Custom** tab lists the buf
   back.
 - **How well do you use them?** The **Stats** tab counts how many procs you used, how many ran out and how fast you were.
 
+## Move it all in the game's Edit Mode
+
+![Move it all in the game's Edit Mode](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/13_edit_mode.jpg)
+
+Press **Esc**, choose **Edit Mode** and click the **Spell Forever** box.
+
+- **All as one:** left, right, above, below and the seconds move together, and grow or shrink together.
+- **Easy to line up:** the box snaps to the grid, the middle of the screen and the other frames. Examples show on every
+  side while you place it.
+- **The row of icons** has a box of its own: its place, its size, and whether the icons start left, right or in the middle.
+- **Every layout keeps its own place.** Change the layout of the game, and Spell Forever goes along.
+
 ## Getting started
 
 1. Install and start the game. Your class's procs are on.
@@ -289,6 +301,16 @@ listeler. **+ Ekle**'ye tıklayın. Ya da adını kendiniz yazın; görselini, y
 - **Çift simge yok:** eklenti açıkken oyunun Cooldown Manager'ındaki proc simgeleri gizlenir. Tek kutuyla geri gelir.
 - **Ne kadar iyi kullanıyorsunuz?** **İstatistik** sekmesi kaç proc kullandığınızı, kaçının boşa gittiğini ve ne kadar
   hızlı olduğunuzu sayar.
+
+### Hepsini oyunun Edit Mode'unda taşıyın
+
+**Esc**'ye basın, **Edit Mode**'u seçin ve **Spell Forever** kutusuna tıklayın.
+
+- **Hepsi bir arada:** sol, sağ, üst, alt ve saniyeler birlikte hareket eder, birlikte büyür ya da küçülür.
+- **Hizalaması kolay:** kutu ızgaraya, ekranın ortasına ve diğer çerçevelere yapışır. Siz yerleştirirken her tarafta örnek
+  görseller durur.
+- **Simge sırasının** kendi kutusu vardır: yeri, boyutu ve simgelerin soldan mı, ortadan mı, sağdan mı dizileceği.
+- **Her düzenin kendi yeri vardır.** Oyunun düzenini değiştirirseniz Spell Forever da ona uyar.
 
 ### Başlarken
 

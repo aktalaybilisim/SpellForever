@@ -92,6 +92,40 @@ SETS = [("121326_003009", "Frost mage", False), ("121326_003030", "Fire mage", T
 for n, (stamp, _, names) in enumerate(SETS):
     cover(stamp, SET, "set%d" % n, (), [(1110, 433, 1143, 453), (1168, 433, 1202, 453)] if names else [(898, 334, 946, 346)] if n == 3 else (),
           [(1140, 433, 1170, 453)] if names else ())
+EDIT = "121626_073108"  # the game's Edit Mode with the group's box chosen
+cover(EDIT, (672, 232, 1248, 842), "edit_box", (), [(664, 785, 703, 807), (1222, 788, 1256, 810)], size=(1152, 1220))  # (names)
+
+
+def dialog(stamp, box, name, keep):
+    """A window the scene shows through (quest texts): the inside (box) is filled, and only its own parts stay."""
+    to, path = os.path.join(SRC, name + ".png"), SHOTS % stamp
+    if not os.path.exists(path):
+        if os.path.exists(to):
+            return
+        sys.exit("no screenshot for %s: %s" % (name, path))
+    im = Image.open(path).convert("RGB")
+    out, dark = im.copy(), (15, 12, 10)
+    out.paste(dark, box)
+    for b, text in keep:  # text: only what is bright; else all but the green and blue of what is behind it
+        part = im.crop(b)
+        px = part.load()
+        for y in range(part.height):
+            for x in range(part.width):
+                r, g, c = px[x, y]
+                if text:
+                    k = max(0, min(1, (max(r, g, c) - 95) / 90))
+                    px[x, y] = tuple(int(d + (v - d) * k) for v, d in zip((r, g, c), dark))
+                elif g > r * 1.15 or c > r * 1.3:
+                    px[x, y] = dark
+        out.paste(part, b[:2])
+    out = out.crop(box)
+    out.resize((out.width * 3, out.height * 3), Image.LANCZOS).filter(ImageFilter.UnsharpMask(2, 60, 2)).save(to)
+
+
+dialog(EDIT, (1270, 552, 1677, 804), "win_edit", [
+    ((1408, 555, 1530, 577), True), ((1276, 597, 1314, 615), True), ((1400, 595, 1616, 616), False), ((1620, 592, 1673, 618), False),
+    ((1276, 630, 1303, 656), False), ((1312, 633, 1487, 655), True), ((1278, 666, 1479, 695), False),
+    ((1286, 731, 1654, 760), False), ((1286, 765, 1654, 795), False)])
 crop("121326_003508", (1133, 284, 1874, 404), "win_overlay")
 crop("121326_003508", (1133, 551, 1874, 684), "win_strip")
 crop("121326_003457", (1133, 534, 1384, 590), "win_lang")
@@ -310,5 +344,11 @@ C["12_settings"] = page("bg_coast", ALL, CSS + '''<div class=in><h1>Make it your
 <div class=abs style="left:1240px;top:318px;width:590px">'''
     + point("See it without a fight", "/sf test lights it all up on the spot.") + point("Size, place, strength", "Bigger, higher, wider apart or paler.")
     + point("Each proc by itself", "Left, right, above, below, or only a glow.") + point("Two languages", "English and Turkish.") + '</div>')
+
+C["13_edit_mode"] = page("bg_camp", LEFT, CSS + '''<div class=in><div style="width:800px"><h1>Move it all in the game's Edit Mode</h1>
+<p class=s>The pictures and their seconds are one group. Drag the box, and all of it moves; change the size, and all of it grows or shrinks.</p></div></div>
+<img class="shot abs" src=win_edit.png style="left:96px;top:548px;width:660px;height:409px">
+<img class="shot abs" src=edit_box.png style="left:1000px;top:84px;width:824px;height:873px">
+<div class="lab abs" style="left:1000px;top:976px;width:824px">The row of icons has a box of its own.</div>''')
 
 render(C)

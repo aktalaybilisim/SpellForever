@@ -192,6 +192,13 @@ function EditMode.init()
 			if box.parent == group then ns.Overlay.putBack() end
 			if box.parent == strip then ns.Overlay.restoreStripPosition(ns.Core.db().stripPos) end
 		end)
+		-- Its X and Y boxes show the number as it comes out of the arithmetic: -3.0517578125e-05 in the middle of the screen
+		hooksecurefunc(lib.internal.dialog.Coords, "Update", function(coords)
+			for _, box in ipairs({ coords.XEditBox, coords.YEditBox }) do
+				box.value = round(box.value)
+				box:SetText(box.value)
+			end
+		end)
 		lib:AddFrameSettings(group, groupSettings(lib))
 		local first = ns.DEFAULTS.stripPos
 		lib:AddFrame(strip, onStripMoved, { point = first.point, x = first.x, y = first.y },
