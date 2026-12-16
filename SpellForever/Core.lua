@@ -41,6 +41,7 @@ local previewClass = nil
 local previewFrozen = true
 local previewDragGuide = false
 local singlePreviewId = nil
+local editExamples = nil     -- the game's Edit Mode is open: what stands in for the procs (see buildEditExamples)
 local currentActivations = {}
 local combatFlag = false
 
@@ -850,6 +851,97 @@ local function buildKnownAndUsable(tNow)
 	return known, usable
 end
 
+-- The class's enabled rules with a picture, the most important first: those at the sides and those at the top / bottom
+local function rulesBySide(class)
+	local overrides = db and db.rules or {}
+	local sides, crowns = {}, {}
+	for _, raw in ipairs(ns.RULES) do
+		if raw.class == class then
+			local rule = P.effectiveRule(raw, overrides[raw.id])
+			if rule.enabled and rule.position ~= "NONE" then
+				if rule.position == "TOP" or rule.position == "BOTTOM" then
+					crowns[#crowns + 1] = rule
+				else
+					sides[#sides + 1] = rule
+				end
+			end
+		end
+	end
+	table.sort(sides, function(a, b) return a.priority > b.priority end)
+	table.sort(crowns, function(a, b) return a.priority > b.priority end)
+	return sides, crowns
+end
+
+-- A balanced mix of a class's procs: up to 2 side arcs + 1 top/bottom crown
+local function buildShowcase(class, isFrozen)
+	local list = {}
+	local t = now()
+	local sides, crowns = rulesBySide(class)
+
+	local picked = {}
+	if sides[1] then picked[#picked + 1] = sides[1] end
+	if sides[2] then picked[#picked + 1] = sides[2] end
+	if crowns[1] then picked[#picked + 1] = crowns[1] end
+	if #picked < 3 and crowns[2] then picked[#picked + 1] = crowns[2] end
+	if #picked < 3 and sides[3] then picked[#picked + 1] = sides[3] end
+	table.sort(picked, function(a, b) return a.priority > b.priority end)
+
+	local demos = isFrozen and { 12.0, 9.0, 6.0 } or { 9.5, 7.5, 5.5 }
+	local demoDur = isFrozen and 12.0 or 10.0
+	for i = 1, math.min(3, #picked) do
+		local rule = picked[i]
+		local rem = demos[i] or 8.0
+		list[#list + 1] = {
+			id = rule.id,
+			rule = rule,
+			name = rule.name,
+			nameTr = rule.nameTr,
+			icon = Core.getRuleIcon(rule),
+			art = rule.art,
+			position = rule.position,
+			color = rule.color,
+			stacks = rule.maxStacks > 1 and rule.maxStacks or 0,
+			maxStacks = rule.maxStacks,
+			remaining = rem,
+			duration = demoDur,
+			urgent = (not isFrozen) and (rem <= (db and db.urgencySeconds or 2.5)),
+			frozen = isFrozen,
+			noDrain = isFrozen,
+			loopDrain = not isFrozen,
+			stanceHint = rule.stanceHint,
+			stanceHintTr = rule.stanceHintTr,
+			sound = "none",
+			showOverlay = true,
+			showGlow = true,
+			priority = rule.priority,
+			triggeredAt = t,
+		}
+	end
+	return list
+end
+
+-- Edit Mode: a picture on every side at once, in the class's own art, so the whole group can be seen while it is moved.
+-- `strip`: what the proc strip shows meanwhile.
+local function buildEditExamples()
+	local sides, crowns = rulesBySide(playerClass)
+	local side, crown = sides[1] and sides[1].art, crowns[1] and crowns[1].art
+	local list = { strip = buildShowcase(playerClass, true) }
+	for i, position in ipairs({ "BOTH", "TOP", "BOTTOM" }) do
+		list[i] = {
+			id = "edit_" .. position,
+			art = (position == "BOTH") and (side or crown) or (crown or side),
+			position = position,
+			stacks = 0,
+			remaining = 12.0,
+			duration = 12.0,
+			frozen = true,
+			noDrain = true,
+			showOverlay = true,
+		}
+	end
+	return list
+end
+
 local function buildMockPreview()
 	local list = {}
 	local t = now()
@@ -906,66 +998,8 @@ local function buildMockPreview()
 		end
 	end
 
-	-- Full class showcase preview: pick a balanced mix (up to 2 side arcs + 1 top/bottom crown)
-	-- so Live Preview and Spec Sets always demonstrate both side and top overlays cleanly!
-	local targetClass = (previewClass and previewClass ~= "ALL") and previewClass or playerClass
-	local sides, crowns = {}, {}
-	for _, raw in ipairs(ns.RULES) do
-		if raw.class == targetClass then
-			local rule = P.effectiveRule(raw, overrides[raw.id])
-			if rule.enabled and rule.position ~= "NONE" then
-				if rule.position == "TOP" or rule.position == "BOTTOM" then
-					crowns[#crowns + 1] = rule
-				else
-					sides[#sides + 1] = rule
-				end
-			end
-		end
-	end
-	table.sort(sides, function(a, b) return a.priority > b.priority end)
-	table.sort(crowns, function(a, b) return a.priority > b.priority end)
-
-	local picked = {}
-	if sides[1] then picked[#picked + 1] = sides[1] end
-	if sides[2] then picked[#picked + 1] = sides[2] end
-	if crowns[1] then picked[#picked + 1] = crowns[1] end
-	if #picked < 3 and crowns[2] then picked[#picked + 1] = crowns[2] end
-	if #picked < 3 and sides[3] then picked[#picked + 1] = sides[3] end
-	table.sort(picked, function(a, b) return a.priority > b.priority end)
-
-	local isFrozen = previewFrozen == true
-	local demos = isFrozen and { 12.0, 9.0, 6.0 } or { 9.5, 7.5, 5.5 }
-	local demoDur = isFrozen and 12.0 or 10.0
-	for i = 1, math.min(3, #picked) do
-		local rule = picked[i]
-		local rem = demos[i] or 8.0
-		list[#list + 1] = {
-			id = rule.id,
-			rule = rule,
-			name = rule.name,
-			nameTr = rule.nameTr,
-			icon = Core.getRuleIcon(rule),
-			art = rule.art,
-			position = rule.position,
-			color = rule.color,
-			stacks = rule.maxStacks > 1 and rule.maxStacks or 0,
-			maxStacks = rule.maxStacks,
-			remaining = rem,
-			duration = demoDur,
-			urgent = (not isFrozen) and (rem <= (db and db.urgencySeconds or 2.5)),
-			frozen = isFrozen,
-			noDrain = isFrozen,
-			loopDrain = not isFrozen,
-			stanceHint = rule.stanceHint,
-			stanceHintTr = rule.stanceHintTr,
-			sound = "none",
-			showOverlay = true,
-			showGlow = true,
-			priority = rule.priority,
-			triggeredAt = t,
-		}
-	end
-	return list
+	-- Full class showcase preview, so Live Preview and Spec Sets always demonstrate both side and top overlays cleanly!
+	return buildShowcase((previewClass and previewClass ~= "ALL") and previewClass or playerClass, previewFrozen == true)
 end
 
 local function updateProcAnalytics(activations)
@@ -1070,9 +1104,12 @@ function Core.evaluate(forceCombat)
 			or false
 	end
 
+	-- Edit Mode's examples give way to the real procs in a fight, and to a preview the player asks for
+	local examples = (not inCombat) and (not isPreview) and db.enabled ~= false and editExamples or nil
+
 	if ns.AuraEngine and ns.AuraEngine.isActive and ns.AuraEngine.isActive() then
 		ns.AuraEngine.setCombatState(inCombat)
-		ns.AuraEngine.setPaused(isPreview)
+		ns.AuraEngine.setPaused(isPreview or examples ~= nil)
 	end
 
 	local activations
@@ -1081,6 +1118,8 @@ function Core.evaluate(forceCombat)
 		wipe(activePrev)
 	elseif isPreview then
 		activations = buildMockPreview()
+	elseif examples then
+		activations = {} -- (while Edit Mode is open the game hands out made-up auras: they are not read)
 	else
 		-- Prune expired combat-log reactive windows & spend suppressors
 		for ruleId, win in pairs(reactiveWindows) do
@@ -1170,7 +1209,7 @@ function Core.evaluate(forceCombat)
 	currentActivations = activations
 
 	if ns.Overlay and ns.Overlay.render then
-		ns.Overlay.render(activations, db, keybindOf, isPreview, isPreview and previewDragGuide)
+		ns.Overlay.render(activations, db, keybindOf, isPreview, isPreview and previewDragGuide, examples)
 	end
 	if ns.CursorHUD and ns.CursorHUD.render then
 		local mousePreview = isPreview or ((not inCombat) and ns.UI and ns.UI.isMouseTabOpen and ns.UI.isMouseTabOpen()) or false
@@ -1202,10 +1241,20 @@ function Core.changed()
 	if ns.AuraEngine and ns.AuraEngine.applySettings then
 		ns.AuraEngine.applySettings(db)
 	end
+	if ns.EditMode and ns.EditMode.changed then ns.EditMode.changed() end
+	if editExamples then editExamples = buildEditExamples() end -- (another picture may have been chosen)
 	Core.syncBlizzardCdmVisibility()
 	Core.evaluate()
 	if ns.UI and ns.UI.refreshPreviewBar then ns.UI.refreshPreviewBar() end
 	if ns.UI and ns.UI.refresh then ns.UI.refresh() end
+end
+
+-- The game's Edit Mode opened or closed (EditMode.lua)
+function Core.setEditMode(on)
+	editExamples = on and buildEditExamples() or nil
+	ns.Overlay.setEditMode(on)
+	markAurasDirty()
+	Core.evaluate()
 end
 
 function Core.isPreviewActive()
@@ -1520,6 +1569,7 @@ function Core.resetPositions()
 	db.overlayOffsetY = 0
 	db.overlaySpread = 128
 	db.overlayScale = 1.0
+	db.overlayScaleBase = 1.0
 	db.stripPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = -135 }
 	db.mainPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 40 }
 	if ns.UI and ns.UI.restoreMainPosition then ns.UI.restoreMainPosition() end
@@ -1792,6 +1842,9 @@ end
 on("PLAYER_LOGIN", function()
 	if type(_G.SpellForeverDB) ~= "table" then _G.SpellForeverDB = {} end
 	db = _G.SpellForeverDB
+	-- Scale grows the whole group now, not the pictures alone. A profile with another Scale keeps its look: its gaps and
+	-- countdowns were chosen at that Scale.
+	if db.overlayScaleBase == nil and type(db.overlayScale) == "number" then db.overlayScaleBase = db.overlayScale end
 	copyDefaults(db, ns.DEFAULTS)
 	if not db.cursorCombatDefaultV2 then
 		db.cursorMode = "combat"
@@ -1863,6 +1916,9 @@ on("PLAYER_LOGIN", function()
 	end
 	if ns.UI and ns.UI.init then
 		ns.UI.init()
+	end
+	if ns.EditMode and ns.EditMode.init then
+		ns.EditMode.init()
 	end
 
 	local function runGlowScan(enumMode)

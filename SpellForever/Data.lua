@@ -1283,10 +1283,12 @@ ns.DEFAULTS = {
 	overlayEnabled = true,
 	overlayDrain = true,        -- timed depleting energy arc effect as remaining duration shrinks!
 	hideBlizzardCdm = true,     -- cleanly fade Blizzard's duplicate Cooldown Manager proc icons when Spell Forever is active
-	overlayScale = 1.0,
+	overlayScale = 1.0,         -- the size of the whole group: pictures, gaps and countdowns (also Edit Mode's Size)
+	overlayScaleBase = 1.0,     -- the Scale that overlaySpread and timerSize were chosen at (Parser.overlaySize)
 	overlayAlpha = 0.90,
 	overlayOffsetX = 0,
 	overlayOffsetY = 0,
+	overlayPlaces = {},         -- [Edit Mode layout name] = { x, y, strip }: the two offsets above and stripPos in that layout
 	overlaySpread = 128,
 	showTimer = true,
 	timerSize = 22,             -- bold countdown font size in px (14..40) across AuraEngine & Overlay
@@ -1300,6 +1302,7 @@ ns.DEFAULTS = {
 	stripEnabled = true,
 	stripSize = "medium", -- "small" | "medium" | "large"
 	stripLocked = false,
+	stripAlign = "CENTER", -- "LEFT" | "CENTER" | "RIGHT": where the icons stand in the strip (set in Edit Mode)
 	stripPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = -135 },
 	-- Sound settings (off by default so WoW's original spell proc sounds play untouched)
 	soundEnabled = false,

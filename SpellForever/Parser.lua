@@ -667,6 +667,19 @@ function Parser.assignSlots(activations)
 	return slots
 end
 
+local function clampScale(v)
+	return math.max(0.5, math.min(1.8, tonumber(v) or 1))
+end
+
+-- How big the on-screen group is. Returns the pictures' scale, the share by which everything between and around them
+-- (gaps, countdowns) grows with it, and the spread at that size. `overlayScaleBase` is the Scale at which the spread and
+-- the timer size in the settings were chosen: 1, or the Scale a profile had when Scale still grew the pictures only.
+function Parser.overlaySize(settings)
+	local scale = clampScale(settings.overlayScale)
+	local grow = scale / clampScale(settings.overlayScaleBase)
+	return scale, grow, (tonumber(settings.overlaySpread) or 128) * grow
+end
+
 -- Pure session proc analytics helpers.
 function Parser.recordStat(stats, ruleId, ruleName, kind, reactionSec)
 	if type(stats) ~= "table" or not ruleId then return end

@@ -196,4 +196,4 @@ python tools\build_tga_assets.py
 python tools\make_cursor_hud.py
 ```
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](LICENSE). Edit Mode support uses [LibEditMode](https://github.com/p3lim-wow/LibEditMode) (its own license is in its folder).

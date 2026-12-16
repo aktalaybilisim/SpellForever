@@ -48,6 +48,8 @@ local function createContainer(name, unit, parentFrame)
 	c:SetAllPoints(parentFrame or anchor)
 	c:SetUnit(unit)
 	if c.SetEnabled then pcall(c.SetEnabled, c, true) end
+	-- Or it reads the game's made-up auras while Edit Mode is open, in a fight too, and no real proc shows
+	if c.SetEditModePreviewEnabled then pcall(c.SetEditModePreviewEnabled, c, false) end
 	return c
 end
 
@@ -325,8 +327,7 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	if not appBar then return end
 
 	local isHoriz = (side == "TOP" or side == "BOTTOM")
-	local scale = settings.overlayScale or 1.0
-	if scale < 0.5 then scale = 0.5 elseif scale > 1.8 then scale = 1.8 end
+	local scale, grow = P.overlaySize(settings)
 	local alpha = settings.overlayAlpha or 0.92
 	local useDrain = settings.overlayDrain ~= false
 	local visOverlay = (showOverlayVisual ~= false)
@@ -461,27 +462,28 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	local dBg = appBar.durationBg
 	if dText then
 		local tSize = math.max(14, math.min(40, math.floor((settings.timerSize or 22) + 0.5)))
+		tSize = math.max(5, math.floor(tSize * grow + 0.5))
 		if dText.SetFont then pcall(dText.SetFont, dText, "Fonts\\FRIZQT__.TTF", tSize, "THICKOUTLINE") end
 		if dText.SetTextColor then pcall(dText.SetTextColor, dText, 1, 0.96, 0.78, 1) end
 		if dText.SetShadowColor then pcall(dText.SetShadowColor, dText, 0, 0, 0, 1) end
 		if dText.SetShadowOffset then pcall(dText.SetShadowOffset, dText, 2, -2) end
 		dText:ClearAllPoints()
 		if side == "TOP" then
-			dText:SetPoint("BOTTOM", btn, "TOP", 0, -15)
+			dText:SetPoint("BOTTOM", btn, "TOP", 0, -15 * grow)
 		elseif side == "BOTTOM" then
-			dText:SetPoint("TOP", btn, "BOTTOM", 0, 15)
+			dText:SetPoint("TOP", btn, "BOTTOM", 0, 15 * grow)
 		elseif side == "LEFT" then
-			dText:SetPoint("TOP", btn, "BOTTOM", (outerOffset or 0) > 0.25 and -12 or 0, 14)
+			dText:SetPoint("TOP", btn, "BOTTOM", (outerOffset or 0) > 0.25 and -12 * grow or 0, 14 * grow)
 		else
-			dText:SetPoint("TOP", btn, "BOTTOM", (outerOffset or 0) > 0.25 and 12 or 0, 14)
+			dText:SetPoint("TOP", btn, "BOTTOM", (outerOffset or 0) > 0.25 and 12 * grow or 0, 14 * grow)
 		end
 		dText:SetAlpha(showTimer and 1 or 0)
 		dText:SetShown(showTimer)
 	end
 	if dBg and dText then
 		dBg:ClearAllPoints()
-		dBg:SetPoint("TOPLEFT", dText, "TOPLEFT", -10, 4)
-		dBg:SetPoint("BOTTOMRIGHT", dText, "BOTTOMRIGHT", 10, -4)
+		dBg:SetPoint("TOPLEFT", dText, "TOPLEFT", -10 * grow, 4 * grow)
+		dBg:SetPoint("BOTTOMRIGHT", dText, "BOTTOMRIGHT", 10 * grow, -4 * grow)
 		local showBg = showTimer and (eff.noTimer ~= true)
 		dBg:SetAlpha(showBg and 0.80 or 0)
 		dBg:SetShown(showBg)
@@ -898,7 +900,7 @@ function AuraEngine.applySettings(settings)
 
 	local ox = latestSettings.overlayOffsetX or 0
 	local oy = latestSettings.overlayOffsetY or 0
-	local spread = latestSettings.overlaySpread or 128
+	local _, _, spread = P.overlaySize(latestSettings)
 
 	anchor:ClearAllPoints()
 	anchor:SetPoint("CENTER", UIParent, "CENTER", ox, oy)

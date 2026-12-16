@@ -59,5 +59,6 @@
   "Enum",
   "AuraContainerSortMethod",
   "AuraContainerSortDirection",
-  "EditModeManagerFrame"
+  "EditModeManagerFrame",
+  "EditModeMagnetismManager"
 ]

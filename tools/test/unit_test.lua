@@ -291,5 +291,16 @@ case(#sum, 1, "Stats summarizes 1 rule")
 case(sum[1].useRatePct, 67, "Stats calculates 67% use rate (2/3)")
 case(math.floor(sum[1].avgReaction * 10 + 0.5), 8, "Stats calculates 0.8s average reaction")
 
+-- 8. The size of the on-screen group: pictures, gaps and countdowns from one Scale
+local function size(scale, base, spread)
+	local a, b, c = P.overlaySize({ overlayScale = scale, overlayScaleBase = base, overlaySpread = spread })
+	return string.format("%.3f %.3f %.1f", a, b, c)
+end
+case(size(1, 1, 128), "1.000 1.000 128.0", "Group at 100%: the spread as set")
+case(size(1.5, 1, 128), "1.500 1.500 192.0", "Group at 150%: the gaps grow with the pictures")
+case(size(1.4, 1.4, 200), "1.400 1.000 200.0", "A profile from before with Scale 1.4 keeps its gaps and countdowns")
+case(size(0.7, 1.4, 200), "0.700 0.500 100.0", "Half of that: half the gaps")
+case(size(9, nil, nil), "1.800 1.800 230.4", "Scale stays within 0.5 .. 1.8; missing settings have defaults")
+
 print(bad == 0 and "ALL UNIT CASES PASS" or (bad .. " UNIT CASE(S) FAILED"))
 if bad > 0 then error("unit cases failed") end

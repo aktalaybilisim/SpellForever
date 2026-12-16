@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Edit Mode (`EditMode.lua`, `Snap.lua`, `Overlay.lua`, `AuraEngine.lua`, `Parser.lua`):**
+  - The proc pictures are in the game's Edit Mode as one group. Dragging its box moves left, right, top, bottom, all outer rings and the countdowns together; **Size** grows or shrinks the pictures, the gaps between them and the countdowns in the same proportion. The box snaps to the grid, the middle of the screen and other frames, and example pictures show on every side while Edit Mode is open.
+  - Place and size are the **Display** tab's own **Offset X / Y** and **Scale**, so both places always agree. The place is kept for each Edit Mode layout. **Reset Position** and **Reset To Default** in Edit Mode bring back the middle of the screen and 100%.
+  - The **Active Proc Strip** has a box of its own there: move it, choose its size, and let its icons stand on the left, in the middle or on the right. Example icons show in it while Edit Mode is open. **Move Strip** still works as before.
+  - **Scale** in the **Display** tab now sizes the whole group instead of the pictures alone. Existing profiles look the same as before until it is changed.
+  - New files: quit the game and start it again after this update; `/reload` is not enough.
 - **Less Memory Churn (`Core.lua`, `Parser.lua`):**
   - Player and target auras are read again only after an aura, target, combat, or aura secrecy change (and at least once a second), instead of on every power, usability, and combat-tick update.
   - Prepared rules are reused between updates and rebuilt as soon as one of their settings changes. Measured outside the game, an update where no aura changed now creates about 15 KB of temporary data instead of 83 KB in combat, and 20 KB instead of 122 KB while a Blizzard spell glow is active.

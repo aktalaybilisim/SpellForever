@@ -10,6 +10,9 @@
 ## X-License: MIT
 ## X-Website: https://github.com/aktalaybilisim/SpellForever
 
+libs\LibEditMode\namespaced.lua
+libs\LibEditMode\embed.xml
+
 Templates.xml
 Data.lua
 Parser.lua
@@ -19,3 +22,5 @@ Overlay.lua
 CursorHUD.lua
 Core.lua
 UI.lua
+Snap.lua
+EditMode.lua

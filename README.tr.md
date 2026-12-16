@@ -196,4 +196,4 @@ python tools\build_tga_assets.py
 python tools\make_cursor_hud.py
 ```
 
-[MIT Lisansı](LICENSE) ile lisanslanmıştır.
+[MIT Lisansı](LICENSE) ile lisanslanmıştır. Düzen Modu desteği [LibEditMode](https://github.com/p3lim-wow/LibEditMode) ile (kendi lisansı klasöründe).

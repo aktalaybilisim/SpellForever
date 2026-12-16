@@ -14,7 +14,8 @@ local WHITE8 = "Interface\\Buttons\\WHITE8X8"
 local ROUND_EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
 local STRIP_MAX = 6
 
-local root            -- non-secure center overlay anchor
+local group           -- the box around the whole group: all of it hangs from here, Edit Mode moves this one frame
+local root            -- non-secure center overlay anchor (in the middle of the group)
 local slotFrames = {} -- LEFT, RIGHT, TOP, BOTTOM
 local strip           -- draggable active proc strip
 local stripSlots = {} -- 1..STRIP_MAX
@@ -25,6 +26,10 @@ local activeList = {}
 local currentSettings = {}
 local animTime = 0
 local slotBirth = {}  -- [slotKey] = { id, t } for crisp pop-in animation
+local textGrow = 1    -- the group's size as the countdowns see it (Parser.overlaySize)
+local pendingPlace = false -- a place or size set in a fight, for after it
+local placeX, placeY = 0, 0 -- where the group was last put
+local editing = false -- the game's Edit Mode is open
 
 local function makeFont(name, size, r, g, b, flags, fontFile, shX, shY)
 	local f = CreateFont(name)
@@ -47,11 +52,15 @@ local F_STRIP_HDR = makeFont("SpellForeverStripHdr", 12, 1, 0.86, 0.35, "OUTLINE
 
 local function applyTimerFonts(settings)
 	local s = settings or currentSettings
+	local _, grow = P.overlaySize(s)
 	local sz = math.max(14, math.min(40, math.floor((s.timerSize or 22) + 0.5)))
-	F_TIMER:SetFont(NUM_FONT, sz, "THICKOUTLINE")
-	F_TIMER_URG:SetFont(NUM_FONT, sz + 3, "THICKOUTLINE")
-	F_STACK:SetFont(NUM_FONT, math.max(12, math.floor(sz * 0.68 + 0.5)), "THICKOUTLINE")
-	F_KEY:SetFont(NUM_FONT, math.max(10, math.floor(sz * 0.55 + 0.5)), "OUTLINE")
+	local function px(v) return math.max(5, math.floor(v * grow + 0.5)) end
+	F_TIMER:SetFont(NUM_FONT, px(sz), "THICKOUTLINE")
+	F_TIMER_URG:SetFont(NUM_FONT, px(sz + 3), "THICKOUTLINE")
+	F_STACK:SetFont(NUM_FONT, px(math.max(12, math.floor(sz * 0.68 + 0.5))), "THICKOUTLINE")
+	F_KEY:SetFont(NUM_FONT, px(math.max(10, math.floor(sz * 0.55 + 0.5))), "OUTLINE")
+	F_HINT:SetFont(FONT, px(12), "OUTLINE")
+	return px(sz)
 end
 
 local function formatOverlayTimer(rem)
@@ -164,18 +173,8 @@ local function createSlotFrame(slotKey)
 	-- Clean floating text badge (crisp countdown + tight dark Timer_Pill halo + optional keybind / stance hint)
 	local badge = CreateFrame("Frame", nil, f)
 	badge:EnableMouse(false)
-	badge:SetSize(120, 28)
 	badge:SetFrameLevel(f:GetFrameLevel() + 10)
-	if side == "LEFT" then
-		badge:SetPoint("TOP", f, "BOTTOM", (layer >= 2) and -12 or 0, 14)
-	elseif side == "RIGHT" then
-		badge:SetPoint("TOP", f, "BOTTOM", (layer >= 2) and 12 or 0, 14)
-	elseif side == "TOP" then
-		badge:SetPoint("BOTTOM", f, "TOP", 0, -18)
-	else
-		badge:SetPoint("TOP", f, "BOTTOM", 0, 18)
-	end
-	f.badge = badge
+	f.badge = badge -- (its place: layoutBadge)
 
 	local timer = badge:CreateFontString(nil, "OVERLAY")
 	timer:SetFontObject(F_TIMER)
@@ -184,42 +183,85 @@ local function createSlotFrame(slotKey)
 
 	local timerBg = badge:CreateTexture(nil, "BACKGROUND")
 	timerBg:SetTexture(ns.TEX and ns.TEX.timer_pill or WHITE8)
-	timerBg:SetPoint("TOPLEFT", timer, "TOPLEFT", -10, 4)
-	timerBg:SetPoint("BOTTOMRIGHT", timer, "BOTTOMRIGHT", 10, -4)
 	timerBg:SetVertexColor(1, 1, 1, 0.80)
 	timerBg:Hide()
 	badge.timerBg = timerBg
 
 	local stack = badge:CreateFontString(nil, "OVERLAY")
 	stack:SetFontObject(F_STACK)
-	stack:SetPoint("BOTTOM", timer, "TOP", 0, 2)
 	badge.stack = stack
 
 	local key = badge:CreateFontString(nil, "OVERLAY")
 	key:SetFontObject(F_KEY)
-	key:SetPoint("LEFT", timer, "RIGHT", 4, 0)
 	badge.key = key
 
 	local hint = badge:CreateFontString(nil, "OVERLAY")
 	hint:SetFontObject(F_HINT)
-	hint:SetPoint("TOP", timer, "BOTTOM", 0, -2)
 	badge.hint = hint
 
 	f:Hide()
 	return f
 end
 
+-- Stacks, key and stance hint: around the countdown, or around the badge's middle when there is none
+local function layoutLabels(badge, hasTimer)
+	local stack, key, hint, g = badge.stack, badge.key, badge.hint, textGrow
+	stack:ClearAllPoints()
+	key:ClearAllPoints()
+	hint:ClearAllPoints()
+	if hasTimer then
+		stack:SetPoint("BOTTOM", badge.timer, "TOP", 0, 2 * g)
+		key:SetPoint("LEFT", badge.timer, "RIGHT", 4 * g, 0)
+		hint:SetPoint("TOP", badge.timer, "BOTTOM", 0, -2 * g)
+	else
+		stack:SetPoint("BOTTOM", badge, "CENTER", 0, 2 * g)
+		key:SetPoint("CENTER", badge, "CENTER", 0, 0)
+		hint:SetPoint("TOP", badge, "CENTER", 0, -8 * g)
+	end
+end
+
+-- The badge sits over the outer edge of its picture, in the group's size
+local function layoutBadge(f)
+	local badge, side, g = f.badge, f.side, textGrow
+	local out = (f.layer >= 2) and 12 * g or 0
+	badge:SetSize(120 * g, 28 * g)
+	badge:ClearAllPoints()
+	if side == "LEFT" then
+		badge:SetPoint("TOP", f, "BOTTOM", -out, 14 * g)
+	elseif side == "RIGHT" then
+		badge:SetPoint("TOP", f, "BOTTOM", out, 14 * g)
+	elseif side == "TOP" then
+		badge:SetPoint("BOTTOM", f, "TOP", 0, -18 * g)
+	else
+		badge:SetPoint("TOP", f, "BOTTOM", 0, 18 * g)
+	end
+	badge.timerBg:ClearAllPoints()
+	badge.timerBg:SetPoint("TOPLEFT", badge.timer, "TOPLEFT", -10 * g, 4 * g)
+	badge.timerBg:SetPoint("BOTTOMRIGHT", badge.timer, "BOTTOMRIGHT", 10 * g, -4 * g)
+	layoutLabels(badge, true)
+end
+
+local function placeGroup(x, y)
+	placeX, placeY = x, y
+	group:ClearAllPoints()
+	group:SetPoint("CENTER", UIParent, "CENTER", x, y)
+end
+
+-- The box is there in Edit Mode only (else other addons' frames would snap to something nobody sees), and only while
+-- there are pictures to move
+local function showBox()
+	group:SetShown(editing and currentSettings.enabled ~= false and currentSettings.overlayEnabled ~= false)
+end
+
+-- Places the whole group from its one place and one size: nothing in it has a place of its own.
 local function positionSlots(settings)
 	if not root then return end
 	local s = settings or currentSettings
-	local ox = s.overlayOffsetX or 0
-	local oy = s.overlayOffsetY or 0
-	local spread = s.overlaySpread or 128
-	local scale = s.overlayScale or 1.0
-	if scale < 0.5 then scale = 0.5 elseif scale > 1.8 then scale = 1.8 end
+	local scale, grow, spread = P.overlaySize(s)
+	textGrow = grow
+	local timerPx = applyTimerFonts(s)
 
-	root:ClearAllPoints()
-	root:SetPoint("CENTER", UIParent, "CENTER", ox, oy)
+	placeGroup(s.overlayOffsetX or 0, s.overlayOffsetY or 0)
 
 	-- Concentric side rings: Layer 1 (inner), Layer 2 (+76px outside & +10% taller), Layer 3 (+152px outside & +20% taller)
 	local sideGap = math.floor(76 * scale + 0.5)
@@ -262,6 +304,14 @@ local function positionSlots(settings)
 		bf:ClearAllPoints()
 		bf:SetPoint("TOP", root, "CENTER", 0, -dist)
 	end
+	for _, key in ipairs(SLOT_KEYS) do layoutBadge(slotFrames[key]) end
+
+	-- The box is around the inner ring, the four pictures that Edit Mode shows. Outer rings come out of it.
+	local side, top = slotFrames.LEFT_1, slotFrames.TOP_1
+	group:SetSize(
+		2 * math.max(spread * 0.72 + side.baseW, top.baseW / 2),
+		2 * math.max(spread * 0.75 + top.baseH, side.baseH / 2) + timerPx)
+	showBox()
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -590,15 +640,23 @@ end
 function Overlay.init()
 	if root then return end
 
+	-- Only a place: `root` hangs from it but is not its child, so the box can hide without the pictures
+	group = CreateFrame("Frame", "SpellForeverOverlayGroup", UIParent)
+	group:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+	group:EnableMouse(false)
+	if group.SetDontSavePosition then group:SetDontSavePosition(true) end
+	Overlay.group = group
+
 	root = CreateFrame("Frame", "SpellForeverOverlayRoot", UIParent)
 	root:SetSize(4, 4)
-	root:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+	root:SetPoint("CENTER", group, "CENTER", 0, 0)
 	root:SetFrameStrata("MEDIUM")
 	root:EnableMouse(false)
 
 	for _, key in ipairs(SLOT_KEYS) do
 		slotFrames[key] = createSlotFrame(key)
 	end
+	positionSlots(currentSettings)
 
 	-- Draggable Active Proc Strip
 	strip = CreateFrame("Frame", "SpellForeverProcStrip", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -608,12 +666,14 @@ function Overlay.init()
 	strip:RegisterForDrag("LeftButton")
 	strip:SetScript("OnDragStart", function(self)
 		if currentSettings.stripLocked then return end
+		self:SetMovable(true) -- (LibEditMode turns it off when Edit Mode closes)
 		self:StartMoving()
 	end)
 	strip:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
 		if self.SetUserPlaced then self:SetUserPlaced(false) end
 		saveStripPos()
+		if ns.EditMode and ns.EditMode.changed then ns.EditMode.changed() end
 	end)
 	strip:SetScript("OnHide", function(self)
 		if self.StopMovingOrSizing then self:StopMovingOrSizing() end
@@ -636,24 +696,53 @@ function Overlay.init()
 		stripSlots[i] = createStripSlot(i)
 	end
 	strip:Hide()
+	Overlay.strip = strip
+end
+
+local function inLockdown()
+	return InCombatLockdown and InCombatLockdown() or false
 end
 
 function Overlay.applySettings(settings)
+	local placed = root ~= nil and next(currentSettings) ~= nil
 	currentSettings = settings or {}
 	if not root then Overlay.init() end
-	applyTimerFonts(currentSettings)
-	positionSlots(currentSettings)
+	-- The game's own half of the group (AuraEngine) cannot be moved in a fight, so this half waits with it: the two
+	-- never stand apart.
+	if placed and inLockdown() and ns.AuraEngine and ns.AuraEngine.isActive() then
+		pendingPlace = true
+	else
+		pendingPlace = false
+		positionSlots(currentSettings)
+	end
 	Overlay.layoutStrip(currentSettings)
 	if currentSettings.stripPos then
 		Overlay.restoreStripPosition(currentSettings.stripPos)
 	end
 end
 
--- Renders the assigned screen overlays and the active proc strip.
-function Overlay.render(activations, settings, keybindFn, isTestMode, showStripGuide)
+function Overlay.setEditMode(on)
+	editing = on and true or false
+	if group then showBox() end
+end
+
+-- Back to its place, after something moved the group without saving it
+function Overlay.putBack()
+	if group then placeGroup(placeX, placeY) end
+end
+
+-- Renders the assigned screen overlays and the active proc strip. `examples`: what the overlays show instead of the
+-- activations, and in `examples.strip` what the strip shows (Edit Mode).
+function Overlay.render(activations, settings, keybindFn, isTestMode, showStripGuide, examples)
 	if not root then Overlay.init() end
 	currentSettings = settings or currentSettings
+	if pendingPlace and not inLockdown() then
+		pendingPlace = false
+		positionSlots(currentSettings)
+	end
 	activeList = activations or {}
+	local pictures = examples or activeList
+	local tiles = examples and examples.strip or activeList
 	local now = GetTime()
 
 	-- Attach live expiry timestamp for smooth 60fps countdown ticks between events (unless frozen for screenshots!)
@@ -669,8 +758,8 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, showStripG
 	-- 1. Center-screen sculpted arcs
 	wipe(activeSlots)
 	local anyVisual = false
-	if currentSettings.overlayEnabled ~= false and #activeList > 0 then
-		local assigned = P.assignSlots(activeList)
+	if currentSettings.overlayEnabled ~= false and #pictures > 0 then
+		local assigned = P.assignSlots(pictures)
 		local badgedRule = {}
 
 		-- Order matters: badge attaches once per unique activation (alternating LEFT_1 / RIGHT_2 / LEFT_3 so side procs never collide!)
@@ -718,18 +807,7 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, showStripG
 					f.badge.hint:SetText(hintStr)
 
 					-- Re-anchor badge sub-labels cleanly when timer is hidden or has no duration (Execute, Combo Points, etc.)
-					f.badge.stack:ClearAllPoints()
-					f.badge.key:ClearAllPoints()
-					f.badge.hint:ClearAllPoints()
-					if tStr ~= "" then
-						f.badge.stack:SetPoint("BOTTOM", f.badge.timer, "TOP", 0, 2)
-						f.badge.key:SetPoint("LEFT", f.badge.timer, "RIGHT", 4, 0)
-						f.badge.hint:SetPoint("TOP", f.badge.timer, "BOTTOM", 0, -2)
-					else
-						f.badge.stack:SetPoint("BOTTOM", f.badge, "CENTER", 0, 2)
-						f.badge.key:SetPoint("CENTER", f.badge, "CENTER", 0, 0)
-						f.badge.hint:SetPoint("TOP", f.badge, "CENTER", 0, -8)
-					end
+					layoutLabels(f.badge, tStr ~= "")
 					f.badge:SetShown(tStr ~= "" or stStr ~= "" or kbStr ~= "" or hintStr ~= "")
 				else
 					f.badge:Hide()
@@ -748,19 +826,23 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, showStripG
 	end
 
 	-- 2. Active Proc Strip (click-through in combat; draggable ONLY when Move Strip guide is active!)
-	local showStrip = currentSettings.stripEnabled ~= false and (#activeList > 0 or isTestMode)
+	-- In Edit Mode it is always there, or its box would come and go
+	local showStrip = currentSettings.stripEnabled ~= false
+		and (#tiles > 0 or isTestMode or (editing and currentSettings.enabled ~= false))
 	local showDragGuide = (not currentSettings.stripLocked) and (showStripGuide == true)
 	strip:EnableMouse(showDragGuide and true or false)
 	if showStrip then
-		local count = math.min(#activeList, STRIP_MAX)
+		local count = math.min(#tiles, STRIP_MAX)
 		local preset = stripPreset(currentSettings.stripSize)
 		local innerW = math.max(4, preset.icon - 4)
 		local stripW = strip:GetWidth() or (STRIP_MAX * preset.icon + (STRIP_MAX - 1) * preset.pad + 10)
 		local activeW = count > 0 and (count * preset.icon + (count - 1) * preset.pad) or 0
-		local startX = math.max(5, math.floor((stripW - activeW) * 0.5))
+		local align = currentSettings.stripAlign
+		local startX = (align == "LEFT") and preset.pad or (align == "RIGHT") and (stripW - activeW - preset.pad)
+			or math.max(5, math.floor((stripW - activeW) * 0.5))
 		for i = 1, STRIP_MAX do
 			local slot = stripSlots[i]
-			local act = activeList[i]
+			local act = tiles[i]
 			if i <= count and act then
 				anyVisual = true
 				slot:ClearAllPoints()

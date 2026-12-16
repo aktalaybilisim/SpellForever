@@ -91,7 +91,12 @@ local function frameMethod(k)
 		if type(target) == "table" and rawget(target, "_protected") then
 			combatCalls[#combatCalls + 1] = "SetAllPoints anchored to protected frame " .. (rawget(target, "_name") or "frame") .. "\n" .. debug.traceback("", 3)
 		end
+		self._all = type(target) == "table" and target or rawget(self, "_parent")
 	end end
+	if k == "GetSize" then return function(self) return self._w or 36, self._h or 36 end end
+	if k == "GetScale" then return function() return 1 end end
+	if k == "SetFont" then return function(self, _, size) self._fontSize = size end end
+	if k == "SetFontObject" then return function(self, f) self._fontObj = f end end
 	if k == "SetFrameStrata" then return function(self, s) self._strata = s end end
 	if k == "GetFrameStrata" then return function(self) return self._strata or "MEDIUM" end end
 	if k == "SetFrameLevel" then return function(self, l) self._level = l end end
@@ -153,6 +158,23 @@ frameStub = function(name, parent)
 	end })
 end
 
+-- Where a frame is on the screen, from its anchors: { x, y of its middle, width, height }, (0, 0) the screen's middle
+local function place(f)
+	if f == UIParent then return { 0, 0, UIParent._w, UIParent._h } end
+	if rawget(f, "_all") then return place(f._all) end
+	local pt = f._pt
+	local point, rel, relPoint, x, y = pt[1], pt[2], pt[3], pt[4], pt[5]
+	if type(rel) == "number" then rel, relPoint, x, y = nil, nil, pt[2], pt[3] end -- SetPoint(point, x, y)
+	local r = place(type(rel) == "table" and rel or UIParent)
+	local function off(p, w, h)
+		return p:find("LEFT") and -w / 2 or p:find("RIGHT") and w / 2 or 0, p:find("BOTTOM") and -h / 2 or p:find("TOP") and h / 2 or 0
+	end
+	local w, h = f._w or 36, f._h or 36
+	local rx, ry = off(type(relPoint) == "string" and relPoint or point, r[3], r[4])
+	local mx, my = off(point, w, h)
+	return { r[1] + rx + (x or 0) - mx, r[2] + ry + (y or 0) - my, w, h }
+end
+
 local function fire(event, ...)
 	for _, f in ipairs(frames) do
 		if f._events and f._events[event] and f._OnEvent then f._OnEvent(f, event, ...) end
@@ -199,6 +221,11 @@ CreateFrame = function(_, name, parent, template)
 	end
 	local f = frameStub(name, parent)
 	if name then _G[name] = f end
+	if type(template) == "string" and template:find("^EditModeSystemSelection") then -- Edit Mode's box over a frame
+		f.parent = parent
+		f.ShowHighlighted = function(self) self.isSelected = false self:Show() end
+		f.ShowSelected = function(self) self.isSelected = true self:Show() end
+	end
 	if type(template) == "string" and template:find("Secure") then
 		local p = f
 		while p and p ~= UIParent do rawset(p, "_protected", true); p = rawget(p, "_parent") end
@@ -311,6 +338,69 @@ GetBindingKey = function() return nil end
 SlashCmdList = {}
 
 -- ---------------------------------------------------------------------------------------------
+-- The game's Edit Mode, as LibEditMode (libs\LibEditMode, loaded for real) reads it. Showing EditModeManagerFrame opens it.
+EventRegistry = { _cb = {} }
+function EventRegistry:RegisterCallback(event, fn, owner)
+	self._cb[event] = self._cb[event] or {}
+	table.insert(self._cb[event], function(...) fn(owner, ...) end)
+end
+function EventRegistry:TriggerEvent(event, ...)
+	for _, fn in ipairs(self._cb[event] or {}) do fn(...) end
+end
+EventRegistry.RegisterFrameEventAndCallback = EventRegistry.RegisterCallback
+Mixin = function(t, ...)
+	for _, m in ipairs({ ... }) do for k, v in pairs(m) do t[k] = v end end
+	return t
+end
+CopyTable = function(t)
+	local c = {}
+	for k, v in pairs(t) do c[k] = type(v) == "table" and CopyTable(v) or v end
+	return c
+end
+securecallfunction = function(fn, ...) return fn(...) end
+GenerateClosure = function(fn, ...)
+	local bound = { ... }
+	return function(...) return fn(unpack(bound), ...) end
+end
+hooksecurefunc = function(t, k, fn)
+	if type(t) == "string" then t, k, fn = _G, t, k end
+	local old = t[k]
+	t[k] = function(...) local r = { old(...) } fn(...) return unpack(r) end
+end
+Enum = { EditModeSettingDisplayType = { Dropdown = 0, Checkbox = 1, Slider = 2 } }
+EDIT_MODE_MODERN_SYSTEM_MAP = {} -- the one preset layout here: 1 is "Modern", 2... are the player's
+HEADER_COLON, RESET_TO_DEFAULT, HUD_EDIT_MODE_RESET_POSITION = ":", "Reset To Default", "Reset Position"
+local editLayouts = { layouts = {} }
+C_EditMode = { GetLayouts = function()
+	local l = {}
+	for i, name in ipairs(editLayouts.layouts) do l[i] = { layoutName = name } end
+	return { activeLayout = editLayouts.active, layouts = l }
+end }
+CreateUnsecuredObjectPool = function(create, reset)
+	local pool = { free = {}, active = {} }
+	function pool:Acquire()
+		local o = table.remove(self.free)
+		local new = o == nil
+		if new then o = create(self) end
+		self.active[#self.active + 1] = o
+		return o, new
+	end
+	function pool:ReleaseAll()
+		for _, o in ipairs(self.active) do
+			if reset then reset(self, o) end
+			self.free[#self.free + 1] = o
+		end
+		self.active = {}
+	end
+	return pool
+end
+EditModeManagerFrame, EditModeSystemSettingsDialog = frameStub("EditModeManagerFrame"), frameStub("EditModeSystemSettingsDialog")
+EditModeManagerFrame:Hide()
+EditModeManagerFrame.IsSnapEnabled = function() return true end
+EditModeManagerFrame.Grid = frameStub("EditModeGrid")
+EditModeManagerFrame.Grid:Hide()
+
+-- ---------------------------------------------------------------------------------------------
 -- Load addon in TOC order
 local ns = {}
 for _, f in ipairs(files) do
@@ -412,14 +502,12 @@ expectNoCombatViolations("ZERO combat-lockdown violations on protected Blizzard 
 inCombat = false
 fire("PLAYER_REGEN_ENABLED")
 expect(BuffIconCooldownViewer:GetAlpha() == 0, "Blizzard BuffIconCooldownViewer fades cleanly to alpha=0 once out of combat lockdown")
-EditModeManagerFrame = frameStub("EditModeManagerFrame")
 EditModeManagerFrame:Show()
 ns.Core.syncBlizzardCdmVisibility()
 expect(BuffIconCooldownViewer:GetAlpha() == 1, "Blizzard BuffIconCooldownViewer restores alpha=1 while Edit Mode is open")
 EditModeManagerFrame:Hide()
 ns.Core.syncBlizzardCdmVisibility()
 expect(BuffIconCooldownViewer:GetAlpha() == 0, "Blizzard BuffIconCooldownViewer hides again after Edit Mode closes")
-EditModeManagerFrame = nil
 inCombat = true
 fire("PLAYER_REGEN_DISABLED")
 cdmIcon.isActive = false
@@ -657,6 +745,8 @@ do
 			c._enabled = {}
 			c.SetUnit = function(self, u) self._unit = u end
 			c.SetEnabled = function(self, v) self._on = v end
+			c.editModePreviewEnabled = true -- (as the game's template has it)
+			c.SetEditModePreviewEnabled = function(self, v) self.editModePreviewEnabled = v end
 			c.UpdateAllAuras = function() end
 			c.SetAuraSlotEnabled = function(self, key, en) self._enabled[key] = en end
 			c.AddAuraSlot = function(self, key, filter, opts)
@@ -734,6 +824,34 @@ do
 	aeNs.AuraEngine.syncButtonGlows(ns.Core.db(), {})
 	expectNoCombatViolations("ZERO combat lockdown violations during native AuraEngine action bar glow sync!")
 	inCombat = false
+
+	expect(pCont.editModePreviewEnabled == false and tCont.editModePreviewEnabled == false, "the game's made-up auras of Edit Mode are off in our containers: real procs show in a fight")
+
+	-- The game's own half of the group follows the same place and size as the Lua half
+	do
+		local db = ns.Core.db()
+		local old = { db.overlayOffsetX, db.overlayOffsetY, db.overlayScale, db.overlaySpread }
+		local lua = {}
+		for _, f in ipairs(frames) do
+			if rawget(f, "slotKey") then lua[f.slotKey] = f end
+		end
+		local function same(a, b) -- (the game's crowns have always been 236 x 118, ours 240 x 120)
+			for i = 1, 4 do if math.abs(a[i] - b[i]) > 1 + 4 * db.overlayScale then return false end end
+			return true
+		end
+		for _, at in ipairs({ { 0, 0, 1.0, 128 }, { 140, -70, 1.0, 128 }, { 140, -70, 1.5, 128 }, { -33, 12, 0.6, 200 } }) do
+			db.overlayOffsetX, db.overlayOffsetY, db.overlayScale, db.overlaySpread = at[1], at[2], at[3], at[4]
+			ns.Core.changed()
+			aeNs.AuraEngine.applySettings(db)
+			local f, t = fofA.btn.pulsableItem.applicationBar.durationText, frzA.btn.pulsableItem.applicationBar.durationText
+			local grow = at[3]
+			expect(same(place(fofA.btn), place(lua.LEFT_1)) and same(place(fofB.btn), place(lua.RIGHT_1))
+				and same(place(frzA.btn), place(lua.TOP_1)) and f._fontSize == math.floor(22 * grow + 0.5) and t._fontSize == f._fontSize,
+				string.format("native and Lua pictures are one group at %d, %d, size %d%%, spread %d", at[1], at[2], at[3] * 100, at[4]))
+		end
+		db.overlayOffsetX, db.overlayOffsetY, db.overlayScale, db.overlaySpread = unpack(old)
+		ns.Core.changed()
+	end
 
 	CreateFrame = origCreateFrame
 	C_Secrets = nil; C_AddOns = nil; Enum = nil; AuraContainerSortMethod = nil; AuraContainerSortDirection = nil; C_StringUtil = nil
@@ -1002,6 +1120,409 @@ do
 
 	targetExists, targetHostile = false, false
 	C_UnitAuras.GetAuraDataByIndex, C_Secrets = origGet, origSecrets
+end
+
+-- Scenario 9: The game's Edit Mode: the pictures are one group that is moved and sized there as a whole
+do
+	local db, lem = ns.Core.db(), ns.LibEditMode
+	local group, root = SpellForeverOverlayGroup, SpellForeverOverlayRoot
+	local sel = lem.frameSelections[group]
+	local size, onlyCombat = lem.frameSettings[group][1], lem.frameSettings[group][2]
+	local pictures = {} -- [slotKey] = frame
+	for _, f in ipairs(frames) do
+		if rawget(f, "slotKey") and f._parent == root then pictures[f.slotKey] = f end
+	end
+	local function near(a, b, by) return math.abs(a - b) <= (by or 0.001) end
+	-- The game's side of a frame's place, for the library and the magnets
+	local strip = SpellForeverProcStrip
+	local oldCenter = { [group] = rawget(group, "GetCenter"), [strip] = rawget(strip, "GetCenter"), [UIParent] = rawget(UIParent, "GetCenter") }
+	for _, f in ipairs({ group, strip, UIParent }) do
+		f.GetRect = function(self)
+			local p = place(self)
+			return p[1] - p[3] / 2 + UIParent._w / 2, p[2] - p[4] / 2 + UIParent._h / 2, p[3], p[4]
+		end
+		f.GetLeft = function(self) return (self:GetRect()) end
+		f.GetBottom = function(self) return (select(2, self:GetRect())) end
+		f.GetRight = function(self) local l, _, w = self:GetRect() return l + w end
+		f.GetTop = function(self) local _, b, _, h = self:GetRect() return b + h end
+		f.GetCenter = function(self) local l, b, w, h = self:GetRect() return l + w / 2, b + h / 2 end
+	end
+	local function drag(x, y) -- the box is taken by the mouse and let go at x, y from the middle of the screen
+		sel._OnDragStart(sel)
+		group._pt = { "CENTER", UIParent, "CENTER", x, y }
+		sel._OnDragStop(sel)
+	end
+	local function snapshot() -- every picture and every countdown, from the middle of the group
+		local c, out = place(group), {}
+		for key, f in pairs(pictures) do
+			for name, part in pairs({ [key] = f, [key .. " countdown"] = f.badge }) do
+				local p = place(part)
+				out[name] = { p[1] - c[1], p[2] - c[2], p[3], p[4] }
+			end
+		end
+		return out, c
+	end
+	local function ratio(a, b, k, by) -- b is a, k times as big: places and sizes
+		local n = 0
+		for name, p in pairs(a) do
+			n = n + 1
+			for i = 1, 4 do if not near(b[name][i], p[i] * k, by) then return false, name end end
+		end
+		return n == 20
+	end
+	local function shown()
+		local out = {}
+		for _, key in ipairs({ "LEFT_1", "LEFT_2", "LEFT_3", "RIGHT_1", "RIGHT_2", "RIGHT_3", "TOP_1", "TOP_2", "BOTTOM_1", "BOTTOM_2" }) do
+			if pictures[key]:IsShown() then out[#out + 1] = key end
+		end
+		return table.concat(out, " ")
+	end
+
+	fakeBuffs = {}
+	ns.Core.resetPositions()
+	fire("UNIT_AURA", "player")
+	expect(sel and sel.parent == group and sel.system:GetSystemName() == "Spell Forever" and not sel:IsShown(),
+		"Edit Mode has one box for the whole group; nothing of it shows outside Edit Mode")
+	expect(not group:IsShown(), "outside Edit Mode the box is hidden: no other addon's frame snaps to it")
+	expect(sel:GetFrameStrata() == "LOW", "the box lies under the other boxes, so they can still be clicked")
+	local first = snapshot()
+	local L1, R3, T2, B1 = first.LEFT_1, first.RIGHT_3, first.TOP_2, first["BOTTOM_1 countdown"]
+	expect(near(L1[1], -92.16 - 59) and L1[3] == 118 and L1[4] == 236 and near(R3[1], 92.16 + 152 + 71) and R3[3] == 142
+		and near(T2[2], 96 + 74 + 66) and T2[3] == 264 and near(B1[2], -96 - 120 + 18 - 14) and db.overlayScaleBase == 1,
+		"at size 100% the pictures and countdowns are where they were before the group")
+	expect(shown() == "" and root._OnUpdate == nil, "no procs: nothing on the screen")
+
+	-- the game tells its layouts at login
+	local function use(active, names)
+		editLayouts = { active = active, layouts = names or editLayouts.layouts }
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+	end
+	db.overlayOffsetX, db.overlayOffsetY = 25, -15
+	ns.Core.changed()
+	use(1, { "Raid" })
+	expect(db.overlayOffsetX == 25 and db.overlayPlaces.Modern.x == 25 and db.overlayPlaces.Modern.y == -15,
+		"the first layout takes the place there is: nothing moves by itself")
+	ns.Core.resetPositions()
+
+	-- open: examples on all four sides, with their countdowns
+	EditModeManagerFrame:Show()
+	expect(shown() == "LEFT_1 RIGHT_1 TOP_1 BOTTOM_1", "Edit Mode without procs: a picture on every side")
+	expect(pictures.LEFT_1.badge.timer:GetText() == "12s" and pictures.TOP_1.badge:IsShown() and pictures.BOTTOM_1.badge:IsShown(),
+		"and their countdowns")
+	expect(group:IsShown() and sel:IsShown() and ns.Glow.getActiveCount() == 0 and #ns.Core.activeActivations() == 0, "the box shows; the examples light no button and count as no proc")
+	local box = place(group)
+	local inside = true
+	for _, key in ipairs({ "LEFT_1", "RIGHT_1", "TOP_1", "BOTTOM_1" }) do
+		local p = place(pictures[key])
+		if math.abs(p[1]) + p[3] / 2 > box[3] / 2 + 0.01 or math.abs(p[2]) + p[4] / 2 > box[4] / 2 + 0.01 then inside = false end
+	end
+	expect(inside, "the box holds the four pictures")
+
+	-- moved
+	drag(137.04, -60)
+	local moved, at = snapshot()
+	expect(db.overlayOffsetX == 137 and db.overlayOffsetY == -60 and near(at[1], 137) and near(at[2], -60),
+		"dragged: the place goes into the Display tab's own offsets")
+	expect(ratio(first, moved, 1, 0.001), "every picture, ring and countdown moved by the same amount")
+	drag(4, -5)
+	expect(db.overlayOffsetX == 0 and db.overlayOffsetY == 0, "dropped near the middle of the screen: it snaps to it")
+	drag(137, -60)
+	lem.internal:MoveParent(sel, 0.1)
+	expect(near(db.overlayOffsetX, 137.1), "the arrow keys' smallest step is kept")
+	lem.internal:MoveParent(sel, -0.1)
+
+	-- sized
+	expect(size.kind == lem.SettingType.Slider and size.get() == 100 and size.minValue == 50 and size.maxValue == 180, "Size in the box: 50% to 180%")
+	local font = pictures.LEFT_1.badge.timer._fontObj
+	for _, v in ipairs({ 150, 50, 180, 85 }) do
+		size.set("Modern", v)
+		local now, c = snapshot()
+		local ok, what = ratio(first, now, v / 100, 1.6)
+		expect(ok, "size " .. v .. "%: pictures, gaps and countdowns all " .. v / 100 .. " times as big" .. (what and " (not " .. what .. ")" or ""))
+		expect(near(c[1], 137) and near(c[2], -60) and near(c[3], box[3] * v / 100, 2) and near(c[4], box[4] * v / 100, 2)
+			and font._fontSize == math.floor(22 * v / 100 + 0.5), "its middle stays, the box and the countdown's letters follow")
+		expect(db.overlayScale == v / 100 and size.get() == v, "the Display tab's Scale is the same value")
+	end
+	db.overlayScale, db.overlayOffsetX = 1.2, 40
+	ns.Core.changed()
+	runTimers()
+	local again, c2 = snapshot()
+	expect(ratio(first, again, 1.2, 1.6) and near(c2[1], 40) and size.get() == 120, "changed in the Display tab: the group and the box follow")
+
+	-- a fight
+	fakeBuffs = { { spellId = 48108, name = "Hot Streak", icon = "tex_hs", applications = 0, duration = 10, expirationTime = clock + 8 } }
+	sel._OnDragStart(sel)
+	group._pt = { "CENTER", UIParent, "CENTER", 200, 100 }
+	expect(sel._events.PLAYER_REGEN_DISABLED == true, "a drag listens for a fight")
+	fire("PLAYER_REGEN_DISABLED") -- (the lockdown comes after this event)
+	inCombat = true
+	expect(db.overlayOffsetX == 200 and db.overlayOffsetY == 100, "a fight starts in the middle of a drag: the group stays where it was let go")
+	fire("UNIT_AURA", "player")
+	expect(shown() == "LEFT_1 RIGHT_1" and pictures.TOP_1.badge:IsShown() and ns.Overlay.isStripShown(), "in the fight the real procs show, not the examples")
+	drag(-300, 0)
+	group._pt = { "CENTER", UIParent, "CENTER", 200, 100 }
+	size.set("Modern", 60)
+	onlyCombat.disabled("Modern")
+	expect(db.overlayOffsetX == 200 and db.overlayScale == 1.2 and size.disabled() == true, "in the fight it cannot be moved or sized")
+	lem.internal:MoveParentToPoint(sel, "CENTER", -400, 10)
+	expect(near(place(group)[1], 200) and near(place(group)[2], 100) and db.overlayOffsetX == 200, "nor by a number typed in its X box")
+	expectNoCombatViolations("Edit Mode open in a fight: no protected call")
+	fakeBuffs = {}
+	inCombat = false
+	fire("PLAYER_REGEN_ENABLED")
+	expect(shown() == "LEFT_1 RIGHT_1 TOP_1 BOTTOM_1", "after the fight the examples are back")
+
+	-- a preview from the settings window, which the box opens
+	local given
+	local render = ns.Overlay.render
+	ns.Overlay.render = function(a, b, c, d, e, examples) given = examples return render(a, b, c, d, e, examples) end
+	ns.Core.setTestMode(true)
+	expect(given == nil and shown() ~= "", "a preview shows instead of the examples")
+	ns.Core.stopPreview()
+	expect(given ~= nil and shown() == "LEFT_1 RIGHT_1 TOP_1 BOTTOM_1", "after it: the examples again")
+	local side, best = given[1].art, nil
+	for _, rule in ipairs(ns.RULES) do
+		if rule.class == "MAGE" and rule.art == side and not best then best = rule.id end
+	end
+	local chosen = side == "frost" and "fire" or "frost"
+	local kept = db.rules
+	db.rules = setmetatable({}, { __index = function(_, id) return { art = chosen } end })
+	ns.Core.changed()
+	expect(best and given[1].art == chosen, "another picture chosen while Edit Mode is open: the examples show it")
+	db.rules = kept
+	ns.Core.changed()
+	ns.Overlay.render = render
+
+	-- both halves of the group wait for the end of a fight
+	local realActive = ns.AuraEngine.isActive
+	ns.AuraEngine.isActive = function() return true end
+	inCombat = true
+	fire("PLAYER_REGEN_DISABLED")
+	db.overlayOffsetX, db.overlayScale = -80, 0.8
+	ns.Core.changed()
+	expect(near(place(group)[1], 200) and near(place(pictures.LEFT_1)[3], 142), "changed in a fight with the game's aura frames in use: neither half moves yet")
+	inCombat = false
+	fire("PLAYER_REGEN_ENABLED")
+	expect(near(place(group)[1], -80) and near(place(pictures.LEFT_1)[3], 94), "after it, the whole group does")
+	ns.AuraEngine.isActive = realActive
+
+	-- closed, also in the middle of a drag (Esc)
+	local dropped = false
+	group.StopMovingOrSizing = function() dropped = true end
+	sel._OnDragStart(sel)
+	group._pt = { "CENTER", UIParent, "CENTER", 500, 300 }
+	EditModeManagerFrame:Hide()
+	group.StopMovingOrSizing = nil
+	expect(dropped and near(place(group)[1], -80) and db.overlayOffsetX == -80, "Edit Mode closed in a drag: back to where it was")
+	expect(shown() == "" and not sel:IsShown() and not group:IsShown() and root._OnUpdate == nil, "closed: no examples, no box, nothing running")
+	fakeBuffs = { { spellId = 48108, name = "Hot Streak", icon = "tex_hs", applications = 0, duration = 10, expirationTime = clock + 8 } }
+	fire("UNIT_AURA", "player")
+	expect(shown() == "LEFT_1 RIGHT_1" and near(place(pictures.LEFT_1)[1], -80 - 92.16 * 0.8 - 47), "a proc shows at the new place and size")
+	fakeBuffs = {}
+	fire("UNIT_AURA", "player")
+
+	-- no pictures wanted: no box
+	db.overlayEnabled = false
+	ns.Core.changed()
+	EditModeManagerFrame:Show()
+	expect(not group:IsShown() and shown() == "", "Show Overlays off: no box and no examples")
+	db.overlayEnabled = true
+	ns.Core.changed()
+	expect(group:IsShown() and shown() == "LEFT_1 RIGHT_1 TOP_1 BOTTOM_1", "on again: both")
+
+	-- a place in every Edit Mode layout
+	use(2)
+	expect(db.overlayOffsetX == -80 and lem:GetActiveLayoutName() == "Raid", "a layout without a place: it stays")
+	drag(300, 120)
+	use(1)
+	expect(db.overlayOffsetX == -80 and near(place(group)[1], -80), "back in the other layout: its own place")
+	use(2)
+	expect(db.overlayOffsetX == 300 and db.overlayOffsetY == 120 and near(place(group)[1], 300), "and here again this one's")
+	-- an account layout is made: the game puts it before the character's own "Raid", at the same number
+	editLayouts = { active = 2, layouts = { "New", "Raid" } }
+	lem._layoutCopySource = { layoutName = "Modern" }
+	EventRegistry:TriggerEvent("EditMode.SavedLayouts")
+	use(2)
+	expect(db.overlayPlaces.Raid.x == 300 and db.overlayOffsetX == 300, "a new layout before it in the list: the old one keeps its place")
+	drag(150, 60)
+	expect(db.overlayPlaces.New.x == 150 and db.overlayPlaces.Raid.x == 300, "and a move in the new one is the new one's")
+	use(3)
+	expect(db.overlayOffsetX == 300, "back in the old one: its own place")
+	editLayouts = { active = 3, layouts = { "Raid" } }
+	EventRegistry:TriggerEvent("EditMode.SavedLayouts")
+	use(2)
+	expect(db.overlayPlaces.New == nil and db.overlayOffsetX == 300, "the new one deleted: the old one stays")
+	editLayouts = { active = 2, layouts = { "Dungeon" } }
+	EventRegistry:TriggerEvent("EditMode.SavedLayouts")
+	expect(db.overlayPlaces.Raid == nil and db.overlayPlaces.Dungeon.x == 300 and db.overlayOffsetX == 300, "a renamed layout keeps its place")
+	editLayouts = { active = 1, layouts = {} }
+	EventRegistry:TriggerEvent("EditMode.SavedLayouts")
+	use(1)
+	expect(db.overlayPlaces.Dungeon == nil and db.overlayOffsetX == -80, "a deleted one's place goes")
+
+	-- The active proc strip: a box of its own
+	do
+		local box = lem.frameSelections[strip]
+		local align, stripSize = lem.frameSettings[strip][1], lem.frameSettings[strip][2]
+		local tiles = {}
+		for _, f in ipairs(frames) do
+			if f._parent == strip and rawget(f, "barFill") then tiles[#tiles + 1] = f end
+		end
+		local function icons() -- from the left edge of the first to the right edge of the last, and how many
+			local l, r, n = nil, nil, 0
+			for _, f in ipairs(tiles) do
+				if f:IsShown() then
+					local q = place(f)
+					l, r, n = math.min(l or 1e9, q[1] - q[3] / 2), math.max(r or -1e9, q[1] + q[3] / 2), n + 1
+				end
+			end
+			return l, r, n
+		end
+		local function dragStrip(x, y)
+			box._OnDragStart(box)
+			strip._pt = { "CENTER", UIParent, "CENTER", x, y }
+			box._OnDragStop(box)
+		end
+		expect(box and box.parent == strip and box:IsShown() and strip:IsShown() and box.system:GetSystemName() ~= "Spell Forever", "Edit Mode: the proc strip has a box of its own")
+		local l, r, n = icons()
+		local at = place(strip)
+		expect(n == 3 and near((l + r) / 2, at[1], 1) and l >= at[1] - at[3] / 2 and r <= at[1] + at[3] / 2, "with example icons in the middle of it")
+		local groupAt = place(group)
+		dragStrip(-210.04, 230)
+		expect(db.stripPos.point == "CENTER" and near(db.stripPos.x, -210) and db.stripPos.y == 230 and near(place(strip)[1], -210), "dragged: the place goes into the strip's own setting")
+		expect(near(place(group)[1], groupAt[1]) and near(place(group)[2], groupAt[2]), "and the pictures stay where they are")
+
+		align.set("Modern", "RIGHT")
+		at = place(strip)
+		l, r, n = icons()
+		expect(near(at[1], -210, 0.11) and near(r, at[1] + at[3] / 2, 8) and db.stripPos.point == "RIGHT", "aligned right: the box stays, the icons go to its right side")
+		local edge = at[1] + at[3] / 2
+		stripSize.set("Modern", "large")
+		at = place(strip)
+		expect(db.stripSize == "large" and at[3] == 6 * 52 + 6 and near(at[1] + at[3] / 2, edge, 0.11), "a bigger strip: its right side stays")
+		align.set("Modern", "LEFT")
+		l = icons()
+		at = place(strip)
+		expect(near(at[1] + at[3] / 2, edge, 0.11) and near(l, at[1] - at[3] / 2, 8), "aligned left: the same for the left side")
+
+		-- the old drag (Move Strip) works after Edit Mode took the frame, and the two agree
+		strip:SetMovable(false)
+		local movable
+		strip.SetMovable = function(_, on) movable = on end
+		strip._OnDragStart(strip)
+		strip.GetPoint = function() return "CENTER", UIParent, "CENTER", 77, -88 end
+		strip._OnDragStop(strip)
+		strip.GetPoint, strip.SetMovable = nil, nil
+		ns.Core.changed()
+		expect(movable == true and db.stripPos.x == 77 and db.overlayPlaces[lem:GetActiveLayoutName()].strip.x == 77, "Move Strip still works, and the Edit Mode layout remembers it")
+
+		-- a place in every layout, with the pictures' place
+		use(2, { "Raid" })
+		dragStrip(400, 300)
+		use(1)
+		expect(db.stripPos.x == 77 and near(place(strip)[1], 77), "another layout: the strip's own place there")
+		use(2)
+		expect(near(place(strip)[1], 400) and near(place(strip)[2], 300), "and back")
+		use(1, {})
+		expect(db.stripPos ~= db.overlayPlaces.Modern.strip, "what a layout remembers is a copy")
+
+		-- a fight
+		inCombat = true
+		fire("PLAYER_REGEN_DISABLED")
+		l, r, n = icons()
+		expect(strip:IsShown() and n == 0, "a fight with Edit Mode open: no example icons, only real procs")
+		dragStrip(-500, 0)
+		strip._pt = { "CENTER", UIParent, "CENTER", 77, -88 }
+		stripSize.set("Modern", "small")
+		align.set("Modern", "RIGHT")
+		lem.internal:MoveParentToPoint(box, "CENTER", -400, 10)
+		expect(db.stripPos.x == 77 and db.stripSize == "large" and db.stripAlign == "LEFT" and near(place(strip)[1], 77), "in the fight the strip cannot be changed")
+		inCombat = false
+		fire("PLAYER_REGEN_ENABLED")
+		expect(select(3, icons()) == 3, "after it the examples are back")
+
+		db.stripEnabled = false
+		ns.Core.changed()
+		expect(not strip:IsShown(), "Show Proc Strip off: no strip and no box")
+		db.stripEnabled, db.overlayEnabled = true, false
+		ns.Core.changed()
+		expect(strip:IsShown() and select(3, icons()) == 3 and shown() == "", "Show Overlays off: the strip is still there to move")
+		db.overlayEnabled = true
+
+		lem.internal:MoveParentToPoint(box, "CENTER", 0, -135)
+		for _, setting in ipairs(lem.frameSettings[strip]) do setting.set("Modern", setting.default, true) end
+		expect(db.stripPos.point == "CENTER" and db.stripPos.x == 0 and db.stripPos.y == -135 and db.stripSize == "medium" and db.stripAlign == "CENTER",
+			"Reset Position and Reset To Default: under the character, medium, centered")
+	end
+
+	-- back to the first place and size
+	lem.internal:MoveParentToPoint(sel, "CENTER", 0, 0)
+	expect(db.overlayOffsetX == 0 and db.overlayOffsetY == 0, "Edit Mode's Reset Position: the middle of the screen")
+	for _, setting in ipairs(lem.frameSettings[group]) do setting.set("Modern", setting.default, true) end
+	expect(db.overlayScale == 1 and db.overlayScaleBase == 1 and db.combatOnly == false, "Edit Mode's Reset To Default: 100%")
+	expect(ratio(first, (snapshot()), 1, 0.001), "the group is as it was at first")
+	db.overlayOffsetX, db.overlayScale, db.overlaySpread, db.overlayScaleBase = 90, 1.4, 200, 1.4
+	ns.Core.resetPositions()
+	expect(ratio(first, (snapshot()), 1, 0.001) and place(group)[1] == 0, "Reset Positions in the Display tab does the same")
+	EditModeManagerFrame:Hide()
+	expect(not strip:IsShown(), "closed: the strip is gone until there is a proc")
+	runTimers()
+
+	-- Another login: the addon's files again, with what is saved. `edit` false: a client without Edit Mode.
+	local function login(saved, edit)
+		local keepDb, keepManager, keepGroup, keepRoot = SpellForeverDB, EditModeManagerFrame, SpellForeverOverlayGroup, SpellForeverOverlayRoot
+		local before, other = #frames, {}
+		SpellForeverDB = saved
+		if not edit then EditModeManagerFrame = nil end
+		Enum = { EditModeSettingDisplayType = { Dropdown = 0, Checkbox = 1, Slider = 2 } }
+		for _, f in ipairs(files) do
+			if edit or not f:find("LibEditMode/", 1, true) or f:find("namespaced") then
+				assert(loadfile(dir .. "/" .. f))(ADDON, other)
+			end
+		end
+		local count = #frames
+		for i = before + 1, count do
+			local f = frames[i]
+			if f._events and f._events.PLAYER_LOGIN and f._OnEvent then f._OnEvent(f, "PLAYER_LOGIN") end
+		end
+		runTimers()
+		local g, mine = SpellForeverOverlayGroup, {}
+		for i = before + 1, #frames do
+			local f = frames[i]
+			if rawget(f, "slotKey") then mine[f.slotKey] = f end
+			if f._events then f._events = {} end
+		end
+		Enum = nil
+		SpellForeverDB, EditModeManagerFrame = keepDb, keepManager
+		SpellForeverOverlayGroup, SpellForeverOverlayRoot = keepGroup, keepRoot
+		return other, g, mine
+	end
+	local old = { overlayScale = 1.5, overlaySpread = 200, timerSize = 30, overlayOffsetX = 50, overlayOffsetY = -20 }
+	local n2, g2, p2 = login(old, true)
+	local l2, t2, f2 = place(p2.LEFT_2), place(p2.TOP_1), p2.LEFT_2.badge
+	expect(old.overlayScaleBase == 1.5 and l2[3] == math.floor(118 * 1.5 * 1.1 + 0.5) and near(l2[1], 50 - (144 + 114) - l2[3] / 2)
+		and near(t2[2], -20 + 150 + 90) and near(f2._pt[4], -12) and near(f2._pt[5], 14) and p2.LEFT_2.badge.timer._fontObj._fontSize == 30,
+		"a profile with its own Scale from before: nothing on the screen changes")
+	expect(#chatErrors == 0 and old.overlaySpread == 200 and old.timerSize == 30, "nor do its settings")
+	old.overlayScale = 0.75
+	n2.Core.changed()
+	expect(near(place(p2.LEFT_1)[1], 50 - 72 - place(p2.LEFT_1)[3] / 2) and near(g2._pt[4], 50) and p2.LEFT_2.badge.timer._fontObj._fontSize == 15,
+		"made half as big from there: gaps and countdowns are half as big too")
+	local _, g3, p3 = login(old, true)
+	expect(old.overlayScaleBase == 1.5 and near(place(g3)[1], 50) and near(place(g3)[2], -20) and near(place(p3.LEFT_1)[3], 89),
+		"after /reload the place and the size are the same")
+	local n4, g4, p4 = login(old, false)
+	n4.Core.changed()
+	n4.Core.setTestMode(true)
+	expect(n4.LibEditMode.AddFrame == nil and near(place(g4)[1], 50) and near(place(p4.LEFT_1)[3], 89) and n4.Overlay.getVisibleSlotCount() > 0,
+		"a client without Edit Mode: the pictures work, at the place and size of the Display tab")
+	n4.Core.stopPreview()
+
+	for f, fn in pairs({ [group] = oldCenter[group] or false, [strip] = oldCenter[strip] or false, [UIParent] = oldCenter[UIParent] or false }) do
+		for _, k in ipairs({ "GetRect", "GetLeft", "GetBottom", "GetRight", "GetTop" }) do rawset(f, k, nil) end
+		rawset(f, "GetCenter", fn or nil)
+	end
+	expectNoCombatViolations("Edit Mode: ZERO combat violations")
 end
 
 ns.Core.resetStats()
