@@ -417,6 +417,13 @@ local function artGroupOf(artId, preferHoriz)
 	return useNative and "native_side" or "custom_side"
 end
 
+-- About 100 pictures: only those of the open tab are loaded, and none while the picker is closed
+local function showPicture(card, on)
+	if card.hasPicture == on then return end
+	card.hasPicture = on
+	card.picture:SetTexture(on and card.pictureFile or nil)
+end
+
 local function refreshArtPicker()
 	if not (artPicker and pickerCtx) then return end
 	local hasNative = ns.hasNativeBlizzOverlays and ns.hasNativeBlizzOverlays()
@@ -439,6 +446,7 @@ local function refreshArtPicker()
 	for _, card in ipairs(artPicker.allCards) do
 		local show = (card.groupId == grp)
 		card:SetShown(show)
+		showPicture(card, show)
 		if show and card.buffIcon then card.buffIcon:SetTexture(pickerCtx.icon or "Interface\\Icons\\INV_Misc_QuestionMark") end
 		if show and card.SetBackdropBorderColor then
 			local sel = (matchArt == card.artId)
@@ -467,6 +475,7 @@ local function buildArtPicker()
 	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 	f:SetScript("OnHide", function(self)
 		if self.StopMovingOrSizing then self:StopMovingOrSizing() end
+		for _, card in ipairs(self.allCards) do showPicture(card, false) end
 		if not closingArtPickerInternal and Core and Core.isPreviewActive and Core.isPreviewActive()
 			and not (previewBar and previewBar:IsShown()) then
 			Core.stopPreview()
@@ -551,7 +560,7 @@ local function buildArtPicker()
 		local prev = card:CreateTexture(nil, "ARTWORK")
 		prev:SetSize(size.artW, size.artH)
 		prev:SetPoint("CENTER", card, "TOP", 0, -37)
-		prev:SetTexture(ns.resolveArtTexture(st.id, st.kind == "crown" and "TOP" or "LEFT"))
+		card.picture, card.pictureFile, card.hasPicture = prev, ns.resolveArtTexture(st.id, st.kind == "crown" and "TOP" or "LEFT"), false
 		if st.icon then
 			card.buffIcon = card:CreateTexture(nil, "BORDER")
 			ns.placeBuffIcon(card.buffIcon, prev, size.artW)
@@ -864,8 +873,8 @@ local function buildSpellsPage(p)
 		classBtns[#classBtns + 1] = b
 	end
 
-	-- 1-Click Spec Set Theme Row (Mage: Frost / Fire / Arcane / Frostfire, Warrior: Arms / Fury / Prot, ...)
-	specSetLbl = label(p, L("Spec Seti:", "Spec Set:"), 4, -84, F_GOLD)
+	-- 1-Click Spec Set Theme Row (Art + Build Multi-Proc Colors + Build Glow Style for all 9 classes!)
+	specSetLbl = label(p, L("Build Seti:", "Build Set:"), 4, -84, F_GOLD)
 	for i = 1, 4 do
 		local sb = button(p, "", 132, 22, function(self)
 			if self.specId then
@@ -1745,39 +1754,42 @@ local function buildDisplayPage(p)
 		return format("%dpx", math.floor(v + 0.5))
 	end, 140)
 	label(p, L("Görselleri ve proc çubuğunu taşımak için: Esc > Edit Mode, sonra Spell Forever kutusuna tıkla.",
-		"To move the pictures and the proc strip: Esc > Edit Mode, then click the Spell Forever box."), 4, -135, F_GOLD)
+		"To move the pictures and the proc strip: Esc > Edit Mode, then click the Spell Forever box."), 4, -132, F_GOLD)
 
-	label(p, L("Aksiyon Barı Parlama Stili (Sıfır-Taint)", "Action Bar Glow Style (Zero-Taint)"), 0, -164, F_HEAD)
-	check(p, L("Aksiyon Butonlarını Parlat (Tüm Bar UI & Makrolar)", "Glow Action Buttons (All Action Bar UIs & Macros)"), 0, -182, "glowEnabled")
+	label(p, L("Aksiyon Barı Parlama Stili (Sıfır-Taint)", "Action Bar Glow Style (Zero-Taint)"), 0, -156, F_HEAD)
+	check(p, L("Butonları Parlat (Tüm Barlar)", "Glow Action Buttons"), 0, -174, "glowEnabled")
+	check(p, L("Çoklu Proc Noktaları (2-3 Proc)", "Multi-Proc Pips (2-3 Procs)"), 240, -174, "glowPips")
 	local scanBarsBtn = button(p, L("Barları Tara", "Rescan Bars"), 102, 20, function()
 		if Core and Core.rescanActionBars then Core.rescanActionBars() end
 	end, true)
-	at(scanBarsBtn, p, PAGE_W - 104, -182)
+	at(scanBarsBtn, p, PAGE_W - 104, -174)
 	for i, gs in ipairs(ns.GLOW_STYLES) do
-		local b = button(p, ns.isTr() and gs.nameTr or gs.name, 158, 22, function()
+		local col = (i - 1) % 3
+		local row = math.floor((i - 1) / 3)
+		local b = button(p, ns.isTr() and gs.nameTr or gs.name, 212, 22, function()
 			db.glowStyle = gs.id
 			Core.changed()
 		end)
-		at(b, p, (i - 1) * 165, -208)
+		at(b, p, col * 220, -200 - row * 26)
 		b.valId = gs.id
 		glowStyleBtns[#glowStyleBtns + 1] = b
 	end
 
-	label(p, L("Aktif Proc Çubuğu", "Active Proc Strip"), 0, -242, F_HEAD)
-	check(p, L("Çubuğu Göster", "Show Proc Strip"), 0, -260, "stripEnabled")
+	label(p, L("Aktif Proc Çubuğu", "Active Proc Strip"), 0, -260, F_HEAD)
+	check(p, L("Çubuğu Göster", "Show Proc Strip"), 0, -278, "stripEnabled")
 
-	label(p, L("Çubuk boyutu", "Strip size"), 4, -293)
+	label(p, L("Çubuk boyutu", "Strip size"), 4, -309)
 	for i, ss in ipairs(ns.STRIP_SIZES) do
 		local b = button(p, ns.isTr() and ss.nameTr or ss.name, 96, 22, function()
 			db.stripSize = ss.id
 			Core.changed()
 		end)
-		at(b, p, 144 + (i - 1) * 102, -290)
+		at(b, p, 144 + (i - 1) * 102, -306)
 		b.valId = ss.id
 		stripSizeBtns[#stripSizeBtns + 1] = b
 	end
 
-	check(p, L("Blizzard Cooldown Manager ikonlarını gizle (çift ikon önleme)", "Hide Blizzard Cooldown Manager icons (prevent duplicate icons)"), 0, -325, "hideBlizzardCdm")
+	check(p, L("Blizzard Cooldown Manager ikonlarını gizle (çift ikon önleme)", "Hide Blizzard Cooldown Manager icons (prevent duplicate icons)"), 0, -340, "hideBlizzardCdm")
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -1965,13 +1977,32 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Draggable Minimap Button & Esc > Options > AddOns Panel (matches PortalForever)
 
+-- Which quarters of the minimap are round, for addons that change its shape: bottom right, bottom left, top right, top left
+local MINIMAP_ROUND = {
+	ROUND = { true, true, true, true }, SQUARE = {},
+	["CORNER-TOPLEFT"] = { [4] = true }, ["CORNER-TOPRIGHT"] = { [3] = true },
+	["CORNER-BOTTOMLEFT"] = { [2] = true }, ["CORNER-BOTTOMRIGHT"] = { [1] = true },
+	["SIDE-LEFT"] = { [2] = true, [4] = true }, ["SIDE-RIGHT"] = { [1] = true, [3] = true },
+	["SIDE-TOP"] = { [3] = true, [4] = true }, ["SIDE-BOTTOM"] = { [1] = true, [2] = true },
+	["TRICORNER-TOPLEFT"] = { [2] = true, [3] = true, [4] = true }, ["TRICORNER-TOPRIGHT"] = { [1] = true, [3] = true, [4] = true },
+	["TRICORNER-BOTTOMLEFT"] = { [1] = true, [2] = true, [4] = true }, ["TRICORNER-BOTTOMRIGHT"] = { [1] = true, [2] = true, [3] = true },
+}
+
 local function positionMinimapButton()
 	if not (minimapBtn and Minimap) then return end
-	local angle = math.rad((db and db.minimapAngle) or 215)
+	local angle = math.rad((db and db.minimapAngle) or 142)
 	local mw = (Minimap.GetWidth and Minimap:GetWidth()) or 144
 	local r = math.max(76, mw * 0.5 + 8)
+	local x, y = math.cos(angle), math.sin(angle)
+	local round = MINIMAP_ROUND[GetMinimapShape and GetMinimapShape() or "ROUND"] or MINIMAP_ROUND.ROUND
+	if round[1 + (x < 0 and 1 or 0) + (y > 0 and 2 or 0)] then
+		x, y = x * r, y * r
+	else -- along the edges of a square corner
+		local diagonal = r * math.sqrt(2) - 10
+		x, y = math.max(-r, math.min(x * diagonal, r)), math.max(-r, math.min(y * diagonal, r))
+	end
 	minimapBtn:ClearAllPoints()
-	minimapBtn:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * r, math.sin(angle) * r)
+	minimapBtn:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
 
 local function buildMinimapButton()
@@ -1995,11 +2026,15 @@ local function buildMinimapButton()
 	minimapBtn:SetScript("OnClick", function(_, btn)
 		if btn == "RightButton" then
 			Core.togglePreview()
+		elseif IsShiftKeyDown() then
+			if GameTooltip then GameTooltip:Hide() end
+			UI.showMinimapButton(false)
 		else
 			UI.toggle()
 		end
 	end)
 	minimapBtn:SetScript("OnDragStart", function(self)
+		if GameTooltip then GameTooltip:Hide() end
 		self:SetScript("OnUpdate", function()
 			if not (GetCursorPosition and Minimap.GetCenter) then return end
 			local mx, my = Minimap:GetCenter()
@@ -2020,10 +2055,13 @@ local function buildMinimapButton()
 		GameTooltip:AddLine("Spell Forever v" .. ns.VERSION, 1, 0.82, 0)
 		GameTooltip:AddLine(T(L("Sol tık: Pencereyi aç / kapat", "Left-click: Open / close window")), 1, 1, 1)
 		GameTooltip:AddLine(T(L("Sağ tık: Canlı önizleme aç / kapat", "Right-click: Toggle live preview")), 0.75, 0.90, 1)
+		GameTooltip:AddLine(T(L("Shift + sol tık: Bu butonu gizle", "Shift + left-click: Hide this button")), 1, 1, 1)
+		GameTooltip:AddLine(T(L("Sürükle: Yerini değiştir", "Drag: Move it")), 0.8, 0.8, 0.8)
 		GameTooltip:Show()
 	end)
 	minimapBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
+	if Minimap.HookScript then Minimap:HookScript("OnSizeChanged", positionMinimapButton) end
 	positionMinimapButton()
 	if db and db.minimapShown == false then minimapBtn:Hide() else minimapBtn:Show() end
 end
@@ -2098,6 +2136,16 @@ function UI.init()
 	buildMainWindow()
 	buildMinimapButton()
 	buildOptionsPanel()
+end
+
+-- Shift + left click on the minimap button, and /sf minimap
+function UI.showMinimapButton(on)
+	db.minimapShown = on and true or false
+	if minimapBtn then minimapBtn:SetShown(db.minimapShown) end
+	UI.refresh() -- the box in the settings follows
+	ns.Print(on and L("Minimap butonu görünüyor.", "The minimap button is shown.")
+		or L("Minimap butonu gizlendi. Geri getirmek için: /sf minimap ya da Ayarlar sekmesi.",
+			"The minimap button is hidden. To bring it back: /sf minimap or the Settings tab."))
 end
 
 function UI.loadControls()

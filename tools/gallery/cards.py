@@ -73,7 +73,8 @@ def solid(stamp, box, name, to=None):
 def own(tga, name, rgb=None):
     """One of the addon's own textures -> src/<name>.png; the white ones (rings, trails, glows) in a colour."""
     part = "Cursor" if tga.startswith(("Cursor_", "Particle_")) else "Overlays"
-    im = Image.open(os.path.join(MEDIA, part, tga + ".tga")).convert("RGBA")
+    folder = SRC if tga.startswith("Glow_") else os.path.join(MEDIA, part)  # (those two are only on the cards)
+    im = Image.open(os.path.join(folder, tga + ".tga")).convert("RGBA")
     if rgb:
         r, g, b, a = im.split()
         im = Image.merge("RGBA", [c.point(lambda v, k=k: int(v * k)) for c, k in zip((r, g, b), rgb)] + [a])

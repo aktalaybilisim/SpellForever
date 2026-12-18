@@ -55,7 +55,8 @@ holds. Ice Lance, Cone of Cold, Deep Freeze and Frostfire Bolt glow on your bars
 ![The right button glows](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/05_buttons.jpg)
 
 - **Also inside a macro.** It reads your macros and finds the spell in them.
-- **Four glows:** Blizzard Glow, Pixel Chase, Autocast Sparkle, Soft Pulse.
+- **Six glows, all from the game's own art:** WoW Proc Glow, WoW Soft Aura, WoW Autocast, WoW Alt Proc, WoW Classic Ants,
+  WoW Button Flash.
 - **Works with your bars:** the game's own, ElvUI, Bartender4, Dominos, Tukui, NDui, GW2 UI and AzeriteUI. It looks for the
   buttons of other bar addons too. If one does not glow, type `/sf scan`.
 - **Only the glow?** Any proc can do without its picture.
@@ -107,7 +108,8 @@ Frostfire), every other class has three.
 - **Warrior:** Overpower, Revenge, Execute, Victory Rush, Raging Blow, Bloodthrill. In the wrong stance, Overpower and
   Revenge tell you which one you need
 - **Rogue:** Riposte, Ghostly Strike, Remorseless Attacks, Shank, 5 combo points
-- **Warlock:** Shadow Trance (Nightfall), Decimation, Drain Soul and Shadowburn on a weak target
+- **Warlock:** Shadow Trance (Nightfall), Decimation. In Classic Era also Drain Soul and Shadowburn on a weak target; WoW
+  Forever does not tell addons the target's health
 - **Priest:** Searing Light and Holy Purpose, Inner Focus, Blackout, Focused Casting (Martyrdom)
 - **Druid:** Eclipse, Omen of Clarity, Nature's Grace, 5 combo points as a cat
 - **Shaman:** Maelstrom Weapon at 5 stacks, Stormstrike, Elemental Focus, Elemental Mastery and Nature's Swiftness, Eye of
@@ -165,6 +167,7 @@ Everything else is in its window, type `/sf`:
 | `/sf test` | lights everything up, to look at it |
 | `/sf ss` | the same, without the buttons: for a screenshot |
 | `/sf mouse` | turns the ring at your mouse on or off |
+| `/sf minimap` | hides or shows the button at the minimap; **Shift** + left click on it hides it too |
 | `/sf scan` | looks for your action buttons again |
 | `/sf off` | turns the addon off (`/sf on` turns it on again) |
 | `/sf lang en` | changes the language (`en` or `tr`) |
@@ -247,7 +250,8 @@ süreceğini sayar. Ice Lance, Cone of Cold, Deep Freeze ve Frostfire Bolt'tan h
 ### Doğru düğme ışıldar
 
 - **Makronun içinde de.** Makrolarınızı okur, içindeki büyüyü bulur.
-- **Dört parlama:** Klasik Parlama, Piksel Çerçeve, Yıldız Parıltısı, Yumuşak Nabız.
+- **Altı parlama, hepsi oyunun kendi görselleri:** WoW Proc Parlaması, WoW Yumuşak Parlama, WoW Yıldız Parıltısı, WoW Rün
+  Parlaması, WoW Klasik Karınca, WoW Buton Işığı.
 - **Barlarınızla çalışır:** oyunun kendi barları, ElvUI, Bartender4, Dominos, Tukui, NDui, GW2 UI ve AzeriteUI. Başka bar
   eklentilerinin düğmelerini de arar. Biri ışıldamıyorsa `/sf scan` yazın.
 - **Yalnız parlama mı?** Her proc görselsiz de çalışabilir.
@@ -288,7 +292,8 @@ ve Frostfire), öteki sınıfların üçer.
 - **Warrior:** Overpower, Revenge, Execute, Victory Rush, Raging Blow, Bloodthrill. Yanlış stance'teyseniz Overpower ve
   Revenge hangisinin gerektiğini yazar
 - **Rogue:** Riposte, Ghostly Strike, Remorseless Attacks, Shank, 5 combo point
-- **Warlock:** Shadow Trance (Nightfall), Decimation, canı azalan hedefte Drain Soul ve Shadowburn
+- **Warlock:** Shadow Trance (Nightfall), Decimation. Classic Era'da canı azalan hedefte Drain Soul ve Shadowburn da; WoW
+  Forever hedefin canını eklentilere göstermiyor
 - **Priest:** Searing Light ve Holy Purpose, Inner Focus, Blackout, Focused Casting (Martyrdom)
 - **Druid:** Eclipse, Omen of Clarity, Nature's Grace, kedi formunda 5 combo point
 - **Shaman:** 5 yükte Maelstrom Weapon, Stormstrike, Elemental Focus, Elemental Mastery ve Nature's Swiftness, Eye of the
@@ -335,7 +340,8 @@ Geri kalan her şey kendi penceresinde, `/sf` yazın:
 4. **Mouse HUD** sekmesinde bir halka ve bir iz seçin.
 5. Başka bir yerde mi dursun? **Esc**'ye basın, **Edit Mode**'u seçin ve **Spell Forever** kutusunu sürükleyin.
 
-`/sf ss` aynı görünümü düğmesiz gösterir, ekran görüntüsü içindir. `/sf mouse` farenizdeki halkayı açıp kapatır. `/sf scan`
+`/sf ss` aynı görünümü düğmesiz gösterir, ekran görüntüsü içindir. `/sf mouse` farenizdeki halkayı açıp kapatır. `/sf minimap`
+minimap'teki düğmeyi gizler ya da gösterir; üzerine **Shift** + sol tık da gizler. `/sf scan`
 action bar düğmelerinizi yeniden arar. `/sf off` eklentiyi kapatır, `/sf on` açar. `/sf lang tr` ve `/sf lang en` dili
 değiştirir.
 

@@ -658,12 +658,15 @@ local function onOverlayUpdate(_, elapsed)
 				end
 				if s.showTimer ~= false and not (act.rule and act.rule.noTimer) then
 					local tStr = P.formatTimer(rem)
-					slot.timer:SetText(tStr)
-					if slot.scrim then slot.scrim:SetShown(tStr ~= "") end
-					if rem > 0 and rem <= urgency then
-						slot.timer:SetTextColor(1, 0.28, 0.22)
-					else
-						slot.timer:SetTextColor(1, 1, 1)
+					if slot._lastTimerStr ~= tStr then
+						slot._lastTimerStr = tStr
+						slot.timer:SetText(tStr)
+						if slot.scrim then slot.scrim:SetShown(tStr ~= "") end
+					end
+					local urgent = rem > 0 and rem <= urgency
+					if slot._lastUrg ~= urgent then
+						slot._lastUrg = urgent
+						if urgent then slot.timer:SetTextColor(1, 0.28, 0.22) else slot.timer:SetTextColor(1, 1, 1) end
 					end
 				end
 			end
@@ -910,6 +913,7 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, examples)
 				slot.timer:SetText(tStr)
 				if slot.scrim then slot.scrim:SetShown(tStr ~= "") end
 				if act.urgent then slot.timer:SetTextColor(1, 0.28, 0.20) else slot.timer:SetTextColor(1, 1, 1) end
+				slot._lastTimerStr, slot._lastUrg = nil, nil
 
 				local kb = (currentSettings.showKeybind ~= false and keybindFn) and keybindFn(act) or ""
 				slot.key:SetText(kb)

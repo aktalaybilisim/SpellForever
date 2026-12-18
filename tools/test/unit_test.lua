@@ -473,5 +473,41 @@ do
 	case(#howOnCd, 0, "Execute Hammer of Wrath does not fire while spell is on cooldown")
 end
 
+-- 12. Native WoW in-game glow styles, per-build themes (28 specs across 9 classes), & distinct color separation
+do
+	case(ns.DEFAULTS.glowStyle, "ants", "Default glowStyle is ants (native WoW Proc Glow)")
+	case(ns.DEFAULTS.glowPips, true, "Default glowPips is enabled")
+	case(#ns.GLOW_STYLES, 6, "6 native WoW glow styles registered (ants, pulse, sparkle, brackets, pixel, bar)")
+	local ids = {}
+	for _, gs in ipairs(ns.GLOW_STYLES) do ids[gs.id] = (type(gs.name) == "string" and type(gs.nameTr) == "string") end
+	case(ids.ants and ids.pulse and ids.sparkle and ids.brackets and ids.pixel and ids.bar, true, "All 6 native WoW glow styles have EN and TR labels")
+	case(type(ns.GLOW_ASSETS) == "table" and ns.GLOW_ASSETS.procLoopAtlas == "UI-HUD-ActionBar-Proc-Loop-Flipbook" and ns.GLOW_ASSETS.pipOrb == "Interface\\COMMON\\Indicator-Gray", true,
+		"Native WoW in-game glow asset catalog defines FlipBook atlases and Indicator-Gray orbs")
+
+	local specCount, badSpec = 0, 0
+	for cls, sets in pairs(ns.SPEC_SETS) do
+		for _, s in ipairs(sets) do
+			specCount = specCount + 1
+			if not (ids[s.glowStyle] and type(s.color) == "table" and type(s.color2) == "table" and type(s.color3) == "table") then
+				badSpec = badSpec + 1
+			end
+		end
+	end
+	case(specCount == 28 and badSpec == 0, true, "All 28 class builds across 9 classes define a valid glowStyle + 3-color palette")
+
+	local cyan = { 0.36, 0.88, 1.00 }
+	local slot1 = P.distinctGlowColor(cyan, {})
+	case(slot1 == cyan, true, "Slot 1 keeps exact base color untouched (zero allocation)")
+	local slot2 = P.distinctGlowColor({ 0.36, 0.88, 1.00 }, { slot1 })
+	local d12 = (slot2[1] - slot1[1])^2 + (slot2[2] - slot1[2])^2 + (slot2[3] - slot1[3])^2
+	case(d12 >= 0.18, true, "Slot 2 auto-separates when base color duplicates Slot 1")
+	local slot3 = P.distinctGlowColor({ 0.36, 0.88, 1.00 }, { slot1, slot2 })
+	local d13 = (slot3[1] - slot1[1])^2 + (slot3[2] - slot1[2])^2 + (slot3[3] - slot1[3])^2
+	local d23 = (slot3[1] - slot2[1])^2 + (slot3[2] - slot2[2])^2 + (slot3[3] - slot2[3])^2
+	case(d13 >= 0.18 and d23 >= 0.18, true, "Slot 3 auto-separates cleanly from BOTH Slot 1 and Slot 2")
+	local gold = { 1.00, 0.80, 0.22 }
+	case(P.distinctGlowColor(gold, { slot1 }) == gold, true, "Already-distinct color is preserved verbatim")
+end
+
 print(bad == 0 and "ALL UNIT CASES PASS" or (bad .. " UNIT CASE(S) FAILED"))
 if bad > 0 then error("unit cases failed") end

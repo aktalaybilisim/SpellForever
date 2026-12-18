@@ -61,7 +61,14 @@ local function frameMethod(k)
 		self._events = self._events or {}; self._events[ev] = true
 	end end
 	if k == "UnregisterEvent" then return function(self, ev) if self._events then self._events[ev] = nil end end end
-	if k == "CreateTexture" or k == "CreateFontString" or k == "CreateAnimationGroup" or k == "CreateMaskTexture" then return function() return frameStub() end end
+	if k == "CreateAnimationGroup" then return function(self) local g = frameStub() g._target = self return g end end
+	if k == "CreateAnimation" then return function(self, kind)
+		local anim = frameStub()
+		anim._set = {}
+		if kind == "FlipBook" and rawget(self, "_target") then self._target._flip = anim._set end
+		return anim
+	end end
+	if k == "CreateTexture" or k == "CreateFontString" or k == "CreateMaskTexture" then return function() return frameStub() end end
 	if k == "SetText" then return function(self, s) self._text = s end end
 	if k == "SetTexture" then return function(self, t) self._tex = t end end
 	if k == "SetTexCoord" then return function(self, ...) self._uv = { ... } end end
@@ -146,6 +153,7 @@ local function frameMethod(k)
 	if k == "SetShown" then return function(self, v)
 		if v then self:Show() else self:Hide() end
 	end end
+	if k:match("^SetFlipBook") then return function(self, v) self._set[k] = v end end
 	if k == "GetName" then return function(self) return self._name end end
 	if FIELDS[k] or not k:match("^%u") then return nil end
 	return function() end
@@ -572,6 +580,7 @@ fire("UNIT_AURA", "player")
 expect(ns.Overlay.getVisibleSlotCount() == 0, "Frost/Arcane Mage without Pyroblast NEVER false-triggers Hot Streak via castTimeRatio!")
 knownSpells[11366] = true
 fakeCastTimes.Pyroblast = 6000
+fire("SPELLS_CHANGED"); runTimers(1) -- (as the game does when a spell is learned)
 fire("UNIT_AURA", "player") -- establish baseline ratio 6000/3000 = 2.0
 expect(ns.Overlay.getVisibleSlotCount() == 0, "Normal Pyroblast cast time does not trigger Hot Streak")
 fakeCastTimes.Pyroblast = 0 -- Hot Streak makes Pyroblast instant!
@@ -1207,6 +1216,7 @@ do
 	expect(#hsRects == 1 and hsRects[1].btn == combatBtn, "Skips ElvUI_HiddenParent AND permanently disabled 3P bar, binding ONLY [combat] statehidden bar!")
 
 	-- Verify OnButtonUpdate ignores unchanged cooldown/range ticks (0 rescans!), and rescans ONLY when spell actually changes!
+	runTimers() -- (the scan that was put off until the last fight ended)
 	local scanCalls = 0
 	local origScan = ns.Glow.scanButtons
 	ns.Glow.scanButtons = function(...) scanCalls = scanCalls + 1; return origScan(...) end
@@ -1891,6 +1901,7 @@ do
 		ART_BY_ID = ns.ART_BY_ID, hasNativeBlizzOverlays = ns.hasNativeBlizzOverlays,
 		resolveArtTexture = ns.resolveArtTexture, isIconFrame = ns.isIconFrame,
 		placeBuffIcon = ns.placeBuffIcon, Core = ns.Core, isSecret = ns.isSecret,
+		Glow = ns.Glow, GLOW_ASSETS = ns.GLOW_ASSETS,
 	}
 	aeChunk(ADDON, aeNs)
 	expect(aeNs.AuraEngine.init() == true, "Scenario 10 AuraEngine initialized")
@@ -2073,8 +2084,879 @@ do
 	expect(sawHs160 and sawFof160, "Forever 1.60 spell-macro (\"macro\", 30455, \"spell\") still parses GetMacroBody for BOTH Hot Streak and Fingers of Frost!")
 
 	btn2.action = origBtn2Action
-	GetActionInfo, GetMacroSpell, GetMacroBody, GetActionText, GetMacroIndexByName = origGAI, origGMS, origGMB, origGAT, origGMIBN
+	GetActionInfo, GetMacroSpell, GetMacroBody, GetMacroIndexByName, GetActionText = origGAI, origGMS, origGMB, origGMIBN, origGAT
 	ns.Glow.scanButtons()
+
+	-- 10f. Native WoW in-game multi-proc glows (flush bw x bh, priority FrameLevels, per-build 3-color palettes + glowStyle, Indicator-Gray orbs!)
+	do
+		local db = ns.Core.db()
+		-- Verify cleanGlowV8 migration ran at login and cleared any stale db.trace
+		expect(db.cleanGlowV8 == true and db.glowStyle == "ants" and db.glowPips == true and db.trace == nil,
+			"cleanGlowV8 defaults to native WoW Proc Glow + multi-proc orbs and clears db.trace")
+
+		-- Verify per-build Spec Sets apply BOTH build glowStyle AND distinct 3-color multi-proc palettes!
+		ns.Core.applySpecSet("MAGE", "arcane")
+		expect(db.glowStyle == "sparkle", "Mage Arcane Build Set applies WoW Autocast (sparkle) glow style")
+		ns.Core.applySpecSet("MAGE", "frost")
+		expect(db.glowStyle == "ants", "Mage Frost Build Set applies WoW Proc Glow (ants) glow style")
+		local fofCol = db.rules["mage_fingers_of_frost"] and db.rules["mage_fingers_of_frost"].color
+		local shatCol = db.rules["mage_shatter_frozen"] and db.rules["mage_shatter_frozen"].color
+		local ccCol = db.rules["mage_clearcasting"] and db.rules["mage_clearcasting"].color
+		expect(fofCol and shatCol and ccCol
+			and (fofCol[1] ~= shatCol[1] or fofCol[2] ~= shatCol[2])
+			and (shatCol[1] ~= ccCol[1] or shatCol[3] ~= ccCol[3]),
+			"Mage Frost Build Set assigns distinct harmonious colors to FoF, Shatter Frozen, and Clearcasting")
+		ns.Core.applySpecSet("WARRIOR", "arms")
+		expect(db.glowStyle == "brackets", "Warrior Arms Build Set applies WoW Alt Proc (brackets) glow style")
+		ns.Core.applySpecSet("MAGE", "frost")
+
+		-- Verify Lua Glow.apply uses STRICT flush size (bw x bh, zero +12px overspill!) and renders 3 distinct native Blizzard orbs on 3 overlapping procs
+		local sameCyan = { 0.36, 0.88, 1.00 }
+		local multiActs = {
+			{ id = "mage_fingers_of_frost", rule = ns.RULE_BY_ID["mage_fingers_of_frost"], color = sameCyan, showGlow = true, urgent = false },
+			{ id = "mage_shatter_frozen",   rule = ns.RULE_BY_ID["mage_shatter_frozen"],   color = sameCyan, showGlow = true, urgent = false },
+			{ id = "mage_clearcasting",     rule = ns.RULE_BY_ID["mage_clearcasting"],     color = sameCyan, showGlow = true, urgent = false },
+		}
+		-- Point btn2 to Frostfire Bolt (44614) which matches ALL THREE rules (FoF + Shatter Frozen + Clearcasting)!
+		local origBtn2Act = btn2.action
+		local origGai2 = GetActionInfo
+		btn2.action = 88
+		GetActionInfo = function(slot)
+			if slot == 88 then return "spell", 44614 end
+			return origGai2(slot)
+		end
+		ns.Glow.scanButtons()
+
+		local stylesToTest = { "ants", "pulse", "sparkle", "brackets", "pixel", "bar", "slim" }
+		for _, stId in ipairs(stylesToTest) do
+			ns.Glow.apply(multiActs, { glowEnabled = true, glowStyle = stId, glowPips = true }, {})
+		end
+		ns.Glow.apply(multiActs, { glowEnabled = true, glowStyle = "ants", glowPips = true }, {})
+		local gfFound = nil
+		for _, f in ipairs(frames) do
+			if f:IsShown() and f.pips and f.pips[1] and f.pips[1]:IsShown() and f.pips[3] and f.pips[3]:IsShown() then
+				gfFound = f
+				break
+			end
+		end
+		expect(gfFound ~= nil, "Lua Glow renders flush native WoW glow with visible multi-proc orbs for 3 overlapping procs (active=" .. tostring(ns.Glow.getActiveCount()) .. ", scanned=" .. tostring(ns.Glow.getScannedCount()) .. ")")
+		expect(gfFound and gfFound:GetWidth() == 36 and gfFound:GetHeight() == 36,
+			"Lua Glow frame is strictly flush 36x36 (zero +12px neighbor overspill!)")
+		expect(gfFound and gfFound.pips[1]:IsShown() and gfFound.pips[2]:IsShown() and gfFound.pips[3]:IsShown() and (not gfFound.pips[4]:IsShown()),
+			"3 overlapping procs show exactly 3 native Blizzard Indicator-Gray orbs side-by-side")
+		ns.Glow.apply(multiActs, { glowEnabled = true, glowStyle = "ants", glowPips = false }, {})
+		expect(gfFound and (not gfFound.pips[1]:IsShown()) and (not gfFound.pips[2]:IsShown()),
+			"glowPips=false cleanly hides all multi-proc orbs")
+		ns.Glow.clearAll()
+
+		-- Verify native AuraEngine multi-proc priority FrameLevels + flush size + distinct orbs on shared button!
+		-- Test on our active Scenario 10 AuraEngine instance (aeNs.AuraEngine) with both FoF & Shatter Frozen forced to identical cyan!
+		local origCTex = _G.C_Texture
+		_G.C_Texture = { GetAtlasInfo = function() return { file = 1 } end }
+		ns.Core.setRuleOverride("mage_fingers_of_frost", "color", { 0.36, 0.88, 1.00 }, true)
+		ns.Core.setRuleOverride("mage_shatter_frozen", "color", { 0.36, 0.88, 1.00 }, true)
+		db.glowStyle = "ants"
+		db.glowPips = true
+		aeNs.AuraEngine.syncButtonGlows(db, {})
+		local shatSlot10 = containers10[2] and containers10[2]._slots["sf_mage_shatter_frozen_A"]
+		if freshApp and shatSlot10 and shatSlot10.btn then
+			local fofApp = freshApp
+			local shatApp = shatSlot10.btn.pulsableItem.applicationBar
+			local fofGf, shatGf
+			for _, f in ipairs(frames) do
+				if (not fofGf) and f:GetParent() == fofApp and f:IsShown() and f.pipFrame then fofGf = f end
+				if (not shatGf) and f:GetParent() == shatApp and f:IsShown() and f.pipFrame then shatGf = f end
+			end
+			expect(fofGf ~= nil and shatGf ~= nil, "AuraEngine binds native WoW FlipBook glow frames for both FoF and Shatter Frozen")
+			if fofGf and shatGf then
+				expect(fofGf:GetWidth() == 36 and fofGf:GetHeight() == 36 and shatGf:GetWidth() == 36 and shatGf:GetHeight() == 36,
+					"Native AuraEngine glow frames are strictly flush 36x36 (zero neighbor overspill!)")
+				expect(fofGf:GetFrameLevel() > shatGf:GetFrameLevel(),
+					"Higher-priority FoF border FrameLevel sits cleanly above Shatter Frozen (zero double-border whiteout!)")
+				expect(fofGf.pipFrame:IsShown() and shatGf.pipFrame:IsShown()
+					and fofGf.pipFrame:GetFrameLevel() > fofGf:GetFrameLevel()
+					and shatGf.pipFrame:GetFrameLevel() > fofGf:GetFrameLevel(),
+					"Both multi-proc native Blizzard Indicator-Gray pipFrames float cleanly above ALL borders!")
+			end
+		end
+
+		-- Restore clean state
+		_G.C_Texture = origCTex
+		ns.Core.clearRuleOverride("mage_fingers_of_frost", "color", true)
+		ns.Core.clearRuleOverride("mage_shatter_frozen", "color", true)
+		btn2.action = origBtn2Act
+		GetActionInfo = origGai2
+		ns.Glow.scanButtons()
+		aeNs.AuraEngine.syncButtonGlows(db, {})
+	end
+end
+
+-- Scenario 11: the minimap button, from a new install on each client of the TOC
+do
+	local GLOBALS = { "SpellForeverDB", "EditModeManagerFrame", "Enum", "GetMinimapShape", "IsShiftKeyDown", "GetCursorPosition",
+		"SpellForeverMain", "SpellForeverMinimapButton", "SpellForeverPreviewBar", "SpellForeverOverlayGroup", "SpellForeverOverlayRoot",
+		"SpellForeverProcStrip" }
+	local keep, keepSlash, keepChat, keepTip = {}, SlashCmdList["SPELLFOREVER"], DEFAULT_CHAT_FRAME.AddMessage, {}
+	for _, k in ipairs(GLOBALS) do keep[k] = _G[k] end
+	local chat, tip, shift, cursor = {}, nil, false, { 500, 500 }
+	DEFAULT_CHAT_FRAME.AddMessage = function(self, m) chat[#chat + 1] = m keepChat(self, m) end
+	IsShiftKeyDown = function() return shift end
+	GetCursorPosition = function() return cursor[1], cursor[2] end
+	for k, fn in pairs({
+		SetOwner = function() tip = {} end,
+		AddLine = function(_, s) tip[#tip + 1] = s end,
+		Hide = function() tip = nil end,
+	}) do
+		keepTip[k] = rawget(GameTooltip, k) or false
+		GameTooltip[k] = fn
+	end
+	Minimap:SetSize(140, 140)
+	inCombat = false
+
+	-- A login with what is saved. Classic Era has no Edit Mode here.
+	local function login(saved, edit)
+		local from, other = #frames, {}
+		SpellForeverDB = saved
+		EditModeManagerFrame = edit and keep.EditModeManagerFrame or nil
+		Enum = { EditModeSettingDisplayType = { Dropdown = 0, Checkbox = 1, Slider = 2 } }
+		for _, f in ipairs(files) do
+			if edit or not f:find("LibEditMode/", 1, true) or f:find("namespaced") then
+				assert(loadfile(dir .. "/" .. f))(ADDON, other)
+			end
+		end
+		for i = from + 1, #frames do
+			local f = frames[i]
+			if f._events and f._events.PLAYER_LOGIN and f._OnEvent then f._OnEvent(f, "PLAYER_LOGIN") end
+		end
+		runTimers()
+		local box -- the settings box: the check button made right before its text
+		for i = from + 1, #frames do
+			local f = frames[i]
+			if f._events then f._events = {} end
+			if rawget(f, "_text") == "Show Minimap Button" then box = frames[i - 1] end
+		end
+		return other, SpellForeverMinimapButton, SpellForeverMain, box
+	end
+	local function near(a, b) return math.abs(a - b) < 0.01 end
+
+	for _, client in ipairs({ { "Forever", true }, { "Classic Era", false } }) do
+		local name, edit = client[1] .. ": ", client[2]
+		local db = { lang = "en" }
+		local n, b, main, box = login(db, edit)
+		local function click(mouse, withShift)
+			shift, chat = withShift or false, {}
+			b._OnClick(b, mouse)
+			shift = false
+		end
+		local function slash(s) chat = {} SlashCmdList["SPELLFOREVER"](s) end
+		local function at(x, y) local _, _, _, bx, by = b:GetPoint() return near(bx, x) and near(by, y) end
+
+		expect(b:GetParent() == Minimap and b:IsShown() and db.minimapShown == true, name .. "a new install has the minimap button")
+		click("LeftButton")
+		expect(main:IsShown(), name .. "a left click opens the window")
+		click("LeftButton")
+		expect(not main:IsShown(), name .. "and closes it")
+		click("RightButton")
+		expect(n.Core.isPreviewActive() and not main:IsShown(), name .. "a right click starts the preview")
+		click("RightButton", true)
+		expect(not n.Core.isPreviewActive() and b:IsShown(), name .. "and stops it, with Shift too")
+
+		b._OnEnter(b)
+		local lines = table.concat(tip, "\n")
+		for _, s in ipairs({ "Left-click: Open / close window", "Right-click: Toggle live preview",
+			"Shift + left-click: Hide this button", "Drag: Move it" }) do
+			expect(lines:find(s, 1, true) ~= nil, name .. "the tooltip says: " .. s)
+		end
+
+		local a = math.rad(142)
+		expect(db.minimapAngle == 142 and at(78 * math.cos(a), 78 * math.sin(a)), name .. "it starts at 142 degrees, clear of our other addons")
+		cursor = { 500, 900 }
+		b._OnDragStart(b)
+		expect(tip == nil, name .. "dragging closes the tooltip")
+		b._OnUpdate(b)
+		b._OnDragStop(b)
+		expect(near(db.minimapAngle, 90) and at(0, 78) and b._OnUpdate == nil, name .. "dragged, it stays there")
+		GetMinimapShape = function() return "SQUARE" end
+		cursor = { 900, 900 }
+		b._OnDragStart(b) b._OnUpdate(b)
+		expect(near(db.minimapAngle, 45) and at(78 - 10 * math.sqrt(0.5), 78 - 10 * math.sqrt(0.5)), name .. "a square minimap: it goes into the corner")
+		Minimap:SetSize(200, 200)
+		Minimap._OnSizeChanged(Minimap)
+		expect(at(108 - 10 * math.sqrt(0.5), 108 - 10 * math.sqrt(0.5)), name .. "another addon makes the minimap bigger: it follows")
+		GetMinimapShape = nil
+		Minimap:SetSize(140, 140)
+		Minimap._OnSizeChanged(Minimap)
+
+		b._OnEnter(b)
+		click("LeftButton", true)
+		expect(not b:IsShown() and not main:IsShown() and db.minimapShown == false, name .. "Shift + left click hides it and opens nothing")
+		expect(b._OnUpdate == nil and tip == nil, name .. "hidden, it does no work and leaves no tooltip")
+		expect(#chat == 1 and chat[1]:find("/sf minimap", 1, true) and chat[1]:find("Settings", 1, true), name .. "one chat line says how to bring it back")
+
+		n.UI.openTab(6)
+		expect(main:IsShown() and box:GetChecked() == false, name .. "the box in the settings is off")
+		slash("minimap")
+		expect(b:IsShown() and db.minimapShown == true and box:GetChecked() and #chat == 1, name .. "/sf minimap brings it back, and the box follows")
+		click("LeftButton", true)
+		expect(main:IsShown() and not box:GetChecked(), name .. "hidden with the window open: the window stays, the box follows")
+		box:SetChecked(true)
+		box._OnClick(box)
+		expect(b:IsShown() and db.minimapShown == true, name .. "the box brings it back")
+		slash("minimap")
+		expect(not b:IsShown() and db.minimapShown == false and #chat == 1 and chat[1]:find("/sf minimap", 1, true), name .. "/sf minimap hides it too")
+		slash("help")
+		expect(#chat == 1 and chat[1]:find("/sf minimap", 1, true), name .. "the help names the command")
+
+		db.lang, db.minimapAngle = "tr", 215 -- where it started up to 0.1.7
+		n, b, main = login(db, edit)
+		expect(not b:IsShown() and db.minimapAngle == 215 and at(78 * math.cos(math.rad(215)), 78 * math.sin(math.rad(215))),
+			name .. "after /reload it is still hidden, and a saved place is kept")
+		slash("minimap")
+		expect(b:IsShown(), name .. "and still comes back")
+		b._OnEnter(b)
+		lines = table.concat(tip, "\n")
+		expect(lines:find("Shift + sol tik: Bu butonu gizle", 1, true) and lines:find("Sürükle: Yerini degistir", 1, true), name .. "the tooltip in Turkish")
+		click("LeftButton", true)
+		expect(#chat == 1 and chat[1]:find("Geri getirmek için: /sf minimap", 1, true), name .. "the chat line in Turkish")
+	end
+
+	for _, k in ipairs(GLOBALS) do _G[k] = keep[k] end
+	SlashCmdList["SPELLFOREVER"], DEFAULT_CHAT_FRAME.AddMessage = keepSlash, keepChat
+	for k, fn in pairs(keepTip) do GameTooltip[k] = fn or nil end
+	Minimap._OnSizeChanged = nil
+end
+
+-- Scenario 12: what the audit of December 2026 found. Each part is a fresh login with a class, its bars and its saved settings.
+do
+	local GLOBALS = { "SpellForeverDB", "Enum", "C_Secrets", "C_AddOns", "C_StringUtil", "C_Spell", "C_SpellActivationOverlay",
+		"AuraContainerSortMethod", "AuraContainerSortDirection", "CreateFrame", "GetSpellInfo", "GetActionInfo", "LibStub", "UnitHealth", "GetComboPoints", "EnumerateFrames",
+		"C_CooldownViewer", "GetCVarBool", "BuffIconCooldownViewer", "SpellForeverArtPicker",
+		"SpellForeverMain", "SpellForeverMinimapButton", "SpellForeverPreviewBar", "SpellForeverOverlayGroup", "SpellForeverOverlayRoot",
+		"SpellForeverProcStrip" }
+	local keep, keepSlash, keepChat = {}, SlashCmdList["SPELLFOREVER"], DEFAULT_CHAT_FRAME.AddMessage
+	for _, k in ipairs(GLOBALS) do keep[k] = _G[k] end
+	local keepClass, keepToken, keepStance, keepKnown = playerClassName, playerClassToken, playerStance, knownSpells
+	local keepAction = { btn1.action, btn2.action, btn3.action }
+	local chat = {}
+	DEFAULT_CHAT_FRAME.AddMessage = function(self, m) chat[#chat + 1] = m keepChat(self, m) end
+
+	-- The game's aura containers on Forever: a slot is a button with our template's parts
+	local function auraContainers(list)
+		C_Secrets = { GetSpellAuraSecrecy = function() return 1 end }
+		C_AddOns = { LoadAddOn = function(name) return name == "Blizzard_AuraContainer", nil end }
+		Enum = {
+			EditModeSettingDisplayType = { Dropdown = 0, Checkbox = 1, Slider = 2 },
+			StatusBarFillStyle = { Standard = 0, Center = 1, StandardNoRangeFill = 2 },
+			StatusBarTimerDirection = { RemainingTime = 1 }, NumericRuleFormatRounding = { Up = 1 },
+		}
+		AuraContainerSortMethod, AuraContainerSortDirection = { ExpirationOnly = 1 }, { Reverse = 1 }
+		C_StringUtil = { CreateNumericRuleFormatter = function() return { AddBreakpoint = function() end } end }
+		CreateFrame = function(ftype, name, parent, template)
+			if ftype ~= "AuraContainer" then return keep.CreateFrame(ftype, name, parent, template) end
+			local c = frameStub(name, parent)
+			c._slots, c._enabled, c._switched = {}, {}, 0
+			c.SetUnit, c.SetEnabled, c.SetEditModePreviewEnabled = function() end, function() end, function() end
+			c.UpdateAllAuras = function() end
+			c.SetAuraSlotEnabled = function(self, key, on) self._enabled[key], self._switched = on, self._switched + (inCombat and 1 or 0) end
+			c.AddAuraSlot = function(self, key, _, opts)
+				local b, bar = frameStub(key, self), frameStub()
+				for _, k in ipairs({ "durationBar", "customTexture", "ghostTexture", "buffIcon", "durationMask", "durationText", "durationBg" }) do bar[k] = frameStub() end
+				bar.durationBar.GetStatusBarTexture = function() return frameStub() end
+				bar._parent = b
+				b.pulsableItem = { applicationBar = bar, spentGhost = frameStub() }
+				b.SetApplicationBar, b.SetDurationBar, b.SetDurationText = function() end, function() end, function() end
+				b:Hide() -- (the game shows a slot while its aura is there)
+				self._slots[key] = b
+				opts.initializeFrame(b)
+				return b
+			end
+			list[#list + 1] = c
+			return c
+		end
+	end
+
+	-- o: class, bars = { [action slot] = spell ID }, names = { [spell ID] = name }, db, native (Forever's aura containers), before()
+	local function login(o)
+		for _, k in ipairs(GLOBALS) do _G[k] = keep[k] end
+		local s = { from = #frames, containers = {}, ns = {}, bars = o.bars or {} }
+		playerClassName, playerClassToken, playerStance = o.class, o.class, o.stance or 1
+		inCombat, fakeBuffs, fakeDebuffs, fakeTargetDebuffs, timers = false, {}, {}, {}, {}
+		targetExists, targetHostile, targetDead, targetHp = false, false, false, 100
+		btn1.action, btn2.action, btn3.action = 1, 2, 3
+		GetActionInfo = function(slot) if s.bars[slot] then return "spell", s.bars[slot] end end
+		GetSpellInfo = function(id) return (o.names or {})[id] or ("Spell" .. tostring(id)), nil, 1 end
+		Enum = { EditModeSettingDisplayType = { Dropdown = 0, Checkbox = 1, Slider = 2 } }
+		if o.native then auraContainers(s.containers) end
+		if o.before then o.before(s) end
+		SpellForeverDB = o.db or { lang = "en" }
+		for _, f in ipairs(files) do assert(loadfile(dir .. "/" .. f))(ADDON, s.ns) end
+		function s.send(event, ...)
+			for i = s.from + 1, #frames do
+				local f = frames[i]
+				if f._events and f._events[event] and f._OnEvent then f._OnEvent(f, event, ...) end
+			end
+		end
+		function s.fight()
+			s.send("PLAYER_REGEN_DISABLED")
+			inCombat = true
+			runTimers(1)
+		end
+		function s.peace()
+			inCombat = false
+			s.send("PLAYER_REGEN_ENABLED")
+			runTimers()
+		end
+		-- The player has this buff, and the game shows its slots in the containers
+		function s.buff(rule, ...)
+			fakeBuffs = { ... }
+			for _, c in ipairs(s.containers) do
+				for key, b in pairs(c._slots) do b:SetShown(key:find("sf_" .. rule .. "_", 1, true) == 1) end
+			end
+			s.send("UNIT_AURA", "player")
+		end
+		function s.active(id)
+			for _, a in ipairs(s.ns.Core.activeActivations()) do if a.id == id then return a end end
+		end
+		-- Where a glow is lit on the screen, the native ones and the Lua ones: "100 200"
+		function s.lit()
+			local at = {}
+			for i = s.from + 1, #frames do
+				local f = frames[i]
+				if rawget(f, "procLoop") and f:IsVisible() and f:GetEffectiveAlpha() > 0.05 and f._pt then at[#at + 1] = ("%d"):format(f._pt[4]) end
+			end
+			table.sort(at)
+			return table.concat(at, " ")
+		end
+		function s.logout()
+			for i = s.from + 1, #frames do frames[i]._events = {} end
+			timers = {}
+		end
+		s.send("PLAYER_LOGIN")
+		s.send("PLAYER_ENTERING_WORLD", true, false)
+		runTimers()
+		return s
+	end
+	local function aura(id, name, more)
+		local a = { name = name, spellId = id, icon = 1, applications = 0, duration = 15, expirationTime = clock + 15, isFromPlayerOrPlayerPet = true }
+		for k, v in pairs(more or {}) do a[k] = v end
+		return a
+	end
+
+	-- 12.1 A glow on a button follows the spell when a form, stance or page change moves it in a fight
+	do
+		local CENTER = btn1.GetCenter
+		btn1.GetCenter = function() return 100, 50 end
+		btn2.GetCenter = function() return 200, 50 end
+		local OMEN, NAMES = "dru_omen_of_clarity", { [5176] = "Wrath", [8921] = "Moonfire", [1082] = "Claw", [5221] = "Shred", [16870] = "Clearcasting" }
+		local function druid(bars, db)
+			return login({ class = "DRUID", native = true, names = NAMES, db = db, bars = bars or { [1] = 5176, [2] = 2782, [73] = 768, [74] = 5221 } })
+		end
+		local function catForm(s)
+			btn1.action, btn2.action, playerStance = 73, 74, 3
+			s.send("UPDATE_SHAPESHIFT_FORM") s.send("ACTIONBAR_PAGE_CHANGED") s.send("UPDATE_BONUS_ACTIONBAR")
+			runTimers(1)
+		end
+		local function ownGlows(s)
+			local l = {}
+			for i = s.from + 1, #frames do if rawget(frames[i], "pipFrame") then l[#l + 1] = frames[i] end end
+			return l
+		end
+
+		local s = druid()
+		s.fight()
+		s.buff(OMEN, aura(16870, "Clearcasting"))
+		expect(s.lit() == "100", "12.1 caster form: the glow is on Wrath")
+		catForm(s)
+		expect(s.lit() == "200" and s.ns.AuraEngine.handlesGlow(OMEN), "12.1 cat form in the same fight: the glow is on Shred, not on the old button")
+		btn1.action, btn2.action = 73, 2
+		s.send("ACTIONBAR_PAGE_CHANGED") runTimers(1)
+		expect(s.lit() == "" and not s.ns.AuraEngine.handlesGlow(OMEN), "12.1 a page without such a spell: no glow is left behind")
+		expect(s.containers[1]._switched == 0 and s.containers[2]._switched == 0, "12.1 no aura slot is switched in a fight")
+		s.logout()
+
+		-- The game refuses the move: by a protected frame, by an error, or without a word
+		for what, refuse in pairs({
+			["protected frames"] = function(gf)
+				gf._protected, gf.IsProtected = true, function() return true, false end
+				gf.SetAlpha = function(self, a) self._alpha = a end -- (not a protected function in the game)
+			end,
+			["an error"] = function(gf) gf.SetPoint = function() if inCombat then error("blocked") end end end,
+			["silence"] = function(gf) for _, k in ipairs({ "ClearAllPoints", "SetPoint", "Show", "Hide" }) do gf[k] = function() end end end,
+		}) do
+			s = druid()
+			for _, gf in ipairs(ownGlows(s)) do refuse(gf) end
+			s.fight()
+			s.buff(OMEN, aura(16870, "Clearcasting"))
+			expect(s.lit() == "100", "12.1 refused by " .. what .. ": before the form change the glow is on Wrath")
+			catForm(s)
+			expect(not s.ns.AuraEngine.handlesGlow(OMEN), "12.1 refused by " .. what .. ": the game's half gives the glow up")
+			expect(s.lit() == "200", "12.1 refused by " .. what .. ": the stale glow is dark and the Lua glow is on Shred")
+			expectNoCombatViolations("12.1 refused by " .. what .. ": no blocked action")
+			s.logout()
+		end
+
+		-- Glow Only, and no button for it when the fight starts: the slot has to be on already
+		s = druid({ [1] = 2782, [2] = 768, [73] = 768, [74] = 5221 }, { lang = "en", overlayEnabled = false })
+		expect(s.containers[1]._enabled["sf_" .. OMEN .. "_A"] == true, "12.1 Glow Only: the aura slot is on before a button shows up")
+		s.fight()
+		s.buff(OMEN, aura(16870, "Clearcasting"))
+		catForm(s)
+		expect(s.lit() == "200", "12.1 Glow Only: Shred lights up after the form change")
+		s.logout()
+
+		-- A LibActionButton bar with paging of its own: the game sends no event for it, only the library does
+		local cb, spell = {}, 5176
+		local lab = frameStub("SomeLabButton")
+		lab.GetSpellId = function() return spell end
+		lab.GetCenter = function() return 300, 50 end
+		lab.IsVisible = function() return true end
+		local lab2 = frameStub("SomeLabButton2")
+		lab2.GetSpellId = function() return spell == 5176 and 768 or 5221 end
+		lab2.GetCenter = function() return 400, 50 end
+		local lib = { GetAllButtons = function() return { [lab] = true, [lab2] = true } end, RegisterCallback = function(_, ev, fn) cb[ev] = fn end }
+		s = login({ class = "DRUID", native = true, names = NAMES, bars = {}, before = function()
+			LibStub = setmetatable({ IterateLibraries = function() return pairs({ ["LibActionButton-1.0"] = lib }) end }, { __call = function() return nil end })
+		end })
+		s.fight()
+		s.buff(OMEN, aura(16870, "Clearcasting"))
+		expect(s.lit() == "300", "12.1 LibActionButton: the glow is on Wrath")
+		spell = 768
+		cb.OnButtonUpdate("OnButtonUpdate", lab) cb.OnButtonUpdate("OnButtonUpdate", lab2)
+		runTimers(2)
+		expect(s.lit() == "400", "12.1 LibActionButton pages by itself in a fight: the glow goes with the spell")
+		s.logout()
+		btn1.GetCenter, btn2.GetCenter = CENTER, nil
+	end
+
+	-- 12.2 Execute rules where the game hides the target's health: by whether the spell can be cast now
+	do
+		local can -- [spell ID] = { castable, only the power is missing }
+		local function fresh(class, spell, hidden)
+			can = {}
+			knownSpells = { [spell] = true }
+			local s = login({ class = class, native = hidden, before = function()
+				C_Spell = { IsSpellUsable = function(id) local c = can[id] or {} return c[1] or false, c[2] or false end }
+				UnitHealth = function() if hidden then return SECRET_NUM end return targetHp end
+			end })
+			targetExists, targetHostile = true, true
+			s.send("PLAYER_TARGET_CHANGED")
+			s.fight()
+			return s
+		end
+		for _, r in ipairs({ { "WARRIOR", 5308, "war_execute", "Execute" }, { "PALADIN", 24275, "pal_hammer_of_wrath", "Hammer of Wrath" } }) do
+			local s = fresh(r[1], r[2], true)
+			expect(not s.active(r[3]), "12.2 " .. r[4] .. ", health hidden: quiet on a healthy target")
+			can[r[2]] = { false, true }
+			s.send("SPELL_UPDATE_USABLE") runTimers(1)
+			expect(not s.active(r[3]), "12.2 " .. r[4] .. ": only too little power is no sign of low health")
+			can[r[2]] = { true, false }
+			s.send("SPELL_UPDATE_USABLE") runTimers(1)
+			expect(s.active(r[3]), "12.2 " .. r[4] .. ": the game lets it be cast, it lights up")
+			runTimers(1)
+			local before = #timers
+			s.send("UNIT_HEALTH", "target")
+			expect(#timers == before, "12.2 " .. r[4] .. ": health that cannot be read starts no work")
+			can[r[2]] = { false, true }
+			s.send("UNIT_HEALTH", "target") runTimers(1)
+			expect(not s.active(r[3]), "12.2 " .. r[4] .. ": it goes out with the next change of health, without an event of its own")
+			can[r[2]] = { true, false }
+			s.send("UNIT_POWER_UPDATE", "player", "RAGE") runTimers(1)
+			expect(s.active(r[3]), "12.2 " .. r[4] .. ": and comes back as soon as the power for it is there")
+			targetDead = true
+			s.send("PLAYER_TARGET_CHANGED")
+			expect(not s.active(r[3]), "12.2 " .. r[4] .. ": quiet on a dead target")
+			s.logout()
+		end
+		local s = fresh("WARLOCK", 1120, true)
+		can[1120] = { true, false }
+		s.send("SPELL_UPDATE_USABLE") runTimers(1)
+		expect(not s.active("lock_drain_soul"), "12.2 Drain Soul, health hidden: it can always be cast, so it stays quiet")
+		s.logout()
+		s = fresh("WARLOCK", 1120, false)
+		targetHp = 24
+		s.send("UNIT_HEALTH", "target") runTimers(1)
+		expect(s.active("lock_drain_soul"), "12.2 Drain Soul, health known (Classic Era): it lights up below 25%")
+		s.logout()
+	end
+
+	-- 12.3 Overpower: an opening belongs to the target that dodged, and to our own attack
+	do
+		local can = {}
+		knownSpells = { [7384] = true }
+		local s = login({ class = "WARRIOR", before = function()
+			C_Spell = { IsSpellUsable = function(id) if id ~= 7384 then return false, false end return can[1] or false, can[2] or false end }
+		end })
+		targetExists, targetHostile = true, true
+		s.send("PLAYER_TARGET_CHANGED")
+		s.fight()
+		local function dodge(castable, noPower)
+			can[1], can[2] = castable, noPower
+			s.send("UNIT_COMBAT", "target", "DODGE")
+			return s.active("war_overpower")
+		end
+		local a = dodge(true)
+		expect(a and a.remaining > 4, "12.3 our attack was dodged: Overpower, with its countdown")
+		can[1] = false
+		s.send("PLAYER_TARGET_CHANGED")
+		expect(not s.active("war_overpower"), "12.3 another target: the opening is gone")
+		expect((s.ns.Core.sessionStats().war_overpower or {}).used == 0, "12.3 and it does not count as used")
+		expect(not dodge(false), "12.3 Battle Stance, another player's attack was dodged: the game says no, so does the addon")
+		expect(dodge(false, true), "12.3 a real opening with too little rage still shows")
+		can[2] = false
+		s.send("PLAYER_TARGET_CHANGED")
+		playerStance = 3
+		a = dodge(false)
+		expect(a and a.stanceHint == "Battle Stance", "12.3 another stance: the window shows, with the stance to go to")
+		s.send("PLAYER_TARGET_CHANGED")
+		expect(not s.active("war_overpower"), "12.3 another stance: it ends with the target too")
+		s.logout()
+	end
+
+	-- [part456.lua
+
+	-- 12.4 to 12.6 The cost of a fight, in calls (not in time)
+	do
+		local asked, over = 0, {}
+		local function mage(db)
+			knownSpells = { [11366] = true }
+			over = {}
+			local s = login({ class = "MAGE", db = db, bars = { [1] = 11366, [2] = 30455, [3] = 133 },
+				names = { [11366] = "Pyroblast", [30455] = "Ice Lance", [133] = "Fireball", [48108] = "Hot Streak" }, before = function()
+					C_SpellActivationOverlay = { IsSpellOverlayed = function(id) asked = asked + 1 return over[id] == true end }
+				end })
+			s.fight()
+			return s
+		end
+		local function count(t, k, fn)
+			local n, real = 0, t[k]
+			t[k] = function(...) n = n + 1 return real(...) end
+			fn()
+			t[k] = real
+			return n
+		end
+
+		local s = mage()
+		local Core, P = s.ns.Core, s.ns.Parser
+		s.buff("mage_hot_streak", aura(48108, "Hot Streak"))
+		expect(s.active("mage_hot_streak") and s.ns.Glow.getActiveCount() == 1, "12.4 Hot Streak lights Pyroblast")
+		advance(0.6) Core.evaluate()
+		expect(count(P, "normName", Core.evaluate) == 0, "12.4 an evaluation with nothing new compares no spell names")
+		s.bars[1], s.bars[3] = 133, 11366
+		s.send("ACTIONBAR_SLOT_CHANGED") runTimers(1)
+		expect(s.lit() == "500" and s.ns.Glow.getMatchingButtonRects(s.ns.RULE_BY_ID.mage_hot_streak, {})[1].btn == btn3, "12.4 Pyroblast moves to another button: the glow goes there after the scan")
+		s.buff("mage_hot_streak", aura(48108, "Hot Streak"), aura(1, "My Aura"))
+		Core.addCustomRule({ auraInput = "My Aura", glowInput = "Fireball", name = "Mine" })
+		expect(s.ns.Glow.getActiveCount() == 2, "12.4 a rule added in the middle of it is matched at once")
+
+		-- 12.5 The game's own highlights
+		advance(2) Core.evaluate()
+		asked = 0
+		for _ = 1, 9 do advance(0.1) Core.evaluate() end
+		expect(asked == 0, "12.5 no highlight, no event: the game is not asked 200 times on every evaluation")
+		advance(0.2) Core.evaluate()
+		local all = asked
+		expect(all > 50, "12.5 once a second all spells are asked for, as a safety net")
+		local ids, twice = {}, false
+		local real = C_SpellActivationOverlay.IsSpellOverlayed
+		C_SpellActivationOverlay.IsSpellOverlayed = function(id) if ids[id] then twice = true end ids[id] = true return real(id) end
+		advance(1.1) Core.evaluate()
+		C_SpellActivationOverlay.IsSpellOverlayed = real
+		expect(not twice, "12.5 each of them once")
+		fakeBuffs = {}
+		s.send("UNIT_AURA", "player")
+		over[12043] = true -- Presence of Mind
+		s.send("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", SECRET_NUM)
+		Core.evaluate()
+		expect(s.active("mage_presence_of_mind"), "12.5 a highlight whose event hides the spell shows on the next evaluation")
+		advance(0.6) Core.evaluate()
+		asked = 0
+		advance(0.1) Core.evaluate()
+		expect(asked == 1 and s.active("mage_presence_of_mind"), "12.5 one that is lit is asked for on every evaluation, alone")
+		over[12043] = nil
+		advance(0.1) Core.evaluate()
+		expect(not s.active("mage_presence_of_mind"), "12.5 and goes out on the next evaluation")
+		expect(count(_G, "IsSpellKnown", Core.evaluate) == 0, "12.5 what is in the spellbook is not asked for again")
+		knownSpells = {}
+		s.send("SPELLS_CHANGED")
+		expect(count(_G, "IsSpellKnown", Core.evaluate) > 0, "12.5 until the spellbook changes")
+		s.logout()
+
+		-- A highlight that was there before the addon (a /reload in the middle of it)
+		over = { [12043] = true }
+		knownSpells = {}
+		s = login({ class = "MAGE", before = function()
+			C_SpellActivationOverlay = { IsSpellOverlayed = function(id) return id == 12043 end }
+		end })
+		expect(s.active("mage_presence_of_mind"), "12.5 a highlight from before the login is found")
+		s.logout()
+
+		-- 12.6 Work that nothing needs
+		s = mage()
+		runTimers(1)
+		local before = #timers
+		s.send("UNIT_POWER_UPDATE", "player", "MANA") s.send("UNIT_POWER_UPDATE", "player", "ENERGY")
+		expect(#timers == before, "12.6 a mage's mana starts no evaluation: no rule looks at it")
+		s.logout()
+		s = login({ class = "ROGUE" })
+		s.fight()
+		before = #timers
+		s.send("UNIT_POWER_UPDATE", "player", "ENERGY")
+		expect(#timers == before, "12.6 nor does a rogue's energy")
+		GetComboPoints = function() return 5 end
+		s.send("UNIT_POWER_UPDATE", "player", "COMBO_POINTS")
+		expect(#timers == before + 1, "12.6 combo points do")
+		runTimers(1)
+		expect(s.active("rog_combo_5"), "12.6 and 5 of them light up")
+		s.logout()
+
+		s = mage({ lang = "en", combatOnly = true })
+		s.peace()
+		s.send("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 11366)
+		fakeBuffs = { aura(48108, "Hot Streak"), aura(777001, "Something New") }
+		asked = 0
+		expect(count(s.ns.Parser, "evaluateRules", function() s.send("UNIT_AURA", "player") end) == 0 and asked == 0, "12.6 combat only, out of a fight: no rules, no questions to the game")
+		expect(#s.ns.Core.activeActivations() == 0, "12.6 and nothing shows")
+		local caught = false
+		for _, e in ipairs(s.ns.Core.recentAuras()) do caught = caught or e.name == "Something New" end
+		expect(caught, "12.6 the Live Buff Catcher still sees new buffs")
+		s.send("PLAYER_REGEN_DISABLED")
+		expect(s.active("mage_hot_streak"), "12.6 the fight starts: the proc shows on that very event")
+		s.logout()
+	end
+
+	-- 12.12 Proc statistics when the game starts and stops hiding auras from addons
+	do
+		local hidden = false
+		local s = login({ class = "MAGE", names = { [48108] = "Hot Streak" }, before = function()
+			C_Secrets = { ShouldAurasBeSecret = function() return hidden end }
+		end })
+		local function stat(k) return (s.ns.Core.sessionStats().mage_hot_streak or {})[k] or 0 end
+		local function see(...) fakeBuffs = { ... } s.send("UNIT_AURA", "player") end
+		local function lock(on) hidden = on s.ns.Core.evaluate() end
+		local proc = aura(48108, "Hot Streak")
+		see(proc)
+		expect(stat("fired") == 1, "12.12 a proc is counted")
+		fakeBuffs = { { name = SECRET_STR, spellId = SECRET_NUM } }
+		lock(true)
+		advance(1) s.ns.Core.evaluate()
+		expect(stat("used") == 0 and stat("expired") == 0, "12.12 the game hides auras: the proc did not end")
+		fakeBuffs = { proc }
+		lock(false)
+		expect(s.active("mage_hot_streak") and stat("fired") == 1, "12.12 readable again: it is still the same proc")
+		advance(1)
+		see()
+		expect(stat("used") == 1, "12.12 and its real end counts once")
+		see(aura(48108, "Hot Streak"))
+		fakeBuffs = {}
+		lock(true)
+		advance(20) s.ns.Core.evaluate()
+		lock(false)
+		expect(stat("fired") == 2 and stat("used") == 1 and stat("expired") == 0, "12.12 one that ended out of sight is not guessed at")
+		see(aura(48108, "Hot Streak"))
+		expect(stat("fired") == 3, "12.12 the next one counts again")
+		s.logout()
+	end
+
+	-- part456.lua]
+
+	-- [part7_11.lua
+
+	-- 12.7 One line in the chat the first time the game's own tracked buffs are hidden with something in them
+	do
+		local icon, viewer
+		local function cdm()
+			icon, viewer = frameStub("FakeTrackedBuff"), frameStub("BuffIconCooldownViewer")
+			icon.cooldownID, icon.isActive = 1, false
+			viewer.itemFramePool = { EnumerateActive = function() local n = 0 return function() n = n + 1 return n == 1 and icon or nil end end }
+			BuffIconCooldownViewer, GetCVarBool = viewer, function() return true end
+			C_CooldownViewer = { GetCooldownViewerCooldownInfo = function() return { spellID = 999999 } end } -- (no rule knows it)
+		end
+		local function lines()
+			local n = 0
+			for _, m in ipairs(chat) do if m:find("Cooldown Manager", 1, true) and m:find("Display", 1, true) then n = n + 1 end end
+			return n
+		end
+		local db = { lang = "en" }
+		chat = {}
+		local s = login({ class = "MAGE", db = db, before = cdm })
+		expect(viewer:GetAlpha() == 0 and lines() == 0, "12.7 the game's tracked buffs are hidden by default; nothing in them yet, so nothing is said")
+		icon.isActive = true
+		s.ns.Core.evaluate()
+		expect(lines() == 1, "12.7 a buff there that nobody can see now: one line says so, and where to switch it")
+		s.ns.Core.evaluate()
+		s.logout()
+		s = login({ class = "MAGE", db = db, before = cdm })
+		icon.isActive = true
+		s.ns.Core.evaluate()
+		expect(lines() == 1, "12.7 it is said once, also after /reload")
+		s.logout()
+		s = login({ class = "MAGE", db = { lang = "en", hideBlizzardCdm = false }, before = cdm })
+		icon.isActive = true
+		s.ns.Core.evaluate()
+		expect(viewer:GetAlpha() == 1 and lines() == 1, "12.7 switched off: they stay, and there is nothing to say")
+		s.logout()
+	end
+
+	-- 12.8 The picture picker loads what can be seen
+	do
+		local s = login({ class = "MAGE", native = true })
+		s.ns.UI.openRuleArtPicker("mage_fingers_of_frost")
+		local p = SpellForeverArtPicker
+		local function loaded()
+			local n, wrong = 0, 0
+			for _, c in ipairs(p.allCards) do
+				if c.picture._tex then n = n + 1 end
+				if (c.picture._tex ~= nil) ~= (c:IsShown() and p:IsShown()) then wrong = wrong + 1 end
+			end
+			return n, wrong
+		end
+		local n, wrong = loaded()
+		expect(n > 0 and n < #p.allCards / 2 and wrong == 0, "12.8 the picker opens: only the pictures of its tab are loaded (" .. n .. " of " .. #p.allCards .. ")")
+		p.tabBtns[#p.tabBtns]._OnClick(p.tabBtns[#p.tabBtns])
+		n, wrong = loaded()
+		expect(n > 0 and wrong == 0, "12.8 another tab: its pictures come, the others go")
+		p:Hide()
+		expect(loaded() == 0, "12.8 closed, it holds none")
+		s.ns.UI.openRuleArtPicker("mage_fingers_of_frost")
+		n, wrong = loaded()
+		expect(n > 0 and wrong == 0, "12.8 opened again, they are back")
+		p:Hide()
+		s.logout()
+	end
+
+	-- 12.10 The walk over every frame of the game
+	do
+		local walks = 0
+		local function count() EnumerateFrames = function() walks = walks + 1 return nil end end
+		local s = login({ class = "MAGE", bars = { [1] = 11366 }, before = count })
+		expect(walks == 0, "12.10 the game's own bars are there: no walk over all frames after login")
+		SlashCmdList["SPELLFOREVER"]("scan")
+		expect(walks == 1, "12.10 /sf scan still does it")
+		s.logout()
+		walks = 0
+		btn1:Hide() btn2:Hide() btn3:Hide()
+		s = login({ class = "MAGE", bars = { [1] = 11366 }, before = count })
+		expect(walks == 1, "12.10 the game's bars are hidden (Neuron, ConsolePort): once after login, as before")
+		s.logout()
+		btn1:Show() btn2:Show() btn3:Show()
+		walks = 0
+		for _, b in ipairs({ btn1, btn2, btn3 }) do b:Show() b:SetAlpha(0) end
+		s = login({ class = "MAGE", bars = { [1] = 11366 }, before = count })
+		expect(walks == 1, "12.10 the game's bars are there but see-through: once after login too")
+		s.logout()
+		for _, b in ipairs({ btn1, btn2, btn3 }) do b._alpha = nil end
+
+		-- A bar addon nobody knows, next to the game's own bars: after /sf scan found it, it is looked for at each login
+		local own = frameStub("SomeOddBarThing7")
+		own.GetObjectType = function() return "CheckButton" end
+		own.IsForbidden = function() return false end
+		own.GetSpellId = function() return 11366 end
+		own.GetAction = function() return "spell" end
+		local function one() EnumerateFrames = function(prev) if prev then return nil end walks = walks + 1 return own end end
+		walks = 0
+		s = login({ class = "MAGE", bars = { [1] = 11366 }, before = one })
+		expect(walks == 0, "12.10 an unknown bar addon next to the game's bars: no walk before /sf scan")
+		SlashCmdList["SPELLFOREVER"]("scan")
+		local db = s.ns.Core.db()
+		expect(walks == 1 and s.ns.Glow.getDiscoveryStats().enum == 1 and db.walkAtLogin == true, "12.10 /sf scan finds its button and remembers that")
+		s.logout()
+		s = login({ class = "MAGE", bars = { [1] = 11366 }, db = db, before = one })
+		expect(walks == 2 and s.ns.Glow.getDiscoveryStats().enum == 1, "12.10 the next login finds it by itself")
+		EnumerateFrames = function() return nil end
+		SlashCmdList["SPELLFOREVER"]("scan")
+		expect(db.walkAtLogin == nil, "12.10 a scan that finds none ends it")
+		s.logout()
+	end
+
+	-- 12.13 The marching ants are cut out of their sheet where the pictures are: 22 of 48 x 48 in 256 x 256
+	for _, native in ipairs({ true, false }) do
+		local what = native and " (the game's half)" or " (the Lua glow)"
+		local s = login({ class = "DRUID", native = native, names = { [5176] = "Wrath", [16870] = "Clearcasting" }, bars = { [1] = 5176 }, db = { lang = "en", glowStyle = "pixel" } })
+		s.buff("dru_omen_of_clarity", aura(16870, "Clearcasting"))
+		s.ns.Core.evaluate()
+		local ants
+		for i = s.from + 1, #frames do ants = ants or rawget(frames[i], "classicAnts") end
+		expect(ants ~= nil, "12.13 there is a glow with ants" .. what)
+		local flip = ants._flip
+		expect(flip and flip.SetFlipBookFrames == 22 and flip.SetFlipBookRows == 5 and flip.SetFlipBookColumns == 5
+			and flip.SetFlipBookFrameWidth == 48 and flip.SetFlipBookFrameHeight == 48, "12.13 the flip book has its 22 pictures of 48 x 48" .. what)
+		s.logout()
+	end
+
+	-- 12.14 The one-time new colors reach every class that has a build set, not only the one that logs in first
+	do
+		local db = { lang = "en", nativeBlizzDefaultV3 = true, glowStyle = "pulse", activeSpecSet = { MAGE = "frost", ROGUE = "assassination", PRIEST = "gone" }, rules = {} }
+		local s = login({ class = "MAGE", db = db })
+		local function top(class)
+			local best
+			for _, r in ipairs(s.ns.RULES) do if r.class == class and (not best or (r.priority or 0) > (best.priority or 0)) then best = r end end
+			return db.rules[best.id] and db.rules[best.id].color
+		end
+		local function set(class, id) for _, v in ipairs(s.ns.SPEC_SETS[class]) do if v.id == id then return v end end end
+		for class, id in pairs({ MAGE = "frost", ROGUE = "assassination" }) do
+			local c, want = top(class), set(class, id).color
+			expect(c and c[1] == want[1] and c[2] == want[2] and c[3] == want[3], "12.14 the new colors of " .. class .. "'s build set are on")
+		end
+		expect(db.glowStyle == set("MAGE", "frost").glowStyle and db.cleanGlowV8 == true, "12.14 the glow is the one of the character that logs in")
+		s.logout()
+	end
+
+	-- 12.15 A fight in which the game refuses every call on a glow frame: no error, and the Lua glow takes over
+	do
+		local CENTER = btn1.GetCenter
+		btn1.GetCenter = function() return 100, 50 end
+		local s = login({ class = "DRUID", native = true, names = { [5176] = "Wrath", [16870] = "Clearcasting" }, bars = { [1] = 5176 } })
+		s.fight()
+		s.buff("dru_omen_of_clarity", aura(16870, "Clearcasting"))
+		for i = s.from + 1, #frames do
+			if rawget(frames[i], "pipFrame") then
+				for _, k in ipairs({ "GetParent", "SetAlpha", "SetPoint", "ClearAllPoints", "SetSize", "Show", "Hide", "GetPoint", "IsShown", "SetParent" }) do
+					frames[i][k] = function() error("denied") end
+				end
+			end
+		end
+		expect((pcall(s.ns.AuraEngine.syncButtonGlows)), "12.15 refused calls: the glows are gone through to the last one")
+		s.send("PLAYER_ENTERING_WORLD", false, false)
+		runTimers(3)
+		expect(#chatErrors == 0 and not s.ns.AuraEngine.handlesGlow("dru_omen_of_clarity"), "12.15 refused calls: no error, and the game's half gives the glow up")
+		s.logout()
+		btn1.GetCenter = CENTER
+	end
+
+	-- 12.11 The strip's countdown is written when it changes, not on every frame
+	do
+		local s = login({ class = "MAGE" })
+		s.fight()
+		s.buff("mage_hot_streak", aura(48108, "Hot Streak", { expirationTime = clock + 5 }))
+		local timer, writes, colour = nil, 0, nil
+		for i = s.from + 1, #frames do
+			local f = frames[i]
+			if rawget(f, "barFill") and rawget(f, "timer") and f:IsShown() then timer = f.timer end
+		end
+		timer.SetText = function(self, t) writes, self._text = writes + 1, t end
+		timer.SetTextColor = function(_, _, g) writes, colour = writes + 1, g end
+		local root = SpellForeverOverlayRoot
+		for _ = 1, 20 do advance(0.001) root._OnUpdate(root, 0.001) end
+		expect(timer._text == "5.0" and writes == 0, "12.11 20 frames within a tenth of a second: nothing is written")
+		advance(0.1) root._OnUpdate(root, 0.1)
+		expect(timer._text == "4.9" and writes == 1, "12.11 the next tenth: the text, not the colour")
+		advance(3) root._OnUpdate(root, 3)
+		expect(timer._text == "1.9" and colour and colour < 0.5, "12.11 nearly over: it turns red")
+		s.ns.Core.evaluate()
+		expect(timer._text == "1.9" and colour < 0.5, "12.11 and stays so after an evaluation")
+		s.buff("mage_hot_streak", aura(48108, "Hot Streak", { expirationTime = clock + 12 }))
+		expect(timer._text == "12" and colour == 1, "12.11 a fresh proc in the same tile starts over")
+		s.logout()
+	end
+
+	-- part7_11.lua]
+
+	for _, k in ipairs(GLOBALS) do _G[k] = keep[k] end
+	SlashCmdList["SPELLFOREVER"], DEFAULT_CHAT_FRAME.AddMessage = keepSlash, keepChat
+	playerClassName, playerClassToken, playerStance = keepClass, keepToken, keepStance
+	btn1.action, btn2.action, btn3.action = keepAction[1], keepAction[2], keepAction[3]
+	inCombat, fakeBuffs, fakeDebuffs, fakeTargetDebuffs, knownSpells = false, {}, {}, {}, keepKnown
+	targetExists, targetHostile, targetDead, targetHp = false, false, false, 100
 end
 
 ns.Core.resetStats()

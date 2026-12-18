@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.1.7"
+ns.VERSION = "0.1.8"
 ns.ADDON = ADDON
 ns.LOGO = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Logo"
 
@@ -35,9 +35,7 @@ ns.TEX = {
 	crown_dragon    = OV .. "Crown_Dragon",
 	frostfire       = OV .. "Crown_Frostfire",
 	execute         = OV .. "Crown_Execute",
-	-- Zero-taint action button glow textures + AuraContainer drain masks
-	glow_ants  = OV .. "Glow_Ants",
-	glow_spark = OV .. "Glow_Spark",
+	-- AuraContainer drain masks
 	mask_v     = OV .. "Mask_V",
 	mask_h     = OV .. "Mask_H",
 	timer_pill = OV .. "Timer_Pill",
@@ -357,53 +355,55 @@ function ns.resolveArtTexture(artId, side)
 	return ns.TEX[key] or ns.TEX.arcane
 end
 
--- 1-Click Talent / Spec Visual Sets for ALL 9 classes (using authentic organic Blizzard overlays with auto Classic fallback!).
+-- 1-Click Talent / Spec Visual Sets for ALL 9 classes (28 builds):
+-- Each build defines its own authentic overlay arts, signature 3-color multi-proc palette (color, color2, color3)
+-- so 2-3 simultaneous procs never clash, AND a build-tailored zero-bleed action bar glow style!
 ns.SPEC_SETS = {
 	MAGE = {
-		{ id = "frost",     name = "Frost Set",     nameTr = "Frost Set",     side = "blizz_frost",      sideAlt = "blizz_clearcast",  crown = "blizz_top_rime",        crownAlt = "blizz_top_brainfreeze", color = { 0.36, 0.88, 1.00 }, cursor = "rune_ring" },
-		{ id = "fire",      name = "Fire Set",      nameTr = "Fire Set",      side = "blizz_fire",       sideAlt = "blizz_molten",     crown = "blizz_top_impact",      crownAlt = "blizz_top_lockload",    color = { 1.00, 0.45, 0.12 }, cursor = "crescent" },
-		{ id = "arcane",    name = "Arcane Set",    nameTr = "Arcane Set",    side = "blizz_arcane",     sideAlt = "blizz_clearcast",  crown = "blizz_top_stars",       crownAlt = "blizz_top_generic",     color = { 0.72, 0.45, 1.00 }, cursor = "rune_ring" },
-		{ id = "frostfire", name = "Frostfire Set", nameTr = "Frostfire Set", side = "blizz_fire",       sideAlt = "blizz_frost",      crown = "blizz_top_brainfreeze", crownAlt = "blizz_top_impact",      color = { 0.48, 0.90, 1.00 }, cursor = "crescent" },
+		{ id = "frost",     name = "Frost Set",     nameTr = "Frost Set",     side = "blizz_frost",      sideAlt = "blizz_clearcast",  crown = "blizz_top_rime",        crownAlt = "blizz_top_brainfreeze", glowStyle = "ants",     color = { 0.24, 0.88, 1.00 }, color2 = { 1.00, 0.82, 0.24 }, color3 = { 0.78, 0.46, 1.00 }, cursor = "rune_ring" },
+		{ id = "fire",      name = "Fire Set",      nameTr = "Fire Set",      side = "blizz_fire",       sideAlt = "blizz_molten",     crown = "blizz_top_impact",      crownAlt = "blizz_top_lockload",    glowStyle = "ants",     color = { 1.00, 0.44, 0.12 }, color2 = { 1.00, 0.80, 0.20 }, color3 = { 1.00, 0.22, 0.30 }, cursor = "crescent" },
+		{ id = "arcane",    name = "Arcane Set",    nameTr = "Arcane Set",    side = "blizz_arcane",     sideAlt = "blizz_clearcast",  crown = "blizz_top_stars",       crownAlt = "blizz_top_generic",     glowStyle = "sparkle",  color = { 0.78, 0.42, 1.00 }, color2 = { 0.36, 0.86, 1.00 }, color3 = { 1.00, 0.84, 0.36 }, cursor = "rune_ring" },
+		{ id = "frostfire", name = "Frostfire Set", nameTr = "Frostfire Set", side = "blizz_fire",       sideAlt = "blizz_frost",      crown = "blizz_top_brainfreeze", crownAlt = "blizz_top_impact",      glowStyle = "ants",     color = { 0.34, 0.90, 1.00 }, color2 = { 1.00, 0.46, 0.14 }, color3 = { 0.84, 0.44, 1.00 }, cursor = "crescent" },
 	},
 	WARRIOR = {
-		{ id = "arms",      name = "Arms Set",      nameTr = "Arms Set",      side = "blizz_raging",     sideAlt = "blizz_sudden",     crown = "blizz_top_berserk",     crownAlt = "blizz_top_impact",      color = { 1.00, 0.74, 0.20 }, cursor = "reticle" },
-		{ id = "fury",      name = "Fury Set",      nameTr = "Fury Set",      side = "blizz_blood",      sideAlt = "blizz_sudden",     crown = "blizz_top_impact",      crownAlt = "blizz_top_berserk",     color = { 0.98, 0.22, 0.18 }, cursor = "crescent" },
-		{ id = "prot",      name = "Prot Set",      nameTr = "Prot Set",      side = "blizz_sword",      sideAlt = "blizz_raging",     crown = "blizz_top_handlight",   crownAlt = "blizz_top_berserk",     color = { 0.95, 0.80, 0.34 }, cursor = "reticle" },
+		{ id = "arms",      name = "Arms Set",      nameTr = "Arms Set",      side = "blizz_raging",     sideAlt = "blizz_sudden",     crown = "blizz_top_berserk",     crownAlt = "blizz_top_impact",      glowStyle = "brackets", color = { 1.00, 0.76, 0.20 }, color2 = { 1.00, 0.30, 0.18 }, color3 = { 0.98, 0.16, 0.26 }, cursor = "reticle" },
+		{ id = "fury",      name = "Fury Set",      nameTr = "Fury Set",      side = "blizz_blood",      sideAlt = "blizz_sudden",     crown = "blizz_top_impact",      crownAlt = "blizz_top_berserk",     glowStyle = "ants",     color = { 1.00, 0.22, 0.18 }, color2 = { 1.00, 0.74, 0.18 }, color3 = { 1.00, 0.48, 0.14 }, cursor = "crescent" },
+		{ id = "prot",      name = "Prot Set",      nameTr = "Prot Set",      side = "blizz_sword",      sideAlt = "blizz_raging",     crown = "blizz_top_handlight",   crownAlt = "blizz_top_berserk",     glowStyle = "pulse",    color = { 0.96, 0.82, 0.34 }, color2 = { 0.38, 0.84, 1.00 }, color3 = { 1.00, 0.56, 0.20 }, cursor = "reticle" },
 	},
 	ROGUE = {
-		{ id = "assassination", name = "Venom Set", nameTr = "Zehir Set",     side = "blizz_sudden",     sideAlt = "blizz_felfire",    crown = "blizz_top_berserk",     crownAlt = "blizz_top_feltop",      color = { 0.94, 0.88, 0.28 }, cursor = "crescent" },
-		{ id = "combat",    name = "Combat Set",    nameTr = "Combat Set",    side = "blizz_raging",     sideAlt = "blizz_sudden",     crown = "blizz_top_berserk",     crownAlt = "blizz_top_impact",      color = { 1.00, 0.84, 0.24 }, cursor = "reticle" },
-		{ id = "subtlety",  name = "Shadow Set",    nameTr = "Subtlety Set",  side = "blizz_nightfall",  sideAlt = "blizz_sudden",     crown = "blizz_top_backlash",    crownAlt = "blizz_top_berserk",     color = { 0.76, 0.40, 1.00 }, cursor = "minimal" },
+		{ id = "assassination", name = "Venom Set", nameTr = "Zehir Set",     side = "blizz_sudden",     sideAlt = "blizz_felfire",    crown = "blizz_top_berserk",     crownAlt = "blizz_top_feltop",      glowStyle = "pixel",    color = { 0.54, 0.96, 0.24 }, color2 = { 1.00, 0.86, 0.22 }, color3 = { 0.24, 0.94, 0.62 }, cursor = "crescent" },
+		{ id = "combat",    name = "Combat Set",    nameTr = "Combat Set",    side = "blizz_raging",     sideAlt = "blizz_sudden",     crown = "blizz_top_berserk",     crownAlt = "blizz_top_impact",      glowStyle = "brackets", color = { 1.00, 0.84, 0.24 }, color2 = { 1.00, 0.48, 0.16 }, color3 = { 0.36, 0.88, 1.00 }, cursor = "reticle" },
+		{ id = "subtlety",  name = "Shadow Set",    nameTr = "Subtlety Set",  side = "blizz_nightfall",  sideAlt = "blizz_sudden",     crown = "blizz_top_backlash",    crownAlt = "blizz_top_berserk",     glowStyle = "sparkle",  color = { 0.76, 0.40, 1.00 }, color2 = { 1.00, 0.32, 0.64 }, color3 = { 1.00, 0.84, 0.36 }, cursor = "minimal" },
 	},
 	WARLOCK = {
-		{ id = "affliction",  name = "Affliction",  nameTr = "Affliction",    side = "blizz_nightfall",  sideAlt = "blizz_felfire",    crown = "blizz_top_backlash",    crownAlt = "blizz_top_generic",     color = { 0.72, 0.34, 1.00 }, cursor = "rune_ring" },
-		{ id = "destruction", name = "Destruction", nameTr = "Destruction",   side = "blizz_felfire",    sideAlt = "blizz_molten",     crown = "blizz_top_feltop",      crownAlt = "blizz_top_impact",      color = { 0.48, 0.96, 0.28 }, cursor = "crescent" },
-		{ id = "demonology",  name = "Demonology",  nameTr = "Demonology",    side = "blizz_molten",     sideAlt = "blizz_nightfall",  crown = "blizz_top_backlash",    crownAlt = "blizz_top_feltop",      color = { 0.88, 0.30, 0.92 }, cursor = "rune_ring" },
+		{ id = "affliction",  name = "Affliction",  nameTr = "Affliction",    side = "blizz_nightfall",  sideAlt = "blizz_felfire",    crown = "blizz_top_backlash",    crownAlt = "blizz_top_generic",     glowStyle = "ants",     color = { 0.74, 0.36, 1.00 }, color2 = { 1.00, 0.26, 0.48 }, color3 = { 0.36, 0.96, 0.44 }, cursor = "rune_ring" },
+		{ id = "destruction", name = "Destruction", nameTr = "Destruction",   side = "blizz_felfire",    sideAlt = "blizz_molten",     crown = "blizz_top_feltop",      crownAlt = "blizz_top_impact",      glowStyle = "ants",     color = { 0.44, 0.98, 0.28 }, color2 = { 1.00, 0.44, 0.14 }, color3 = { 1.00, 0.80, 0.22 }, cursor = "crescent" },
+		{ id = "demonology",  name = "Demonology",  nameTr = "Demonology",    side = "blizz_molten",     sideAlt = "blizz_nightfall",  crown = "blizz_top_backlash",    crownAlt = "blizz_top_feltop",      glowStyle = "sparkle",  color = { 0.90, 0.32, 0.96 }, color2 = { 1.00, 0.48, 0.14 }, color3 = { 0.42, 0.96, 0.34 }, cursor = "rune_ring" },
 	},
 	PRIEST = {
-		{ id = "holy",      name = "Holy Set",      nameTr = "Holy Set",      side = "blizz_holy",       sideAlt = "blizz_whitetiger", crown = "blizz_top_serendipity", crownAlt = "blizz_top_handlight",   color = { 1.00, 0.94, 0.62 }, cursor = "halo" },
-		{ id = "disc",      name = "Disc Set",      nameTr = "Disc Set",      side = "blizz_whitetiger", sideAlt = "blizz_holy",       crown = "blizz_top_handlight",   crownAlt = "blizz_top_serendipity", color = { 0.96, 0.96, 1.00 }, cursor = "halo" },
-		{ id = "shadow",    name = "Shadow Set",    nameTr = "Shadow Set",    side = "blizz_nightfall",  sideAlt = "blizz_arcane",     crown = "blizz_top_backlash",    crownAlt = "blizz_top_generic",     color = { 0.74, 0.36, 1.00 }, cursor = "rune_ring" },
+		{ id = "holy",      name = "Holy Set",      nameTr = "Holy Set",      side = "blizz_holy",       sideAlt = "blizz_whitetiger", crown = "blizz_top_serendipity", crownAlt = "blizz_top_handlight",   glowStyle = "sparkle",  color = { 1.00, 0.90, 0.46 }, color2 = { 0.46, 0.88, 1.00 }, color3 = { 1.00, 0.72, 0.38 }, cursor = "halo" },
+		{ id = "disc",      name = "Disc Set",      nameTr = "Disc Set",      side = "blizz_whitetiger", sideAlt = "blizz_holy",       crown = "blizz_top_handlight",   crownAlt = "blizz_top_serendipity", glowStyle = "pulse",    color = { 0.72, 0.92, 1.00 }, color2 = { 1.00, 0.84, 0.32 }, color3 = { 0.38, 0.96, 0.68 }, cursor = "halo" },
+		{ id = "shadow",    name = "Shadow Set",    nameTr = "Shadow Set",    side = "blizz_nightfall",  sideAlt = "blizz_arcane",     crown = "blizz_top_backlash",    crownAlt = "blizz_top_generic",     glowStyle = "ants",     color = { 0.74, 0.36, 1.00 }, color2 = { 1.00, 0.30, 0.56 }, color3 = { 0.38, 0.82, 1.00 }, cursor = "rune_ring" },
 	},
 	DRUID = {
-		{ id = "balance",   name = "Balance Set",   nameTr = "Balance Set",   side = "blizz_whitetiger", sideAlt = "blizz_holy",       crown = "blizz_top_stars",       crownAlt = "blizz_top_generic",     color = { 0.58, 0.78, 1.00 }, cursor = "rune_ring" },
-		{ id = "feral",     name = "Feral Set",     nameTr = "Feral Set",     side = "blizz_feral",      sideAlt = "blizz_blood",      crown = "blizz_top_predatory",   crownAlt = "blizz_top_berserk",     color = { 1.00, 0.56, 0.16 }, cursor = "crescent" },
-		{ id = "resto",     name = "Resto Set",     nameTr = "Resto Set",     side = "blizz_nature",     sideAlt = "blizz_whitetiger", crown = "blizz_top_predatory",   crownAlt = "blizz_top_serendipity", color = { 0.36, 0.96, 0.50 }, cursor = "halo" },
+		{ id = "balance",   name = "Balance Set",   nameTr = "Balance Set",   side = "blizz_whitetiger", sideAlt = "blizz_holy",       crown = "blizz_top_stars",       crownAlt = "blizz_top_generic",     glowStyle = "sparkle",  color = { 0.52, 0.76, 1.00 }, color2 = { 1.00, 0.80, 0.22 }, color3 = { 0.34, 0.96, 0.52 }, cursor = "rune_ring" },
+		{ id = "feral",     name = "Feral Set",     nameTr = "Feral Set",     side = "blizz_feral",      sideAlt = "blizz_blood",      crown = "blizz_top_predatory",   crownAlt = "blizz_top_berserk",     glowStyle = "brackets", color = { 1.00, 0.54, 0.16 }, color2 = { 0.32, 0.96, 0.48 }, color3 = { 1.00, 0.82, 0.24 }, cursor = "crescent" },
+		{ id = "resto",     name = "Resto Set",     nameTr = "Resto Set",     side = "blizz_nature",     sideAlt = "blizz_whitetiger", crown = "blizz_top_predatory",   crownAlt = "blizz_top_serendipity", glowStyle = "pulse",    color = { 0.32, 0.96, 0.50 }, color2 = { 1.00, 0.84, 0.28 }, color3 = { 0.32, 0.90, 0.92 }, cursor = "halo" },
 	},
 	SHAMAN = {
-		{ id = "enhance",   name = "Enhance Set",   nameTr = "Enhance Set",   side = "blizz_whitetiger", sideAlt = "blizz_fire",       crown = "blizz_top_maelstrom",   crownAlt = "blizz_top_stars",       color = { 0.26, 0.76, 1.00 }, cursor = "crescent" },
-		{ id = "elemental", name = "Elemental Set", nameTr = "Elemental Set", side = "blizz_clearcast",  sideAlt = "blizz_whitetiger", crown = "blizz_top_maelstrom",   crownAlt = "blizz_top_generic",     color = { 0.34, 0.72, 1.00 }, cursor = "rune_ring" },
-		{ id = "resto",     name = "Resto Set",     nameTr = "Resto Set",     side = "blizz_frost",      sideAlt = "blizz_nature",     crown = "blizz_top_maelstrom",   crownAlt = "blizz_top_rime",        color = { 0.30, 0.90, 0.92 }, cursor = "halo" },
+		{ id = "enhance",   name = "Enhance Set",   nameTr = "Enhance Set",   side = "blizz_whitetiger", sideAlt = "blizz_fire",       crown = "blizz_top_maelstrom",   crownAlt = "blizz_top_stars",       glowStyle = "pixel",    color = { 0.24, 0.80, 1.00 }, color2 = { 1.00, 0.80, 0.22 }, color3 = { 1.00, 0.44, 0.14 }, cursor = "crescent" },
+		{ id = "elemental", name = "Elemental Set", nameTr = "Elemental Set", side = "blizz_clearcast",  sideAlt = "blizz_whitetiger", crown = "blizz_top_maelstrom",   crownAlt = "blizz_top_generic",     glowStyle = "ants",     color = { 0.28, 0.76, 1.00 }, color2 = { 1.00, 0.44, 0.14 }, color3 = { 0.80, 0.46, 1.00 }, cursor = "rune_ring" },
+		{ id = "resto",     name = "Resto Set",     nameTr = "Resto Set",     side = "blizz_frost",      sideAlt = "blizz_nature",     crown = "blizz_top_maelstrom",   crownAlt = "blizz_top_rime",        glowStyle = "pulse",    color = { 0.26, 0.92, 0.88 }, color2 = { 0.34, 0.96, 0.52 }, color3 = { 1.00, 0.84, 0.32 }, cursor = "halo" },
 	},
 	PALADIN = {
-		{ id = "ret",       name = "Ret Set",       nameTr = "Ret Set",       side = "blizz_artofwar",   sideAlt = "blizz_holy",       crown = "blizz_top_handlight",   crownAlt = "blizz_top_serendipity", color = { 1.00, 0.84, 0.30 }, cursor = "halo" },
-		{ id = "holy",      name = "Holy Set",      nameTr = "Holy Set",      side = "blizz_holy",       sideAlt = "blizz_artofwar",   crown = "blizz_top_serendipity", crownAlt = "blizz_top_handlight",   color = { 1.00, 0.80, 0.65 }, cursor = "halo" },
-		{ id = "prot",      name = "Prot Set",      nameTr = "Prot Set",      side = "blizz_sword",      sideAlt = "blizz_artofwar",   crown = "blizz_top_handlight",   crownAlt = "blizz_top_berserk",     color = { 1.00, 0.88, 0.42 }, cursor = "reticle" },
+		{ id = "ret",       name = "Ret Set",       nameTr = "Ret Set",       side = "blizz_artofwar",   sideAlt = "blizz_holy",       crown = "blizz_top_handlight",   crownAlt = "blizz_top_serendipity", glowStyle = "ants",     color = { 1.00, 0.82, 0.24 }, color2 = { 1.00, 0.48, 0.16 }, color3 = { 0.46, 0.88, 1.00 }, cursor = "halo" },
+		{ id = "holy",      name = "Holy Set",      nameTr = "Holy Set",      side = "blizz_holy",       sideAlt = "blizz_artofwar",   crown = "blizz_top_serendipity", crownAlt = "blizz_top_handlight",   glowStyle = "sparkle",  color = { 1.00, 0.88, 0.40 }, color2 = { 0.44, 0.88, 1.00 }, color3 = { 1.00, 0.62, 0.44 }, cursor = "halo" },
+		{ id = "prot",      name = "Prot Set",      nameTr = "Prot Set",      side = "blizz_sword",      sideAlt = "blizz_artofwar",   crown = "blizz_top_handlight",   crownAlt = "blizz_top_berserk",     glowStyle = "pulse",    color = { 1.00, 0.86, 0.36 }, color2 = { 1.00, 0.48, 0.16 }, color3 = { 0.44, 0.86, 1.00 }, cursor = "reticle" },
 	},
 	HUNTER = {
-		{ id = "mm",        name = "Marksman Set",  nameTr = "Marksman Set",  side = "blizz_nature",     sideAlt = "blizz_raging",     crown = "blizz_top_marksman",    crownAlt = "blizz_top_lockload",    color = { 0.66, 0.92, 0.36 }, cursor = "reticle" },
-		{ id = "surv",      name = "Survival Set",  nameTr = "Survival Set",  side = "blizz_fire",       sideAlt = "blizz_nature",     crown = "blizz_top_lockload",    crownAlt = "blizz_top_marksman",    color = { 1.00, 0.62, 0.16 }, cursor = "reticle" },
-		{ id = "bm",        name = "Beast Mastery", nameTr = "BM Set",        side = "blizz_feral",      sideAlt = "blizz_fire",       crown = "blizz_top_predatory",   crownAlt = "blizz_top_lockload",    color = { 0.96, 0.68, 0.24 }, cursor = "crescent" },
+		{ id = "mm",        name = "Marksman Set",  nameTr = "Marksman Set",  side = "blizz_nature",     sideAlt = "blizz_raging",     crown = "blizz_top_marksman",    crownAlt = "blizz_top_lockload",    glowStyle = "brackets", color = { 0.64, 0.94, 0.32 }, color2 = { 1.00, 0.26, 0.22 }, color3 = { 1.00, 0.82, 0.24 }, cursor = "reticle" },
+		{ id = "surv",      name = "Survival Set",  nameTr = "Survival Set",  side = "blizz_fire",       sideAlt = "blizz_nature",     crown = "blizz_top_lockload",    crownAlt = "blizz_top_marksman",    glowStyle = "ants",     color = { 1.00, 0.52, 0.16 }, color2 = { 0.38, 0.94, 0.44 }, color3 = { 1.00, 0.84, 0.24 }, cursor = "reticle" },
+		{ id = "bm",        name = "Beast Mastery", nameTr = "BM Set",        side = "blizz_feral",      sideAlt = "blizz_fire",       crown = "blizz_top_predatory",   crownAlt = "blizz_top_lockload",    glowStyle = "ants",     color = { 1.00, 0.72, 0.20 }, color2 = { 1.00, 0.28, 0.22 }, color3 = { 0.44, 0.94, 0.40 }, cursor = "crescent" },
 	},
 }
 
@@ -416,11 +416,30 @@ ns.POSITIONS = {
 	{ id = "NONE",   name = "Glow Only",    nameTr = "Sadece Parlat" },
 }
 
+-- 100% Native Blizzard in-game action bar glow assets (HD Dragonflight/Midnight atlases & flipbooks on WoW Forever 1.60,
+-- with automatic native Classic Era 1.15.9 Blizzard texture fallbacks — zero custom glow .tga needed!).
+ns.GLOW_ASSETS = {
+	procLoopAtlas  = "UI-HUD-ActionBar-Proc-Loop-Flipbook",
+	procAltAtlas   = "UI-HUD-ActionBar-Proc-Alt-Loop-Flipbook",
+	bagGlowAtlas   = "bags-glow-white",
+	autoAntsAtlas  = "UI-HUD-ActionBar-PetAutoCast-Ants",
+	autoCornAtlas  = "UI-HUD-ActionBar-PetAutoCast-Corners",
+	mouseoverAtlas = "UI-HUD-ActionBar-IconFrame-Mouseover",
+	classicAnts    = "Interface\\SpellActivationOverlay\\IconAlertAnts",
+	classicAlert   = "Interface\\SpellActivationOverlay\\IconAlert",
+	classicBorder  = "Interface\\Buttons\\UI-ActionButton-Border",
+	classicHilight = "Interface\\Buttons\\CheckButtonHilight",
+	classicStar    = "Interface\\Cooldown\\star4",
+	pipOrb         = "Interface\\COMMON\\Indicator-Gray",
+}
+
 ns.GLOW_STYLES = {
-	{ id = "ants",    name = "Blizzard Glow",   nameTr = "Klasik Parlama" },
-	{ id = "pixel",   name = "Pixel Chase",     nameTr = "Piksel Çerçeve" },
-	{ id = "sparkle", name = "Autocast Sparkle", nameTr = "Yıldız Parıltısı" },
-	{ id = "pulse",   name = "Soft Pulse",      nameTr = "Yumuşak Nabız" },
+	{ id = "ants",     name = "WoW Proc Glow",    nameTr = "WoW Proc Parlaması" },
+	{ id = "pulse",    name = "WoW Soft Aura",    nameTr = "WoW Yumuşak Parlama" },
+	{ id = "sparkle",  name = "WoW Autocast",     nameTr = "WoW Yıldız Parıltısı" },
+	{ id = "brackets", name = "WoW Alt Proc",     nameTr = "WoW Rün Parlaması" },
+	{ id = "pixel",    name = "WoW Classic Ants", nameTr = "WoW Klasik Karınca" },
+	{ id = "bar",      name = "WoW Button Flash", nameTr = "WoW Buton Işığı" },
 }
 
 ns.STRIP_SIZES = {
@@ -578,7 +597,7 @@ ns.RULES = {
 		glowSpellNames = { "Ice Lance", "Deep Freeze", "Cone of Cold", "Frostfire Bolt", "Frostbolt" },
 		iconSpellId = 122,
 		fallbackIcon = "Interface\\Icons\\Spell_Frost_FrostNova",
-		art = "blizz_top_rime", position = "TOP", color = { 0.42, 0.88, 1.00 },
+		art = "blizz_top_rime", position = "TOP", color = { 1.00, 0.80, 0.22 },
 		outerOffset = 0,
 		priority = 96, sound = "none", defaultEnabled = true,
 	},
@@ -611,7 +630,7 @@ ns.RULES = {
 		glowSpellNames = { "Arcane Missiles", "Frostfire Bolt", "Frostbolt", "Fireball" },
 		iconSpellId = 12536,
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_ManaBurn",
-		art = "blizz_top_generic", position = "TOP", color = { 0.42, 0.80, 1.00 },
+		art = "blizz_top_generic", position = "TOP", color = { 0.78, 0.46, 1.00 },
 		outerOffset = 0.48,
 		priority = 86, sound = "none", defaultEnabled = true,
 	},
@@ -644,7 +663,7 @@ ns.RULES = {
 		glowSpellNames = { "Pyroblast", "Frostfire Bolt", "Polymorph", "Flamestrike" },
 		iconSpellId = 12043,
 		fallbackIcon = "Interface\\Icons\\Spell_Nature_EnchantArmor",
-		art = "blizz_top_serendipity", position = "TOP", color = { 0.62, 0.78, 1.00 },
+		art = "blizz_top_serendipity", position = "TOP", color = { 0.34, 0.96, 0.68 },
 		outerOffset = 0.48,
 		noTimer = true,
 		priority = 92, sound = "none", defaultEnabled = true,
@@ -729,6 +748,7 @@ ns.RULES = {
 		glowSpellIds = { 5308, 20658, 20660, 20661, 20662 },
 		glowSpellNames = { "Execute" },
 		hpThreshold = 20,
+		usableAtLowHealth = true,
 		iconSpellId = 5308,
 		fallbackIcon = "Interface\\Icons\\INV_Sword_48",
 		art = "blizz_top_berserk", position = "TOP", color = { 0.98, 0.18, 0.18 },
@@ -885,8 +905,8 @@ ns.RULES = {
 		id = "lock_drain_soul",
 		class = "WARLOCK", category = "execute", trigger = "execute",
 		name = "Drain Soul / Shadowburn (<25%)", nameTr = "Drain Soul / Shadowburn (<%25)",
-		desc = "Target below 25% HP — Drain Soul or Shadowburn execute!",
-		descTr = "Hedef %25 can altında — Drain Soul veya Shadowburn!",
+		desc = "Target below 25% HP — Drain Soul or Shadowburn execute! (Not on WoW Forever: the game hides the target's health there.)",
+		descTr = "Hedef %25 can altında — Drain Soul veya Shadowburn! (WoW Forever'da çalışmaz: oyun orada hedefin canını gizliyor.)",
 		spellIds = { 1120, 8288, 8289, 11675, 17877, 18867, 18868, 18869, 18870, 18871 },
 		auraNames = { "Drain Soul", "Shadowburn" },
 		glowSpellIds = { 1120, 8288, 8289, 11675, 17877, 18867, 18868, 18869, 18870, 18871 },
@@ -927,7 +947,7 @@ ns.RULES = {
 		glowSpellNames = { "Greater Heal", "Prayer of Healing", "Mind Blast" },
 		iconSpellId = 14751,
 		fallbackIcon = "Interface\\Icons\\Spell_Frost_WindWalkOn",
-		art = "blizz_top_handlight", position = "TOP", color = { 1.00, 0.96, 0.72 },
+		art = "blizz_top_handlight", position = "TOP", color = { 0.42, 0.88, 1.00 },
 		noTimer = true,
 		priority = 92, sound = "none", defaultEnabled = true,
 	},
@@ -959,7 +979,7 @@ ns.RULES = {
 		glowSpellNames = { "Flash Heal", "Greater Heal", "Mind Blast" },
 		iconSpellId = 14743,
 		fallbackIcon = "Interface\\Icons\\Spell_Arcane_Blink",
-		art = "blizz_whitetiger", position = "LEFT", color = { 1.00, 0.90, 0.52 },
+		art = "blizz_whitetiger", position = "LEFT", color = { 0.36, 0.96, 0.64 },
 		priority = 80, sound = "none", defaultEnabled = true,
 	},
 
@@ -1007,7 +1027,7 @@ ns.RULES = {
 		glowSpellNames = { "Wrath", "Starfire", "Healing Touch", "Regrowth" },
 		iconSpellId = 16886,
 		fallbackIcon = "Interface\\Icons\\Spell_Nature_NaturesBlessing",
-		art = "blizz_nature", position = "LEFT", color = { 0.42, 1.00, 0.56 },
+		art = "blizz_nature", position = "LEFT", color = { 1.00, 0.82, 0.24 },
 		priority = 88, sound = "none", defaultEnabled = true,
 	},
 	{
@@ -1059,7 +1079,7 @@ ns.RULES = {
 		mineOnly = true,
 		iconSpellId = 17364,
 		fallbackIcon = "Interface\\Icons\\Ability_Shaman_Stormstrike",
-		art = "blizz_top_predatory", position = "BOTTOM", color = { 0.30, 0.86, 1.00 },
+		art = "blizz_top_predatory", position = "BOTTOM", color = { 1.00, 0.80, 0.22 },
 		priority = 96, sound = "none", defaultEnabled = true,
 	},
 	{
@@ -1090,7 +1110,7 @@ ns.RULES = {
 		glowSpellNames = { "Chain Lightning", "Lightning Bolt", "Healing Wave" },
 		iconSpellId = 16166,
 		fallbackIcon = "Interface\\Icons\\Spell_Nature_WispHeal",
-		art = "blizz_top_stars", position = "TOP", color = { 0.45, 0.86, 1.00 },
+		art = "blizz_top_stars", position = "TOP", color = { 0.30, 0.96, 0.56 },
 		outerOffset = 0.48,
 		noTimer = true,
 		priority = 94, sound = "none", defaultEnabled = true,
@@ -1107,7 +1127,7 @@ ns.RULES = {
 		glowSpellNames = { "Chain Lightning", "Lightning Bolt", "Earth Shock", "Flame Shock" },
 		iconSpellId = 16246,
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_ManaBurn",
-		art = "blizz_top_maelstrom", position = "TOP", color = { 0.30, 0.70, 1.00 },
+		art = "blizz_top_maelstrom", position = "TOP", color = { 0.80, 0.46, 1.00 },
 		priority = 92, sound = "none", defaultEnabled = true,
 	},
 	{
@@ -1122,7 +1142,7 @@ ns.RULES = {
 		glowSpellNames = { "Lightning Bolt", "Chain Lightning", "Healing Wave", "Lesser Healing Wave" },
 		iconSpellId = 29063,
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_SoulLeech_2",
-		art = "blizz_frost", position = "LEFT", color = { 0.28, 0.90, 0.94 },
+		art = "blizz_frost", position = "LEFT", color = { 1.00, 0.52, 0.18 },
 		priority = 86, sound = "none", defaultEnabled = true,
 	},
 
@@ -1138,6 +1158,7 @@ ns.RULES = {
 		glowSpellIds = { 24275, 24274, 24239 },
 		glowSpellNames = { "Hammer of Wrath" },
 		hpThreshold = 20,
+		usableAtLowHealth = true,
 		iconSpellId = 24275,
 		fallbackIcon = "Interface\\Icons\\Ability_ThunderClap",
 		art = "blizz_top_handlight", position = "TOP", color = { 1.00, 0.82, 0.24 },
@@ -1189,7 +1210,7 @@ ns.RULES = {
 		glowSpellNames = { "Holy Light", "Flash of Light", "Holy Shock" },
 		iconSpellId = 20216,
 		fallbackIcon = "Interface\\Icons\\Spell_Holy_Heal",
-		art = "blizz_top_serendipity", position = "TOP", color = { 1.00, 0.94, 0.56 },
+		art = "blizz_top_serendipity", position = "TOP", color = { 0.44, 0.88, 1.00 },
 		outerOffset = 0.48,
 		noTimer = true,
 		priority = 92, sound = "none", defaultEnabled = true,
@@ -1217,7 +1238,7 @@ ns.RULES = {
 		},
 		iconSpellId = 879,
 		fallbackIcon = "Interface\\Icons\\Spell_Holy_Excorcism_02",
-		art = "blizz_top_impact", position = "BOTTOM", color = { 1.00, 0.90, 0.45 },
+		art = "blizz_top_impact", position = "BOTTOM", color = { 1.00, 0.48, 0.16 },
 		priority = 84, sound = "none", defaultEnabled = true,
 	},
 
@@ -1382,7 +1403,8 @@ ns.DEFAULTS = {
 	urgencySeconds = 2.5,
 	-- Action Bar Glow settings
 	glowEnabled = true,
-	glowStyle = "ants", -- "ants" | "pixel" | "sparkle" | "pulse"
+	glowStyle = "ants", -- "ants" | "sparkle" | "pulse" | "brackets" | "pixel" | "bar"
+	glowPips = true,    -- show distinct mini color gems when 2-3 procs stack on the same button
 	-- Floating Active Proc Strip (crisp pixel presets, no SetScale blur)
 	stripEnabled = true,
 	stripSize = "medium", -- "small" | "medium" | "large"
@@ -1409,7 +1431,7 @@ ns.DEFAULTS = {
 	cursorIdleFade = true,      -- soft 32% out-of-combat alpha & smooth fade-out when mouse stays still out of combat
 	-- UI / Minimap
 	minimapShown = true,
-	minimapAngle = 215,
+	minimapAngle = 142,
 	mainPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 40 },
 	-- Per-rule overrides, user custom rules, and session/debug log
 	rules = {},

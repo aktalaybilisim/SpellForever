@@ -23,6 +23,20 @@ for (const f of luaFiles(dir)) {
 	}
 }
 
+// Every picture in Media\Overlays and Media\Cursor goes to the players: ns.TEX names it, and something uses that name (a mouse style without its "cursor_")
+const sources = [...luaFiles(dir), "Templates.xml"].map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
+const uses = sources.replace(/^\s*\w+\s*=\s*(OV|CU) \.\. "\w+",.*$/gm, "");
+const named = {};
+for (const [, key, , file] of sources.matchAll(/^\s*(\w+)\s*=\s*(OV|CU) \.\. "(\w+)",/gm)) (named[file] = named[file] || []).push(key, key.replace(/^cursor_/, ""));
+for (const folder of ["Overlays", "Cursor"]) {
+	for (const f of fs.readdirSync(path.join(dir, "Media", folder))) {
+		const name = path.parse(f).name;
+		if (new RegExp(`\\b(${[name, ...(named[name] || [])].join("|")})\\b`).test(uses)) continue;
+		failed = true;
+		console.log(`FAIL Media/${folder}/${f}: nothing uses it`);
+	}
+}
+
 const unit = path.join(__dirname, "unit_test.lua");
 if (fs.existsSync(unit)) {
 	const L = lauxlib.luaL_newstate();

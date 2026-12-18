@@ -11,6 +11,8 @@
   "GetSpellPowerCost",
   "GetBindingKey",
   "GetCursorPosition",
+  "GetMinimapShape",
+  "IsShiftKeyDown",
   "IsMouselooking",
   "IsMouseButtonDown",
   "GetMouseFoci",

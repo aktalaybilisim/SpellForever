@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.8
+
+- **Button Glows Made of the Game's Own Art (`Glow.lua`, `AuraEngine.lua`, `Data.lua`, `Parser.lua`, `UI.lua`):**
+  - Six glows instead of four: **WoW Proc Glow**, **WoW Soft Aura**, **WoW Autocast**, **WoW Alt Proc**, **WoW Classic Ants** and **WoW Button Flash**. They sit exactly on the button and no longer spill onto the ones next to it.
+  - When two or more procs want the same button, a small dot in the color of each shows in its corner. On WoW Forever the game does not tell the addon which of them is up, so there a dot can also show for one proc on a button that several share. Switch: **Multi-Proc Pips** in the **Display** tab.
+  - Procs that often come together have colors that are easy to tell apart. A **Build Set** now brings three matching colors and a glow of its own.
+  - Once after this update: **Soft Pulse** becomes **WoW Proc Glow**, and if you use a Build Set, its new colors and glow are put on. Pictures and places stay as you set them, and you can change all of it again.
+- **Minimap button (`UI.lua`, `Core.lua`):**
+  - `Shift` + left-click hides it, and a chat line says how to bring it back: `/sf minimap`, or **Show Minimap Button** in the **Settings** tab.
+  - New command `/sf minimap`: hides / shows the button.
+  - Its tooltip now names every click, how to hide it, and that it can be dragged.
+  - On a square minimap (from another addon) it moves along the edge, and it follows when the minimap changes its size.
+  - On a new install it starts at the upper left of the minimap, so it no longer covers the buttons of our other addons. A place you already have is kept.
+- **Alerts in the Right Place and at the Right Time (`AuraEngine.lua`, `Glow.lua`, `Core.lua`, `Parser.lua`, `Data.lua`):**
+  - WoW Forever: when a form, stance or page change in a fight puts another spell on a button, the button glow goes with the spell. It stayed on the old button until the fight was over. If the game does not let the glow be moved in a fight, it is hidden and the addon's other glow, which follows the buttons, takes its place.
+  - **Execute** and **Hammer of Wrath** work on WoW Forever. The game hides the target's health from addons there, so they go by whether the spell can be cast right now.
+  - **Drain Soul / Shadowburn** stays off on WoW Forever: Drain Soul can be cast at any health, so there is nothing to go by. It works in Classic Era as before.
+  - **Overpower** goes out when you change the target, and another player's dodged attack no longer lights it in Battle Stance.
+  - The **Stats** tab no longer counts a proc as ended and started again because a fight on WoW Forever began or ended.
+- **Less Work in a Fight (`Core.lua`, `Parser.lua`, `Glow.lua`, `Overlay.lua`, `UI.lua`):**
+  - The spells on your bars are compared with the rules once per change of the bars, not for every proc on every check. The game is asked about the 100 to 200 spells it might highlight once a second and when it says that something changed, not on every check; one that is lit is still asked for every time.
+  - Mana, rage and energy start a check only if an alert of your class depends on them. With **Show Only in Combat** on, nothing is worked out before the fight.
+  - After login the addon no longer looks at every frame of the game when the game's own action bars are on the screen. `/sf scan` still does, and if it finds buttons of a bar addon we do not know, the addon looks for them after every login.
+  - The picture picker loads the pictures of the open tab only, and lets them go when it is closed. The countdowns on the **Active Proc Strip** are written when they change, not on every frame.
+- **Cooldown Manager (`Core.lua`):** the first time a tracked buff of the game is hidden because **Hide Blizzard Cooldown Manager icons** is on, one chat line says so and where to switch it off.
+- **Smaller Download:** two pictures that nothing used are gone.
+
 ## 0.1.7
 
 - **Reliable First-Cast Target Debuffs & Split-Charge Procs (`Templates.xml`, `AuraEngine.lua`, `Data.lua`):**

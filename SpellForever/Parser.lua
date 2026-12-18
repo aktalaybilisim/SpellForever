@@ -81,6 +81,7 @@ function Parser.effectiveRule(rule, override)
 		stanceHint = rule.stanceHint,
 		stanceHintTr = rule.stanceHintTr or rule.stanceHint,
 		hpThreshold = rule.hpThreshold,
+		usableAtLowHealth = rule.usableAtLowHealth,
 		creatureTypes = rule.creatureTypes,
 		resourceThreshold = rule.resourceThreshold,
 		estDuration = rule.estDuration or 0,
@@ -138,12 +139,18 @@ local function listHasId(list, id)
 	return false
 end
 
+-- A rule's name lists as sets of normalised names, made once for each list. (Lists are only made new or appended to.)
+local nameSets = setmetatable({}, { __mode = "k" }) -- [list] = { count, set }
+
 local function listHasName(list, norm)
 	if norm == "" or type(list) ~= "table" then return false end
-	for i = 1, #list do
-		if Parser.normName(list[i]) == norm then return true end
+	local kept = nameSets[list]
+	if not kept or kept[1] ~= #list then
+		kept = { #list, {} }
+		for i = 1, #list do kept[2][Parser.normName(list[i])] = true end
+		nameSets[list] = kept
 	end
-	return false
+	return kept[2][norm] == true
 end
 
 -- Checks if an aura entry { spellId, name, stacks, duration, expirationTime } matches a rule.
@@ -154,7 +161,11 @@ function Parser.matchesAura(rule, aura, resolvedNames)
 	if aura.spellId and listHasId(rule.spellIds, aura.spellId) then
 		matched = true
 	else
-		local n = Parser.normName(aura.name)
+		local n = aura.norm -- (kept on the aura: every rule asks for it)
+		if not n then
+			n = Parser.normName(aura.name)
+			aura.norm = n
+		end
 		if n ~= "" then
 			if listHasName(rule.auraNames, n) then
 				matched = true
@@ -173,18 +184,31 @@ function Parser.matchesAura(rule, aura, resolvedNames)
 	return true
 end
 
+-- The names on the buttons, normalised, and without rank, "!" and punctuation: few names, asked again for every rule
+local buttonNames = {} -- [name] = { normalised, bare or false when that is the same }
+
+local function buttonName(name)
+	if type(name) ~= "string" then return "", false end
+	local kept = buttonNames[name]
+	if not kept then
+		local n = Parser.normName(name)
+		local bare = strtrim((n:gsub("^!+", ""):gsub("%s*%([^()]*%)%s*$", ""):gsub("[%s,;:.!?]+$", "")))
+		kept = { n, bare ~= "" and bare ~= n and bare }
+		buttonNames[name] = kept
+	end
+	return kept[1], kept[2]
+end
+
 -- Checks if an action bar slot's spell matches a rule's glow target spells.
 -- Handles Classic/Forever macro rank suffixes like "Cone of Cold(Rank 5)", "Ice Lance()", and "!Pyroblast".
 function Parser.matchesGlowSpell(rule, spellId, spellName, resolvedGlowNames)
 	if not rule then return false end
 	if spellId and listHasId(rule.glowSpellIds, spellId) then return true end
-	local n = Parser.normName(spellName)
+	local n, base = buttonName(spellName)
 	if n == "" then return false end
 	if listHasName(rule.glowSpellNames, n) then return true end
 	if resolvedGlowNames and resolvedGlowNames[n] then return true end
-	local base = n:gsub("^!+", ""):gsub("%s*%([^()]*%)%s*$", ""):gsub("[%s,;:.!?]+$", "")
-	base = strtrim(base)
-	if base ~= "" and base ~= n then
+	if base then
 		if listHasName(rule.glowSpellNames, base) then return true end
 		if resolvedGlowNames and resolvedGlowNames[base] then return true end
 	end
@@ -356,7 +380,13 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						local win = state.reactiveWindows and state.reactiveWindows[rule.id]
 						local winActive = win and win.expires and win.expires > now
 						local usable = state.usableSpells and state.usableSpells[rule.id] == true
-						if winActive or usable then
+						local open = winActive or usable
+						-- The dodge may have been of another player's attack: in the right stance the game knows whether ours is ready
+						local castable = state.castableSpells and state.castableSpells[rule.id]
+						if castable ~= nil and rule.combatEvents and rule.combatEvents.targetDodge and state.stance == rule.requiredStance then
+							open = castable or (winActive and usable)
+						end
+						if open then
 							fired = true
 							if winActive then
 								remaining = math.max(0, win.expires - now)
@@ -379,8 +409,14 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					local known = not state.knownSpells or state.knownSpells[rule.id] ~= false
 					local offCd = not state.offCooldownSpells or state.offCooldownSpells[rule.id] ~= false
 					local thresh = rule.hpThreshold or 20
-					if known and offCd and state.targetExists and state.targetHostile and not state.targetDead
-						and type(state.targetHpPct) == "number" and state.targetHpPct > 0 and state.targetHpPct <= thresh then
+					local low = false
+					if type(state.targetHpPct) == "number" then
+						low = state.targetHpPct > 0 and state.targetHpPct <= thresh
+					elseif rule.usableAtLowHealth then
+						-- WoW Forever hides the target's health, but only lets these spells be cast when it is low enough
+						low = state.castableSpells ~= nil and state.castableSpells[rule.id] == true
+					end
+					if known and offCd and state.targetExists and state.targetHostile and not state.targetDead and low then
 						fired = true
 					end
 
@@ -448,7 +484,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 	-- Fallback channel: Blizzard native server spell-activation glows (works even when combat auras are secret!).
 	-- Separate exact-aura coverage from glow-spell coverage so overlapping rules (e.g. Frost Nova + Fingers of Frost +
 	-- Frostfire Bolt) never swallow one another, and never suppress unknown-ID / glowHit matches via handledNative!
-	if type(state.serverOverlaySpells) == "table" then
+	if type(state.serverOverlaySpells) == "table" and next(state.serverOverlaySpells) ~= nil then
 		local coveredExactIds = {}
 		local coveredExactNames = {}
 		local coveredGlowIds = {}
@@ -917,4 +953,54 @@ function Parser.resolveCursorHUD(settings, playerClass, topActivation, inCombat,
 		trailStep = trailLen.step or 6.0,
 		trailScale = trailLen.scale or 1.0,
 	}
+end
+
+local GLOW_CONTRAST_PALETTE = {
+	{ 1.00, 0.80, 0.22 }, -- Shatter Gold
+	{ 0.80, 0.46, 1.00 }, -- Arcane Violet
+	{ 0.30, 0.96, 0.56 }, -- Emerald Mint
+	{ 1.00, 0.44, 0.16 }, -- Blazing Amber
+	{ 0.24, 0.88, 1.00 }, -- Ice Cyan
+	{ 1.00, 0.32, 0.58 }, -- Crimson Rose
+}
+
+local function colorDistSq(a, b)
+	local dr = (a[1] or 1) - (b[1] or 1)
+	local dg = (a[2] or 1) - (b[2] or 1)
+	local db = (a[3] or 1) - (b[3] or 1)
+	return dr * dr + dg * dg + db * db
+end
+
+-- Ensures overlapping procs targeting the SAME action bar button remain visually distinct even when
+-- two rules share a similar base color (e.g. from a Spec Set). Zero allocations: returns baseColor or static palette entry.
+function Parser.distinctGlowColor(baseColor, usedColors)
+	local c = (type(baseColor) == "table") and baseColor or GLOW_CONTRAST_PALETTE[5]
+	if type(usedColors) ~= "table" or #usedColors == 0 then
+		return c
+	end
+	local tooClose = false
+	for i = 1, #usedColors do
+		if colorDistSq(c, usedColors[i]) < 0.18 then
+			tooClose = true
+			break
+		end
+	end
+	if not tooClose then
+		return c
+	end
+	local best = GLOW_CONTRAST_PALETTE[1]
+	local bestMinDist = -1
+	for p = 1, #GLOW_CONTRAST_PALETTE do
+		local cand = GLOW_CONTRAST_PALETTE[p]
+		local minDist = 999
+		for i = 1, #usedColors do
+			local d = colorDistSq(cand, usedColors[i])
+			if d < minDist then minDist = d end
+		end
+		if minDist > bestMinDist then
+			bestMinDist = minDist
+			best = cand
+		end
+	end
+	return best
 end

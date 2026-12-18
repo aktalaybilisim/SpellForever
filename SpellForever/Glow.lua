@@ -50,6 +50,7 @@ local ENUM_BLACKLIST = {
 
 local glowRoot
 local scannedButtons = {}    -- array of { btn, slot, spellId, spellName, extraNames, keybind, thirdParty, source }
+local scannedSpellIds = nil -- (see Glow.getScannedSpellIds)
 local enumeratedButtons = {} -- cached buttons discovered once out-of-combat via EnumerateFrames()
 local enumeratedOnce = false
 local hasReplacedBlizzBars = false
@@ -390,20 +391,35 @@ local function buttonMatchesRule(info, rule, resolvedGlowNames)
 	return false
 end
 
-local function triggerDebouncedLabRescan()
-	if InCombatLockdown and InCombatLockdown() then
-		pendingCombatScan = true
-		return
+-- The scanned buttons a rule lights. Asked for every proc on every evaluation, so the answer is kept until the next scan
+-- (scanButtons) or until the rule's spells or their names in the client's language are others.
+local matchCache = {} -- [rule ID] = { glowSpellIds, glowSpellNames, resolved names, buttons }
+
+local function matchingButtons(rule, resolvedGlowNames)
+	local kept = rule.id and matchCache[rule.id]
+	if kept and kept.ids == rule.glowSpellIds and kept.names == rule.glowSpellNames and kept.resolved == resolvedGlowNames then
+		return kept.list
 	end
+	local list = {}
+	for i = 1, #scannedButtons do
+		local info = scannedButtons[i]
+		if info.btn and buttonMatchesRule(info, rule, resolvedGlowNames) then list[#list + 1] = info end
+	end
+	if rule.id then
+		matchCache[rule.id] = { ids = rule.glowSpellIds, names = rule.glowSpellNames, resolved = resolvedGlowNames, list = list }
+	end
+	return list
+end
+
+local function triggerDebouncedLabRescan()
+	-- In a fight too, or a bar with paging of its own keeps the glow on the old page's button. Once more after the fight.
+	if InCombatLockdown and InCombatLockdown() then pendingCombatScan = true end
 	if pendingLabRescan then return end
 	if C_Timer and C_Timer.After then
 		pendingLabRescan = true
 		C_Timer.After(0.20, function()
 			pendingLabRescan = false
-			if InCombatLockdown and InCombatLockdown() then
-				pendingCombatScan = true
-				return
-			end
+			if InCombatLockdown and InCombatLockdown() then pendingCombatScan = true end
 			if rescanCallback then
 				pcall(rescanCallback)
 			else
@@ -429,18 +445,6 @@ local function computeLabSig(btn)
 end
 
 local function onLabButtonUpdate(_, btn)
-	if InCombatLockdown and InCombatLockdown() then
-		if not btn then
-			pendingCombatScan = true
-			return
-		end
-		local sig = computeLabSig(btn)
-		if sig ~= nil and lastLabSig[btn] ~= sig then
-			lastLabSig[btn] = sig
-			pendingCombatScan = true
-		end
-		return
-	end
 	if not btn then
 		triggerDebouncedLabRescan()
 		return
@@ -580,12 +584,31 @@ local function isPrefixGroupPresent(group)
 	return false
 end
 
+local function anyButtonVisible()
+	for i = 1, #scannedButtons do
+		local btn = scannedButtons[i].btn
+		local ok, vis = pcall(btn.IsVisible, btn)
+		if ok and not isSecret(vis) and vis then
+			-- (some addons hide the game's bars by making them see-through)
+			local okA, alpha = pcall(btn.GetEffectiveAlpha, btn)
+			if not okA or isSecret(alpha) or type(alpha) ~= "number" or alpha > 0.05 then return true end
+		end
+	end
+	return false
+end
+
+-- For a player whose bars only the walk over every frame finds (/sf scan did): it runs after each login
+local walkAtLogin = false
+function Glow.setWalkAtLogin(on) walkAtLogin = on and true or false end
+
 function Glow.setRescanCallback(fn)
 	rescanCallback = (type(fn) == "function") and fn or nil
 end
 
 function Glow.scanButtons(forceEnum)
 	wipe(scannedButtons)
+	wipe(matchCache)
+	scannedSpellIds = nil
 	local seen = {}
 	local blizzCnt, labCnt, named3pCnt, enumCnt = 0, 0, 0, 0
 	local libNames = {}
@@ -669,10 +692,13 @@ function Glow.scanButtons(forceEnum)
 
 	-- 3. Cached one-time out-of-combat EnumerateFrames() fallback:
 	--    - "force" / true: explicit /sf scan refreshes cache out of combat
-	--    - "auto": runs AT MOST ONCE per session (2.2s after login) and ONLY when no LibActionButton or named 3p bars exist!
+	--    - "auto": runs AT MOST ONCE per session (2.2s after login) and ONLY when no bars are known to be on the screen: no
+	--      LibActionButton, no named 3p bars, and the game's own ones hidden (it looks at every frame there is: a hitch),
+	--      or an earlier /sf scan found bars that nothing else finds
 	--    - nil / false: zero EnumerateFrames() overhead (just re-inspects cached buttons if any)
 	if forceEnum == true or forceEnum == "force"
-		or (forceEnum == "auto" and not enumeratedOnce and labCnt == 0 and named3pCnt == 0) then
+		or (forceEnum == "auto" and not enumeratedOnce
+			and (walkAtLogin or (labCnt == 0 and named3pCnt == 0 and not anyButtonVisible()))) then
 		refreshEnumeratedCache()
 	end
 	for i = 1, #enumeratedButtons do
@@ -706,9 +732,10 @@ end
 function Glow.getKeybindForRule(rule, resolvedGlowNames)
 	if not rule then return "" end
 	local fallback = ""
-	for i = 1, #scannedButtons do
-		local info = scannedButtons[i]
-		if info.keybind ~= "" and buttonMatchesRule(info, rule, resolvedGlowNames) then
+	local list = matchingButtons(rule, resolvedGlowNames)
+	for i = 1, #list do
+		local info = list[i]
+		if info.keybind ~= "" then
 			local btn = info.btn
 			if btn and btn.IsVisible then
 				local okV, vis = pcall(btn.IsVisible, btn)
@@ -720,67 +747,207 @@ function Glow.getKeybindForRule(rule, resolvedGlowNames)
 	return fallback
 end
 
+local function hasBlizzAtlas(name)
+	local ct = _G and _G.C_Texture
+	if not (ct and ct.GetAtlasInfo and name) then return false end
+	local ok, info = pcall(ct.GetAtlasInfo, name)
+	return ok and (not isSecret(info)) and type(info) == "table"
+end
+
+-- cell: the size of one picture in pixels, for a sheet that its rows and columns do not fill
+local function addFlipBook(tex, rows, cols, frames, dur, cell)
+	if not (tex and tex.CreateAnimationGroup) then return nil end
+	local ok, ag = pcall(tex.CreateAnimationGroup, tex)
+	if not (ok and ag and ag.CreateAnimation) then return nil end
+	if ag.SetLooping then pcall(ag.SetLooping, ag, "REPEAT") end
+	local ok2, fb = pcall(ag.CreateAnimation, ag, "FlipBook")
+	if ok2 and fb and fb.SetFlipBookRows then
+		if fb.SetTarget then pcall(fb.SetTarget, fb, tex) end
+		if fb.SetDuration then pcall(fb.SetDuration, fb, dur or 1.0) end
+		pcall(fb.SetFlipBookRows, fb, rows)
+		if fb.SetFlipBookColumns then pcall(fb.SetFlipBookColumns, fb, cols) end
+		if fb.SetFlipBookFrames then pcall(fb.SetFlipBookFrames, fb, frames) end
+		if cell and fb.SetFlipBookFrameWidth and fb.SetFlipBookFrameHeight then
+			pcall(fb.SetFlipBookFrameWidth, fb, cell)
+			pcall(fb.SetFlipBookFrameHeight, fb, cell)
+		end
+		pcall(ag.Play, ag)
+		return ag
+	end
+	return nil
+end
+
+local function setDesatSafe(tex, flag)
+	if tex and tex.SetDesaturated then pcall(tex.SetDesaturated, tex, flag) end
+end
+
+local function stepSpriteGrid(tex, frameIdx, rows, cols, frames, cell)
+	local f = frameIdx % (frames or rows * cols)
+	local col = f % cols
+	local row = math.floor(f / cols)
+	local cw, ch = cell or 1 / cols, cell or 1 / rows
+	tex:SetTexCoord(col * cw, (col + 1) * cw, row * ch, (row + 1) * ch)
+end
+
+-- IconAlertAnts is 256 x 256 with 22 pictures of 48 x 48, five to a row: the last 16 pixels of each side are empty
+local ANTS_FRAMES, ANTS_CELL = 22, 48
+local function stepAnts(tex, frameIdx)
+	stepSpriteGrid(tex, frameIdx, 5, 5, ANTS_FRAMES, ANTS_CELL / 256)
+end
+
 local function ensureGlowFrame(btn)
 	local gf = glowFrames[btn]
 	if gf then return gf end
 
-	-- Parented strictly to our own non-secure glowRoot (UIParent), NEVER to Blizzard's protected button!
+	-- 100% Native Blizzard in-game action bar glow assets on our own non-secure glowRoot (UIParent).
+	-- Strictly flush (bw x bh) with tight native-asset alignment + Blizzard Indicator-Gray multi-proc orbs!
+	local A = ns.GLOW_ASSETS or {}
 	gf = CreateFrame("Frame", nil, ensureGlowRoot())
 	gf:EnableMouse(false)
-	gf:SetSize(48, 48)
+	gf:SetSize(40, 40)
 
-	-- Radiant ADD glow border matching native AuraEngine glows (crisp on 1 proc, thicker & brighter when 2 stack!)
-	local ants = gf:CreateTexture(nil, "OVERLAY")
-	ants:SetAllPoints(gf)
-	ants:SetTexture(ns.TEX.glow_ants)
-	ants:SetBlendMode("ADD")
-	gf.ants = ants
+	-- 1) WoW Proc Glow: HD Blizzard 30-frame Proc-Loop FlipBook (or Classic 25-frame IconAlertAnts fallback)
+	local procLoop = gf:CreateTexture(nil, "OVERLAY")
+	procLoop:SetPoint("CENTER", gf, "CENTER", 0, 0)
+	if hasBlizzAtlas(A.procLoopAtlas) and procLoop.SetAtlas then
+		pcall(procLoop.SetAtlas, procLoop, A.procLoopAtlas, false)
+		procLoop:SetBlendMode("BLEND")
+		setDesatSafe(procLoop, true)
+		gf._procLoopScale = 1.24
+		gf._procLoopNativeAnim = addFlipBook(procLoop, 6, 5, 30, 1.40) ~= nil
+		if not gf._procLoopNativeAnim then stepSpriteGrid(procLoop, 0, 6, 5) end
+	else
+		procLoop:SetTexture(A.classicAnts or "Interface\\SpellActivationOverlay\\IconAlertAnts")
+		procLoop:SetBlendMode("BLEND")
+		setDesatSafe(procLoop, true)
+		gf._procLoopScale = 1.14
+		gf._procLoopIsAnts = true
+		gf._procLoopNativeAnim = addFlipBook(procLoop, 5, 5, ANTS_FRAMES, 1.18, ANTS_CELL) ~= nil
+		if not gf._procLoopNativeAnim then stepAnts(procLoop, 0) end
+	end
+	gf.procLoop = procLoop
 
-	-- Soft inner halo bloom (gives the lush glowing aura around the button rim!)
-	local bloom = gf:CreateTexture(nil, "ARTWORK")
-	bloom:SetPoint("TOPLEFT", gf, "TOPLEFT", 4, -4)
-	bloom:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -4, 4)
-	bloom:SetTexture(ns.TEX.glow_ants)
-	bloom:SetBlendMode("ADD")
-	gf.bloom = bloom
+	-- 2) WoW Soft Aura: HD Blizzard bags-glow-white (or Classic UI-ActionButton-Border fallback)
+	local bagAura = gf:CreateTexture(nil, "OVERLAY")
+	bagAura:SetPoint("CENTER", gf, "CENTER", 0, 0)
+	if hasBlizzAtlas(A.bagGlowAtlas) and bagAura.SetAtlas then
+		pcall(bagAura.SetAtlas, bagAura, A.bagGlowAtlas, false)
+		bagAura:SetBlendMode("BLEND")
+		gf._bagAuraScale = 1.04
+		gf._bagAuraIsAdd = false
+	else
+		bagAura:SetTexture(A.classicBorder or "Interface\\Buttons\\UI-ActionButton-Border")
+		bagAura:SetBlendMode("ADD")
+		gf._bagAuraScale = 1.26
+		gf._bagAuraIsAdd = true
+	end
+	gf.bagAura = bagAura
 
-	-- 4 crisp pixel edges anchored strictly to gf (inset 5px so edges align flush on the button rim)
-	gf.edges = {}
-	local tTop = gf:CreateTexture(nil, "OVERLAY")
-	tTop:SetTexture(WHITE8)
-	tTop:SetPoint("TOPLEFT", gf, "TOPLEFT", 5, -5)
-	tTop:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -5, -5)
-	tTop:SetHeight(2)
-	gf.edges[1] = tTop
+	-- 3) WoW Autocast: HD Blizzard PetAutoCast-Ants (or Classic UI-ActionButton-Border) + 4 star4 sparkles
+	local autoRim = gf:CreateTexture(nil, "OVERLAY")
+	autoRim:SetPoint("CENTER", gf, "CENTER", 0, 0)
+	if hasBlizzAtlas(A.autoAntsAtlas) and autoRim.SetAtlas then
+		pcall(autoRim.SetAtlas, autoRim, A.autoAntsAtlas, false)
+		autoRim:SetBlendMode("BLEND")
+		setDesatSafe(autoRim, true)
+		gf._autoRimScale = 1.04
+		gf._autoRimIsAdd = false
+	else
+		autoRim:SetTexture(A.classicBorder or "Interface\\Buttons\\UI-ActionButton-Border")
+		autoRim:SetBlendMode("ADD")
+		gf._autoRimScale = 1.24
+		gf._autoRimIsAdd = true
+	end
+	gf.autoRim = autoRim
 
-	local tBot = gf:CreateTexture(nil, "OVERLAY")
-	tBot:SetTexture(WHITE8)
-	tBot:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 5, 5)
-	tBot:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -5, 5)
-	tBot:SetHeight(2)
-	gf.edges[2] = tBot
+	-- 4) WoW Alt Proc: HD Proc-Alt-Loop-Flipbook / PetAutoCast-Corners / Classic IconAlert innerGlow
+	local procAlt = gf:CreateTexture(nil, "OVERLAY")
+	procAlt:SetPoint("CENTER", gf, "CENTER", 0, 0)
+	if hasBlizzAtlas(A.procAltAtlas) and procAlt.SetAtlas then
+		pcall(procAlt.SetAtlas, procAlt, A.procAltAtlas, false)
+		procAlt:SetBlendMode("BLEND")
+		setDesatSafe(procAlt, true)
+		gf._procAltScale = 1.24
+		gf._procAltIsAdd = false
+		gf._procAltRows, gf._procAltCols = 6, 5
+		gf._procAltNativeAnim = addFlipBook(procAlt, 6, 5, 30, 1.40) ~= nil
+		if not gf._procAltNativeAnim then stepSpriteGrid(procAlt, 0, 6, 5) end
+	elseif hasBlizzAtlas(A.autoCornAtlas) and procAlt.SetAtlas then
+		pcall(procAlt.SetAtlas, procAlt, A.autoCornAtlas, false)
+		procAlt:SetBlendMode("BLEND")
+		setDesatSafe(procAlt, true)
+		gf._procAltScale = 1.04
+		gf._procAltIsAdd = false
+		gf._procAltNativeAnim = true
+	else
+		procAlt:SetTexture(A.classicAlert or "Interface\\SpellActivationOverlay\\IconAlert")
+		procAlt:SetTexCoord(0.0078125, 0.5078125, 0.27734375, 0.52734375)
+		procAlt:SetBlendMode("ADD")
+		setDesatSafe(procAlt, true)
+		gf._procAltScale = 1.08
+		gf._procAltIsAdd = true
+		gf._procAltNativeAnim = true
+	end
+	gf.procAlt = procAlt
 
-	local tLeft = gf:CreateTexture(nil, "OVERLAY")
-	tLeft:SetTexture(WHITE8)
-	tLeft:SetPoint("TOPLEFT", gf, "TOPLEFT", 5, -5)
-	tLeft:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 5, 5)
-	tLeft:SetWidth(2)
-	gf.edges[3] = tLeft
+	-- 5) WoW Classic Ants: Authentic 5x5 IconAlertAnts marching ants
+	local classicAnts = gf:CreateTexture(nil, "OVERLAY")
+	classicAnts:SetPoint("CENTER", gf, "CENTER", 0, 0)
+	classicAnts:SetTexture(A.classicAnts or "Interface\\SpellActivationOverlay\\IconAlertAnts")
+	classicAnts:SetBlendMode("BLEND")
+	setDesatSafe(classicAnts, true)
+	gf._classicAntsScale = 1.14
+	gf._classicAntsNativeAnim = addFlipBook(classicAnts, 5, 5, ANTS_FRAMES, 1.12, ANTS_CELL) ~= nil
+	if not gf._classicAntsNativeAnim then stepAnts(classicAnts, 0) end
+	gf.classicAnts = classicAnts
 
-	local tRight = gf:CreateTexture(nil, "OVERLAY")
-	tRight:SetTexture(WHITE8)
-	tRight:SetPoint("TOPRIGHT", gf, "TOPRIGHT", -5, -5)
-	tRight:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -5, 5)
-	tRight:SetWidth(2)
-	gf.edges[4] = tRight
+	-- 6) WoW Button Flash: HD IconFrame-Mouseover (or Classic CheckButtonHilight fallback)
+	local flashTex = gf:CreateTexture(nil, "OVERLAY")
+	flashTex:SetPoint("CENTER", gf, "CENTER", 0, 0)
+	if hasBlizzAtlas(A.mouseoverAtlas) and flashTex.SetAtlas then
+		pcall(flashTex.SetAtlas, flashTex, A.mouseoverAtlas, false)
+		flashTex:SetBlendMode("BLEND")
+		setDesatSafe(flashTex, true)
+		gf._flashScale = 1.02
+		gf._flashIsAdd = false
+	else
+		flashTex:SetTexture(A.classicHilight or "Interface\\Buttons\\CheckButtonHilight")
+		flashTex:SetBlendMode("ADD")
+		gf._flashScale = 1.00
+		gf._flashIsAdd = true
+	end
+	gf.flashTex = flashTex
 
+	-- 7) 4 Genuine Blizzard Star Sparkles (Interface\Cooldown\star4)
 	gf.sparks = {}
 	for i = 1, 4 do
-		local sp = gf:CreateTexture(nil, "OVERLAY")
-		sp:SetTexture(ns.TEX.glow_spark)
+		local sp = gf:CreateTexture(nil, "OVERLAY", nil, 3)
+		sp:SetTexture(A.classicStar or "Interface\\Cooldown\\star4")
 		sp:SetBlendMode("ADD")
-		sp:SetSize(14, 14)
+		sp:SetSize(10, 10)
 		gf.sparks[i] = sp
+	end
+
+	-- 8) 4 reusable Native Blizzard Multi-Proc Orb Gems (Interface\COMMON\Indicator-Gray)
+	local orbTex = A.pipOrb or "Interface\\COMMON\\Indicator-Gray"
+	gf.pips = {}
+	for i = 1, 4 do
+		local pf = CreateFrame("Frame", nil, gf)
+		pf:EnableMouse(false)
+		pf:SetSize(8, 8)
+		pf:SetPoint("BOTTOMLEFT", gf, "BOTTOMLEFT", 2 + (i - 1) * 7, 2)
+		local pbg = pf:CreateTexture(nil, "ARTWORK")
+		pbg:SetTexture(orbTex)
+		pbg:SetAllPoints(pf)
+		pbg:SetVertexColor(0, 0, 0, 0.74)
+		local pfill = pf:CreateTexture(nil, "OVERLAY")
+		pfill:SetTexture(orbTex)
+		pfill:SetPoint("TOPLEFT", pf, "TOPLEFT", 1, -1)
+		pfill:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -1, 1)
+		setDesatSafe(pfill, true)
+		pf.fill = pfill
+		pf:Hide()
+		gf.pips[i] = pf
 	end
 
 	gf:Hide()
@@ -788,17 +955,50 @@ local function ensureGlowFrame(btn)
 	return gf
 end
 
-local function applyStyleVisibility(gf, style)
-	local showAnts = (style == "ants" or style == "pulse")
-	local showEdges = (style == "pixel" or style == "sparkle")
-	local showSparks = (style == "sparkle" or style == "ants")
-
-	if showAnts then gf.ants:Show(); gf.bloom:Show() else gf.ants:Hide(); gf.bloom:Hide() end
-	for i = 1, 4 do
-		if showEdges then gf.edges[i]:Show() else gf.edges[i]:Hide() end
+local function normalizeGlowStyle(style)
+	if style == "ants" or style == "pulse" or style == "sparkle" or style == "brackets" or style == "pixel" or style == "bar" then
+		return style
 	end
+	return "ants"
+end
+
+local function sizeNativeLayers(gf, bw, bh)
+	local w, h = bw or 36, bh or 36
+	gf.procLoop:SetSize(w * (gf._procLoopScale or 1.24), h * (gf._procLoopScale or 1.24))
+	gf.bagAura:SetSize(w * (gf._bagAuraScale or 1.04), h * (gf._bagAuraScale or 1.04))
+	gf.autoRim:SetSize(w * (gf._autoRimScale or 1.04), h * (gf._autoRimScale or 1.04))
+	gf.procAlt:SetSize(w * (gf._procAltScale or 1.24), h * (gf._procAltScale or 1.24))
+	gf.classicAnts:SetSize(w * (gf._classicAntsScale or 1.14), h * (gf._classicAntsScale or 1.14))
+	gf.flashTex:SetSize(w * (gf._flashScale or 1.02), h * (gf._flashScale or 1.02))
+end
+
+local function applyStyleVisibility(gf, style)
+	local st = normalizeGlowStyle(style)
+	if st == "ants" then gf.procLoop:Show() else gf.procLoop:Hide() end
+	if st == "pulse" then gf.bagAura:Show() else gf.bagAura:Hide() end
+	if st == "sparkle" then gf.autoRim:Show() else gf.autoRim:Hide() end
+	if st == "brackets" then gf.procAlt:Show() else gf.procAlt:Hide() end
+	if st == "pixel" then gf.classicAnts:Show() else gf.classicAnts:Hide() end
+	if st == "bar" then gf.flashTex:Show() else gf.flashTex:Hide() end
 	for i = 1, 4 do
-		if showSparks then gf.sparks[i]:Show() else gf.sparks[i]:Hide() end
+		if st == "sparkle" then gf.sparks[i]:Show() else gf.sparks[i]:Hide() end
+	end
+end
+
+local function applyGlowPips(gf, colors, count, allowPips)
+	local showCount = (allowPips and count and count >= 2) and math.min(4, count) or 0
+	for i = 1, 4 do
+		local pf = gf.pips[i]
+		if pf then
+			if i <= showCount then
+				local c = colors[i] or colors[1]
+				local r, g, b = (c and c[1]) or 1, (c and c[2]) or 0.8, (c and c[3]) or 0.2
+				pf.fill:SetVertexColor(r, g, b, 0.84)
+				pf:Show()
+			else
+				pf:Hide()
+			end
+		end
 	end
 end
 
@@ -958,13 +1158,14 @@ local function syncGlowPosition(gf, btn, isThirdParty)
 		gf:Hide()
 		return false, 36, 36
 	end
-	local targetLevel = math.min(9000, (r.level or 4) + 12)
+	local targetLevel = math.min(9000, (r.level or 4) + 16)
 	if gf._lastPx ~= r.px or gf._lastPy ~= r.py or gf._lastW ~= r.bw or gf._lastH ~= r.bh or gf._lastStrata ~= r.strata or gf._lastLevel ~= targetLevel then
 		gf._lastPx, gf._lastPy, gf._lastW, gf._lastH = r.px, r.py, r.bw, r.bh
 		gf._lastStrata, gf._lastLevel = r.strata, targetLevel
 		gf:ClearAllPoints()
 		gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", r.px, r.py)
-		gf:SetSize(r.bw + 12, r.bh + 12)
+		gf:SetSize(r.bw, r.bh)
+		sizeNativeLayers(gf, r.bw, r.bh)
 		if gf.SetFrameStrata then pcall(gf.SetFrameStrata, gf, r.strata) end
 		if gf.SetFrameLevel then pcall(gf.SetFrameLevel, gf, targetLevel) end
 	end
@@ -1009,64 +1210,91 @@ local function onAnimUpdate(_, elapsed)
 			local w, h = entry._w or 36, entry._h or 36
 			local c = entry.color
 			local r, g, b = c[1] or 1, c[2] or 0.8, c[3] or 0.2
-			local speed = entry.urgent and 4.2 or 2.0
-			local pulse = 0.76 + 0.24 * math.sin(animTime * speed)
+			local speed = entry.urgent and 3.0 or 1.55
+			local pulse = 0.5 + 0.5 * math.sin(animTime * speed)
 			local style = entry.style
 
 			if style == "ants" then
-				gf.ants:SetVertexColor(r, g, b, 0.76 + 0.22 * pulse)
-				gf.bloom:SetVertexColor(r, g, b, 0.24 + 0.18 * pulse)
-				for i = 1, 4 do
-					local px, py = perimeterPoint(animTime * (entry.urgent and 0.34 or 0.20) + (i - 1) * 0.25, w + 2, h + 2)
-					gf.sparks[i]:ClearAllPoints()
-					gf.sparks[i]:SetPoint("CENTER", gf, "CENTER", px, py)
-					gf.sparks[i]:SetSize(12, 12)
-					gf.sparks[i]:SetVertexColor(1, 0.96, 0.85, 0.50 + 0.36 * pulse)
+				gf.procLoop:SetVertexColor(r, g, b, 0.53 + 0.15 * pulse)
+				if not gf._procLoopNativeAnim then
+					local frameIdx = math.floor(animTime * (entry.urgent and 28 or 21))
+					if gf._procLoopIsAnts then stepAnts(gf.procLoop, frameIdx) else stepSpriteGrid(gf.procLoop, frameIdx, 6, 5) end
 				end
 			elseif style == "pulse" then
-				gf.ants:SetVertexColor(r, g, b, 0.56 + 0.40 * pulse)
-				gf.bloom:SetVertexColor(r, g, b, 0.22 + 0.28 * pulse)
-			elseif style == "pixel" then
-				for i = 1, 4 do
-					local phase = 0.62 + 0.36 * math.sin(animTime * speed + i * 1.57)
-					gf.edges[i]:SetVertexColor(r, g, b, phase)
-				end
+				local mul = gf._bagAuraIsAdd and 0.80 or 1.0
+				gf.bagAura:SetVertexColor(r, g, b, (0.33 + 0.28 * pulse) * mul)
 			elseif style == "sparkle" then
+				local mul = gf._autoRimIsAdd and 0.80 or 1.0
+				gf.autoRim:SetVertexColor(r, g, b, (0.36 + 0.23 * pulse) * mul)
 				for i = 1, 4 do
-					gf.edges[i]:SetVertexColor(r, g, b, 0.38 + 0.18 * pulse)
-				end
-				for i = 1, 4 do
-					local px, py = perimeterPoint(animTime * (entry.urgent and 0.42 or 0.26) + (i - 1) * 0.25, w + 4, h + 4)
+					local px, py = perimeterPoint(animTime * (entry.urgent and 0.28 or 0.17) + (i - 1) * 0.25, math.max(8, w - 3), math.max(8, h - 3))
 					gf.sparks[i]:ClearAllPoints()
 					gf.sparks[i]:SetPoint("CENTER", gf, "CENTER", px, py)
-					local sz = 13 + 2.5 * math.sin(animTime * 2.8 + i)
+					local sz = 9.0 + 1.5 * math.sin(animTime * 2.0 + i)
 					gf.sparks[i]:SetSize(sz, sz)
-					gf.sparks[i]:SetVertexColor(r * 0.5 + 0.5, g * 0.5 + 0.5, b * 0.5 + 0.5, 0.88)
+					gf.sparks[i]:SetVertexColor(r * 0.55 + 0.45, g * 0.55 + 0.45, b * 0.55 + 0.45, 0.56)
 				end
+			elseif style == "brackets" then
+				local mul = gf._procAltIsAdd and 0.80 or 1.0
+				gf.procAlt:SetVertexColor(r, g, b, (0.53 + 0.15 * pulse) * mul)
+				if not gf._procAltNativeAnim then
+					stepSpriteGrid(gf.procAlt, math.floor(animTime * (entry.urgent and 28 or 21)), gf._procAltRows or 6, gf._procAltCols or 5)
+				end
+			elseif style == "pixel" then
+				gf.classicAnts:SetVertexColor(r, g, b, 0.56 + 0.14 * pulse)
+				if not gf._classicAntsNativeAnim then
+					stepAnts(gf.classicAnts, math.floor(animTime * (entry.urgent and 30 or 22)))
+				end
+			elseif style == "bar" then
+				local mul = gf._flashIsAdd and 0.80 or 1.0
+				gf.flashTex:SetVertexColor(r, g, b, (0.31 + 0.25 * pulse) * mul)
 			end
 		end
 	end
 end
 
+-- Pooled scratch tables for Glow.apply() (zero hot-path table allocations during combat!)
+local wantedMap = {}
+local wantedSpecPool = setmetatable({}, { __mode = "k" })
+
 function Glow.apply(activations, settings, resolvedGlowByRule)
 	settings = settings or {}
-	local wanted = {}
-	local style = settings.glowStyle or "ants"
+	wipe(wantedMap)
+	local style = normalizeGlowStyle(settings.glowStyle)
+	local allowPips = (settings.glowPips ~= false)
 
 	if settings.glowEnabled ~= false and type(activations) == "table" and #activations > 0 then
 		for i = 1, #activations do
 			local act = activations[i]
 			if act.showGlow then
 				local resolved = resolvedGlowByRule and resolvedGlowByRule[act.id]
-				for j = 1, #scannedButtons do
-					local info = scannedButtons[j]
-					if not wanted[info.btn] and buttonMatchesRule(info, act.rule, resolved) then
-						wanted[info.btn] = {
-							color = act.color,
-							style = style,
-							urgent = act.urgent,
-							thirdParty = info.thirdParty,
-						}
+				local list = matchingButtons(act.rule, resolved)
+				for j = 1, #list do
+					local info = list[j]
+					local btn = info.btn
+					local spec = wantedMap[btn]
+					if not spec then
+						spec = wantedSpecPool[btn]
+						if not spec then
+							spec = { colors = {} }
+							wantedSpecPool[btn] = spec
+						else
+							wipe(spec.colors)
+						end
+						spec.color = act.color
+						spec.style = style
+						spec.urgent = act.urgent == true
+						spec.thirdParty = info.thirdParty
+						spec.colors[1] = act.color
+						spec.pipCount = 1
+						wantedMap[btn] = spec
+					else
+						if act.urgent then spec.urgent = true end
+						if spec.pipCount < 4 then
+							local col = P.distinctGlowColor and P.distinctGlowColor(act.color, spec.colors) or act.color
+							spec.pipCount = spec.pipCount + 1
+							spec.colors[spec.pipCount] = col
+						end
 					end
 				end
 			end
@@ -1074,20 +1302,21 @@ function Glow.apply(activations, settings, resolvedGlowByRule)
 	end
 
 	for btn, entry in pairs(activeGlows) do
-		if not wanted[btn] then
+		if not wantedMap[btn] then
 			entry.frame:Hide()
 			activeGlows[btn] = nil
 		end
 	end
 
 	activeCount = 0
-	for btn, spec in pairs(wanted) do
+	for btn, spec in pairs(wantedMap) do
 		local gf = ensureGlowFrame(btn)
 		local entry = activeGlows[btn]
 		if not entry or entry.style ~= spec.style then
 			applyStyleVisibility(gf, spec.style)
 		end
 		local shown, bw, bh = syncGlowPosition(gf, btn, spec.thirdParty)
+		applyGlowPips(gf, spec.colors, spec.pipCount, allowPips)
 		if entry then
 			entry.frame = gf
 			entry.color = spec.color
@@ -1150,10 +1379,11 @@ function Glow.getMatchingButtonRects(rule, resolvedGlowNames)
 	local out = {}
 	if not rule then return out end
 	local seen = {}
+	local list = matchingButtons(rule, resolvedGlowNames)
 	-- Pass 1: visible on-screen buttons (covers all visible bars + Mouseover/Fade bars!)
-	for i = 1, #scannedButtons do
-		local info = scannedButtons[i]
-		if info.btn and (not seen[info.btn]) and buttonMatchesRule(info, rule, resolvedGlowNames) then
+	for i = 1, #list do
+		local info = list[i]
+		if not seen[info.btn] then
 			local rect = readButtonRect(info.btn, false, info.thirdParty)
 			if rect then
 				seen[info.btn] = true
@@ -1161,11 +1391,13 @@ function Glow.getMatchingButtonRects(rule, resolvedGlowNames)
 			end
 		end
 	end
+	-- A bar that is hidden in the fight itself has no place for a glow
+	if InCombatLockdown and InCombatLockdown() then return out end
 	-- Pass 2: also include out-of-combat hidden [combat] bars (deduplicated against Pass 1) so multi-spell rules
 	-- with one spell on a visible bar and another on a [combat]-hidden bar light up BOTH!
-	for i = 1, #scannedButtons do
-		local info = scannedButtons[i]
-		if info.btn and (not seen[info.btn]) and buttonMatchesRule(info, rule, resolvedGlowNames) then
+	for i = 1, #list do
+		local info = list[i]
+		if not seen[info.btn] then
 			local rect = readButtonRect(info.btn, true, info.thirdParty)
 			if rect then
 				seen[info.btn] = true
@@ -1176,7 +1408,9 @@ function Glow.getMatchingButtonRects(rule, resolvedGlowNames)
 	return out
 end
 
+-- The same table until the next scan
 function Glow.getScannedSpellIds()
+	if scannedSpellIds then return scannedSpellIds end
 	local ids, seen = {}, {}
 	for i = 1, #scannedButtons do
 		local sid = scannedButtons[i].spellId
@@ -1185,5 +1419,6 @@ function Glow.getScannedSpellIds()
 			ids[#ids + 1] = sid
 		end
 	end
+	scannedSpellIds = ids
 	return ids
 end

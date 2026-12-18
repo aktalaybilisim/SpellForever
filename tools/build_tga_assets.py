@@ -231,8 +231,9 @@ def build_all():
     logo_path = os.path.join(MEDIA, "SpellForever_logo-400.png")
     if os.path.exists(logo_path):
         gal.alpha_composite(Image.open(logo_path).convert("RGBA").resize((176, 176), Image.LANCZOS), (lx + (cw - 176) // 2, ly + 14))
-    ants = Image.open(os.path.join(OUT_DIR, "Glow_Ants.tga")).convert("RGBA").resize((76, 76), Image.LANCZOS)
-    spark = Image.open(os.path.join(OUT_DIR, "Glow_Spark.tga")).convert("RGBA").resize((64, 64), Image.LANCZOS)
+    glows = os.path.join(ROOT, "tools", "gallery", "src")
+    ants = Image.open(os.path.join(glows, "Glow_Ants.tga")).convert("RGBA").resize((76, 76), Image.LANCZOS)
+    spark = Image.open(os.path.join(glows, "Glow_Spark.tga")).convert("RGBA").resize((64, 64), Image.LANCZOS)
     gal.alpha_composite(ants, (lx + 24, ly + 204))
     gal.alpha_composite(spark, (lx + 122, ly + 210))
     d.text((lx + 14, ly + 294), "Logo & Glows", font=f_card, fill=(252, 218, 120, 255))
