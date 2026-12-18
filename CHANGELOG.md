@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9
+
+- **Dying While the Group Still Fights a Boss (`AuraEngine.lua`, `Core.lua`), WoW Forever:**
+  - No more error in the chat (`calling 'GetParent' on bad self`). The game keeps its aura buttons closed to addons until the boss fight is over, also for a player who is dead and out of combat; the addon now waits for that. The same goes for PvP matches.
+  - A setting you change in the fight is put on when the game opens the buttons again. It was lost until the next change or `/reload`.
+  - After a `/reload` in that state the addon starts as usual. It stopped half way, without `/sf` and without alerts.
+
 ## 0.1.8
 
 - **Button Glows Made of the Game's Own Art (`Glow.lua`, `AuraEngine.lua`, `Data.lua`, `Parser.lua`, `UI.lua`):**

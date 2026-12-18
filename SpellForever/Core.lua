@@ -2170,6 +2170,15 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Startup & Event Wiring
 
+-- At login, or once the game lets it: not in a fight, and maybe not while auras are secret
+local function startAuraEngine()
+	local engine = ns.AuraEngine
+	if not (engine and engine.init) or engine.isActive() or not engine.init() then return end
+	engine.setResolvedGlowNames(resolvedGlowNames)
+	engine.registerClassRules(playerClass, db.customRules, db)
+	engine.applySettings(db)
+end
+
 on("PLAYER_LOGIN", function()
 	if type(_G.SpellForeverDB) ~= "table" then _G.SpellForeverDB = {} end
 	db = _G.SpellForeverDB
@@ -2254,13 +2263,7 @@ on("PLAYER_LOGIN", function()
 		ns.Glow.scanButtons()
 	end
 	findOwnPictures()
-	if ns.AuraEngine and ns.AuraEngine.init then
-		if ns.AuraEngine.init() then
-			ns.AuraEngine.setResolvedGlowNames(resolvedGlowNames)
-			ns.AuraEngine.registerClassRules(playerClass, db.customRules, db)
-			ns.AuraEngine.applySettings(db)
-		end
-	end
+	startAuraEngine()
 	if ns.Overlay and ns.Overlay.init then
 		ns.Overlay.init()
 		ns.Overlay.applySettings(db)
@@ -2438,19 +2441,18 @@ on("PLAYER_LOGIN", function()
 		combatFlag = false
 		markAurasDirty()
 		setCombatTicker(false)
-		if ns.AuraEngine and ns.AuraEngine.init and ns.AuraEngine.isActive and not ns.AuraEngine.isActive() then
-			if ns.AuraEngine.init() then
-				ns.AuraEngine.setResolvedGlowNames(resolvedGlowNames)
-				ns.AuraEngine.registerClassRules(playerClass, db.customRules, db)
-				ns.AuraEngine.applySettings(db)
-			end
-		end
+		startAuraEngine()
 		if pendingCdmSync then Core.syncBlizzardCdmVisibility() end
 		if pendingCombatGlowScan or pendingCombatEnumMode or (ns.Glow and ns.Glow.consumePendingCombatScan and ns.Glow.consumePendingCombatScan()) then
 			pendingCombatGlowScan = false
 			scheduleGlowScan(pendingCombatEnumMode)
 		end
 		Core.evaluate(false)
+	end)
+	-- Auras can stay secret after the player's own fight. When that ends, what waited for them is done (evaluate does it).
+	on("ADDON_RESTRICTION_STATE_CHANGED", function()
+		startAuraEngine()
+		scheduleEval()
 	end)
 	on("SPELLS_CHANGED", function()
 		wipe(cdmCache)

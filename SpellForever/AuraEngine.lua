@@ -27,12 +27,30 @@ local latestSettings = {}
 local latestResolvedGlows = {}
 local WHITE8 = "Interface\\Buttons\\WHITE8X8"
 local pendingApply = false
+local pendingVisuals = false -- the aura buttons could not be touched: their looks wait until they can
 local pendingRegs = {}      -- deferred registerRule calls queued during combat lockdown
 local pendingRemovals = {}  -- deferred removeRule calls queued during combat lockdown
 local pendingTargetRefresh = false
 
 local function inLockdown()
 	return InCombatLockdown and InCombatLockdown() or false
+end
+
+-- The game's aura buttons refuse every call of an addon, even GetParent, while auras are secret. That can outlast the
+-- player's own fight: dead while the group still fights a boss, or in a PvP match. InCombatLockdown() does not tell.
+local function buttonsHeld()
+	if inLockdown() then return true end
+	local first = entries[entryOrder[1]]
+	local btn = first and first.btnA
+	if btn and btn.CanBeAccessedInContext then
+		local ok, can = pcall(btn.CanBeAccessedInContext, btn)
+		if ok and not (ns.isSecret and ns.isSecret(can)) and type(can) == "boolean" then return not can end
+	end
+	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+		local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
+		return ok and ((ns.isSecret and ns.isSecret(secret)) or secret == true) and true or false
+	end
+	return false
 end
 
 local function loadAuraContainerAddon()
@@ -437,6 +455,7 @@ end
 
 -- Our glow frames hang on the game's own aura buttons. If the game takes that for a protected place, a fight does not let
 -- them be moved: then they go dark (alpha is never refused) and the Lua glow, which follows the buttons, takes over.
+-- The same goes while the buttons are held after a fight: what hangs on them may be refused too.
 local combatMoveRefused = false
 
 local function isLocked(gf)
@@ -472,7 +491,7 @@ end
 
 -- Puts a glow frame on its button. False: the game did not let it go there, and it must not stay lit where it is.
 local function seatGlowFrame(gf, rect, strata, level)
-	if not inLockdown() then
+	if not buttonsHeld() then
 		moveGlowFrame(gf, rect, strata, level)
 		gf:SetAlpha(1)
 		return true
@@ -597,7 +616,7 @@ local function syncEntryGlows(entry, eff, settings, wantGlow, allowCombatAttach,
 		local rect = rects[i]
 		if not (rect.alpha and rect.alpha < 0.05) then
 			shownCount = shownCount + 1
-			local gf = ensureNativeGlowFrame(entry, appBar, shownCount)
+			local made, gf = pcall(ensureNativeGlowFrame, entry, appBar, shownCount) -- (a held button may take no new frame)
 			local slotIdx = rect.slotIdx or 1
 			local total = rect.total or 1
 			local col = rect.distinctColor or eff.color
@@ -608,7 +627,7 @@ local function syncEntryGlows(entry, eff, settings, wantGlow, allowCombatAttach,
 			local showPip = allowPips and total >= 2 and slotIdx <= 4
 			local strata = rect.strata or "MEDIUM"
 
-			if not seatGlowFrame(gf, rect, strata, borderLevel) then
+			if not (made and seatGlowFrame(gf, rect, strata, borderLevel)) then
 				hideEntryGlows(entry)
 				return false
 			end
@@ -905,7 +924,7 @@ local function initSlotFrame(btn, entry, isSecondary)
 		local wantOverlay = computeWantOverlay(eff, latestSettings)
 		local wantGlow = computeWantGlow(eff, latestSettings)
 		local outer = eff.outerOffset or entry.autoOuter or 0
-		local timerOnB = (entry.btnB ~= nil) and wantTimerOnSecondary(eff, outer)
+		local timerOnB = wantTimerOnSecondary(eff, outer) -- (the second button is made after the first one)
 		if isSecondary then
 			local appsB = (eff.position == "BOTH" and eff.splitByStacks) and 2 or (eff.minStacks or 0)
 			local showGhost = wantOverlay and eff.position == "BOTH" and eff.splitByStacks == true
@@ -1003,7 +1022,14 @@ local function applyEntry(entry, settings, skipRectRefresh)
 	local eff = P.effectiveRule(entry.raw, settings.rules and settings.rules[entry.id])
 	local wantOverlay = computeWantOverlay(eff, settings)
 	local wantGlow = computeWantGlow(eff, settings)
-	syncEntryGlows(entry, eff, settings, wantGlow, false, skipRectRefresh)
+	-- Held buttons keep the looks they have. Their slots are switched all the same: that is asked of the container.
+	local held = buttonsHeld()
+	if held then
+		pendingVisuals = true
+		if not wantGlow then hideEntryGlows(entry) end
+	else
+		syncEntryGlows(entry, eff, settings, wantGlow, false, skipRectRefresh)
+	end
 
 	local c = entry.container
 	local pos = eff.position
@@ -1034,10 +1060,10 @@ local function applyEntry(entry, settings, skipRectRefresh)
 
 	local spentGhostB = (wantOverlay and pos == "BOTH" and eff.splitByStacks == true)
 	local timerOnB = (entry.btnB ~= nil) and wantTimerOnSecondary(eff, outer)
-	if entry.btnA then
+	if entry.btnA and not held then
 		configureButtonVisuals(entry.btnA, entry, false, eff, sideA, outer, settings, not timerOnB, appsA, false, wantOverlay)
 	end
-	if entry.btnB then
+	if entry.btnB and not held then
 		configureButtonVisuals(entry.btnB, entry, true, eff, sideB, outer, settings, timerOnB, appsB, spentGhostB, wantOverlay)
 	end
 
@@ -1084,6 +1110,7 @@ function AuraEngine.init()
 	if not (playerContainer and targetContainer) then
 		anchor:Hide()
 		active = false
+		initialized = not buttonsHeld() -- (refused only for now, maybe: Core asks again)
 		return false
 	end
 
@@ -1127,7 +1154,7 @@ function AuraEngine.syncButtonGlows(settings, resolvedGlowMap)
 	if type(resolvedGlowMap) == "table" then latestResolvedGlows = resolvedGlowMap end
 	if not active then return end
 	-- In a fight too: a form, stance or page change puts other spells on the buttons. No aura slot is touched here.
-	if inLockdown() then pendingApply = true end
+	if inLockdown() then pendingApply = true elseif buttonsHeld() then pendingVisuals = true end
 	rebuildGlowSlotAssignments(latestSettings)
 	for _, id in ipairs(entryOrder) do
 		local entry = entries[id]
@@ -1335,8 +1362,8 @@ function AuraEngine.flushPending()
 		pendingRegs[rid] = nil
 		AuraEngine.registerRule(spec.rule, spec.settings, spec.autoOuter)
 	end
-	if pendingApply then
-		pendingApply = false
+	if pendingApply or (pendingVisuals and not buttonsHeld()) then
+		pendingApply, pendingVisuals = false, false
 		AuraEngine.applySettings(latestSettings)
 	elseif pendingTargetRefresh then
 		pendingTargetRefresh = false

@@ -2923,6 +2923,185 @@ do
 		btn1.GetCenter = CENTER
 	end
 
+	-- 12.16 Dead while the group still fights the boss: our fight is over, but auras stay secret, and as long as they are the
+	-- game's aura buttons refuse every call of an addon (Blizzard_AuraContainerFrameProviders.lua, AccessRestrictionFlags)
+	do
+		local FOF = "mage_fingers_of_frost"
+		local A, B = "sf_" .. FOF .. "_A", "sf_" .. FOF .. "_B"
+		local secret, refuseNew
+
+		-- Every call on this frame fails while auras are secret
+		local function restrict(f, asks)
+			local function wrap(fn)
+				return function(...)
+					if secret then error("Attempt to access forbidden object from code tainted by an AddOn", 2) end
+					return fn(...)
+				end
+			end
+			for k, v in pairs(f) do if type(v) == "function" then f[k] = wrap(v) end end
+			local mt = getmetatable(f)
+			local index = mt.__index
+			mt.__index = function(t, k)
+				if k == "CanBeAccessedInContext" then return asks and function() return not secret end or nil end
+				local v = index(t, k)
+				return type(v) == "function" and wrap(v) or v
+			end
+		end
+
+		-- o.asks: the client can tell whether a button may be touched; o.deep: what hangs on the button refuses too
+		local function mage(o)
+			return login({ class = "MAGE", native = true, names = { [44544] = "Fingers of Frost", [30455] = "Ice Lance", [5143] = "Arcane Missiles" }, bars = { [1] = 30455 }, before = function()
+				C_Secrets.ShouldAurasBeSecret = function() return secret end
+				local make, refusing = CreateFrame, {}
+				CreateFrame = function(ftype, name, parent, ...)
+					if ftype ~= "AuraContainer" then
+						if secret and refusing[parent] then error("the parent refuses") end
+						local f = make(ftype, name, parent, ...)
+						if refusing[parent] then
+							refusing[f] = true
+							restrict(f, o.asks)
+						end
+						return f
+					end
+					if secret and refuseNew then error("not now") end
+					local c = make(ftype, name, parent, ...)
+					local add = c.AddAuraSlot
+					c.AddAuraSlot = function(...)
+						local from = #frames
+						local b = add(...)
+						if o.deep then
+							refusing[b.pulsableItem.applicationBar] = true
+							for i = from + 1, #frames do -- (the glow frames that were hung on it while it was made)
+								local f = frames[i]
+								if refusing[rawget(f, "_parent")] and not refusing[f] then
+									refusing[f] = true
+									restrict(f, o.asks)
+								end
+							end
+							restrict(b.pulsableItem.applicationBar, o.asks)
+							for _, k in ipairs({ "durationBar", "customTexture", "ghostTexture", "buffIcon", "durationMask", "durationText", "durationBg" }) do
+								restrict(b.pulsableItem.applicationBar[k], o.asks)
+							end
+							restrict(b.pulsableItem.spentGhost, o.asks)
+						end
+						restrict(b, o.asks)
+						return b
+					end
+					return c
+				end
+			end })
+		end
+		local function events(s, event)
+			for i = s.from + 1, #frames do if frames[i]._events and frames[i]._events[event] then return true end end
+			return false
+		end
+		local function applied(s)
+			local n, real = { n = 0 }, s.ns.AuraEngine.applySettings
+			s.ns.AuraEngine.applySettings = function(...) n.n = n.n + 1 return real(...) end
+			return n
+		end
+
+		for _, o in ipairs({ { name = "asks the button", asks = true }, { name = "cannot ask, all of it refuses", deep = true } }) do
+			local N = "12.16 (" .. o.name .. ") "
+			secret, refuseNew = false, false
+			local s = mage(o)
+			local core, slots = s.ns.Core, s.containers[1]._slots
+			expect(s.ns.AuraEngine.handlesGlow(FOF), N .. "before the fight: the glow hangs on the aura button")
+			local width = slots[A]._w
+			s.send("PLAYER_REGEN_DISABLED")
+			inCombat, secret = true, true
+			runTimers(1)
+			core.db().overlayScale = 1.5
+			core.changed()
+			local renders, render = 0, s.ns.Overlay.render
+			s.ns.Overlay.render = function(...) renders = renders + 1 return render(...) end
+			inCombat = false
+			s.send("PLAYER_REGEN_ENABLED")
+			expect(#chatErrors == 0 and renders > 0, N .. "dead in a boss fight: no error, and the rest of the check is done")
+			expect(slots[A]._w == width, N .. "the held button keeps its size")
+			runTimers()
+			local n = applied(s)
+			for _ = 1, 5 do s.send("UNIT_AURA", "player") s.send("SPELL_UPDATE_USABLE") runTimers() end
+			expect(n.n == 0, N .. "nothing is tried again and again while it is held")
+
+			core.db().rules[FOF] = { enabled = false }
+			expect((pcall(core.changed)), N .. "a setting changed meanwhile: no error")
+			expect(s.containers[1]._enabled[A] == false, N .. "a rule switched off goes out at once")
+			core.db().rules[FOF] = nil
+			s.bars[2] = 5143 -- (a button for a rule that had none: it needs its first glow frame)
+			expect((pcall(core.rescanActionBars)), N .. "/sf scan meanwhile: no error, the glows are gone through to the last one")
+			core.changed()
+			expect(s.containers[1]._enabled[A] == true and slots[A]._w == width, N .. "and on again, its looks still wait")
+
+			secret = false
+			s.send("ADDON_RESTRICTION_STATE_CHANGED", 1, 0)
+			runTimers()
+			expect(slots[A]._w == math.floor(118 * 1.5 + 0.5), N .. "the boss fight ends: the size chosen in the fight is there")
+			n.n = 0
+			for _ = 1, 3 do s.send("UNIT_AURA", "player") runTimers() end
+			expect(n.n == 0 and #chatErrors == 0, N .. "once, and without an error")
+			s.logout()
+
+			-- Nothing waits from the fight, and the bars change while the buttons are held (a form is lost with death)
+			s = mage(o)
+			s.send("PLAYER_REGEN_DISABLED")
+			inCombat, secret = true, true
+			runTimers(1)
+			inCombat = false
+			s.send("PLAYER_REGEN_ENABLED")
+			runTimers()
+			s.bars[2] = 5143
+			s.send("ACTIONBAR_SLOT_CHANGED", 2)
+			runTimers()
+			secret = false
+			s.send("ADDON_RESTRICTION_STATE_CHANGED", 1, 0)
+			runTimers()
+			expect(s.ns.AuraEngine.handlesGlow("mage_missile_barrage"), N .. "a button that changed meanwhile has its glow")
+			secret = true
+			s.ns.Core.db().glowEnabled = false
+			s.ns.Core.changed()
+			local lit = 0
+			for i = s.from + 1, #frames do
+				local f = frames[i]
+				if rawget(f, "pipFrame") and rawget(f, "_shown") and (rawget(f, "_alpha") or 1) > 0 then lit = lit + 1 end
+			end
+			expect(not s.ns.AuraEngine.handlesGlow(FOF) and (o.deep or lit == 0), N .. "button glows switched off go out at once")
+			s.logout()
+
+			-- /reload in that state
+			secret = true
+			SlashCmdList["SPELLFOREVER"] = nil
+			s = mage(o)
+			expect(#chatErrors == 0 and SlashCmdList["SPELLFOREVER"] and events(s, "UNIT_AURA") and events(s, "PLAYER_REGEN_ENABLED"), N .. "/reload while dead: the addon starts whole")
+			expect(s.ns.AuraEngine.isActive() and s.containers[1]._slots[A]._w == 118, N .. "and its pictures are set up")
+			expect(s.containers[1]._enabled[A] == true and s.containers[2]._enabled["sf_mage_shatter_frozen_B"] == false, N .. "only the slots a rule uses are on")
+			local function countdowns()
+				local n = 0
+				for _, side in ipairs({ "_A", "_B" }) do
+					local text = s.containers[1]._slots["sf_mage_missile_barrage" .. side].pulsableItem.applicationBar.durationText
+					if rawget(text, "_shown") then n = n + 1 end
+				end
+				return n
+			end
+			expect(countdowns() == 1, N .. "two pictures have one countdown")
+			secret = false
+			s.send("ADDON_RESTRICTION_STATE_CHANGED", 1, 0)
+			runTimers()
+			expect(#chatErrors == 0 and s.containers[1]._slots[B]._w == 118 and countdowns() == 1, N .. "readable again: no error")
+			s.logout()
+
+			-- The same, and the game makes no new containers in that state
+			secret, refuseNew = true, true
+			s = mage(o)
+			expect(#chatErrors == 0 and not s.ns.AuraEngine.isActive(), N .. "no containers for now: no error")
+			secret = false
+			s.send("ADDON_RESTRICTION_STATE_CHANGED", 1, 0)
+			runTimers()
+			expect(s.ns.AuraEngine.isActive() and #chatErrors == 0, N .. "they are made when the game lets us")
+			s.logout()
+		end
+	end
+
 	-- 12.11 The strip's countdown is written when it changes, not on every frame
 	do
 		local s = login({ class = "MAGE" })
