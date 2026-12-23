@@ -1,5 +1,66 @@
 # Changelog
 
+## 0.2.0
+
+**Close the game and start it again after this update.** It brings new files, and a `/reload` does not load those.
+
+- **Icon frames stand still (`AuraEngine.lua`):** the frames with a buff's icon in them swelled and shrank around an icon that did not move, which looked like trembling. Now a soft light comes and goes over the frame, and it flares up once as the buff comes.
+- **Frames with an icon (`Data.lua`, `Overlay.lua`, `AuraEngine.lua`, `EditMode.lua`):** the countdown stands in the icon instead of below the frame, where it covered what is there. The frame is behind the game's own buttons and icons now, so it never covers them. The game's cooldown shadow runs over the icon, in a fight too (off with **Draining Timer Arc**). Five effects for the end of the buff: star, burst, shrink, go out and drop, soft fade. Choose one in Edit Mode under **End effect** and the example shows it.
+- **Paladin, Active Seal (`Data.lua`, `AuraEngine.lua`, `Parser.lua`, `Core.lua`, `Overlay.lua`):** one box for all Seals. Whichever is on you shows its own icon in a frame with the seconds that are left, in a fight too, and the icon changes with the Seal. It stands still when the camera comes near, indoors and on a mount, where it would otherwise move onto the action bars. With **In a fight only** in its box in Edit Mode it waits for a fight and fades away after it. Off until you tick it in the **Spells** tab; its place, size and frame are yours to choose, and a set does not change them. A Seal is no proc, so it is not in the proc strip, at the cursor or in the statistics.
+- **Pictures and bars follow the camera (`Camera.lua`, new):** as the camera comes near, the proc pictures, the bars and the shield bar grow with your character and move outward, so they no longer lie over it; in a fight too. The game only tells how far you have zoomed out: when a wall pushes the camera nearer, it does not. So under a roof they are somewhat bigger and further out from the start (**Further out indoors**). From a distance and in first person they are as before, and while Edit Mode is open they stay in their own places; when one of these settings changes there, they show what it does for a few seconds. On a mount they are higher, above its body (**Higher on a mount**). **Grow with the camera** and **Camera distance** are in the box of the proc pictures in Edit Mode.
+- **Proc pictures fade out (`Overlay.lua`, `AuraEngine.lua`):** a picture whose proc is over fades out in a third of a second instead of vanishing at once, drained as far as it was. A picture that only moves or changes, an example in Edit Mode and a preview still go at once.
+  - On WoW Forever the game hides its own aura buttons at once and tells no addon. A frame of ours in the button notices it, and a copy of the picture outside the button fades out. Where the client does not allow that, the picture goes at once as before.
+- **Shield Bar, WoW Forever (`Shield.lua`, new; `Core.lua`, `EditMode.lua`, `UI.lua`, `Data.lua`, `Parser.lua`):**
+  - Shows how much of your shield is left: a picture next to your character empties from the top as the shield is used up, with the amount under it. It works in a fight too, and goes away with the shield.
+  - On for **Mage** (Ice Barrier, Fire Ward, Frost Ward) and **Priest** (Power Word: Shield). Every other class can switch it on in the **Bars** tab; it then shows any absorb shield on you, such as Sacrifice, Shadow Ward or a priest's shield.
+  - A mage's bar goes by the **Ice Barrier**: a full one is 100%, and a Fire Ward or Frost Ward on top of it does not change that. With only a ward up the bar stays hidden: the ward has a bar of its own. For the other classes a new shield on top of an old one makes both together the new 100%.
+  - It fades in when a shield comes and fades out with its last amount when it is used up or ends, and the picture drains smoothly with each hit.
+  - Under the bar is the amount alone. **Time under them** in the **Bars** tab adds the seconds that are left, in a fight too. If the game's Cooldown Manager is off, the icon of each shield is there with its seconds: your own in the middle, a shield of someone else beside it.
+  - With a ward up as well, the bar shows only what the Ice Barrier has, not both together.
+  - On the left or the right of your character. Side and size are in its own box in Edit Mode; the switch, the side and the picture are in the **Bars** tab.
+  - The game does not count Mana Shield among the absorbs, so it is not in this bar; it has one of its own. Classic Era does not tell addons how much a shield absorbs, so there is no shield bar there.
+- **Bars for Single Buffs (`Bars.lua`, new; `Core.lua`, `AuraEngine.lua`, `EditMode.lua`, `UI.lua`, `Data.lua`, `Parser.lua`):**
+  - More bars of the same kind next to your character, each with a number under it, and the buff's icon where the game's Cooldown Manager does not show one:
+    - **Mage:** Fire Ward, Frost Ward, Mana Shield, Ice Block.
+    - **Priest:** Inner Fire (off until you switch it on).
+    - **Paladin:** Holy Shield; Divine Shield, Divine Protection and Blessing of Protection.
+    - **Shaman:** Lightning Shield or Water Shield, Earth Shield (WoW Forever).
+    - **Warrior:** Shield Block, Shield Wall.
+    - **Rogue:** Evasion.
+    - **Druid:** Barkskin, Frenzied Regeneration.
+    - **Hunter:** Deterrence.
+  - **Fire Ward and Frost Ward, WoW Forever:** the bar shows how much the ward still absorbs, from the moment it is cast. In a fight the game tells only what all your shields have together, and the school of each hit. So every hit is taken off the shield that absorbs it:
+    - Shadow, Arcane, Nature and weapons: the Ice Barrier. A Fire Ward loses only to Fire, a Frost Ward only to Frost, also with both of them up.
+    - Fire or Frost with the fitting ward and an Ice Barrier up: the one you cast first is used first, as the game gives them the same priority. After a fight the addon compares that with what your buffs say, and goes by the game if it does it the other way round.
+    - Mana Shield takes only weapons, and only what the Ice Barrier leaves.
+    - Two hits of different schools in the same moment cannot be told apart. The exact amounts are back when the fight is over.
+  - The others empty with the time or with the charges that are left. So do the wards in Classic Era, and Mana Shield everywhere: the game does not tell its amount.
+  - No bar has the picture of a proc of its class, so a ward is not taken for *Hot Streak* or *Fingers of Frost*. A mage's shield bar is the addon's own ice crescent, Frost Ward the game's cracked ice.
+- **Every Proc Picture Has Its Own Place (`EditMode.lua`, `Overlay.lua`, `AuraEngine.lua`, `Parser.lua`, `UI.lua`):**
+  - In Edit Mode the left, right, top and bottom pictures each have a box, with a size of their own. Left and right move together, one on each side of your character; hold `Shift` while you drag to move one alone. The big **Spell Forever** box still moves them all.
+  - **Lock everything together**, in every box and in the **Display** tab: one box only, and pictures, bars and icon frames all move as one.
+  - **Side pictures**: both sides, left only or right only. A proc with two charges (*Fingers of Frost*) then has both of its pictures on that side, one behind the other.
+  - The charges that are left are written under such a proc, in a fight too: `2/2`, then `1/2`. The **Stacks** box in the **Display** tab switches it off.
+  - Every Edit Mode layout keeps its own places.
+- **Bars in a Row on Each Side (`Bars.lua`, `Shield.lua`, `EditMode.lua`, `Parser.lua`, `Core.lua`, `UI.lua`):**
+  - The bars of a side are level, with the same gap between them. The first one that comes up stands next to your character, the next one behind it, in a fight too. When one ends or is used up, those behind it close up; when you cast it again, it has its place back.
+  - The proc pictures at the sides leave room for two bars on each side, so bars and pictures no longer lie on each other. A third bar that is up at the same time stands on the other side of the pictures. Without bars the pictures stand where they stood.
+  - In Edit Mode the bars of a side are linked: drag one and the others come along; the other side stays. Hold `Shift` while you drag and the bar leaves them and is moved alone. **Linked to its side** in its box, or **Reset To Default Position**, puts it back.
+  - **Line up on both sides**, in the box of every bar and in the **Bars** tab: all bars go back in their rows, both rows as far from your character and as high.
+- **Bars Line Up in Edit Mode (`Snap.lua`, `EditMode.lua`, `Parser.lua`):** drag a bar near another bar or a side picture and let go: it lands beside it with a fixed gap, at the same height. Red lines show where. The game's own **Snap** box in Edit Mode switches it off.
+- **New Bars tab (`UI.lua`):** every bar of your class, each with a switch, a picture from the same cards as the procs, and its side. The numbers and the icons can be switched off for all of them. Each bar has a box of its own in Edit Mode, and every Edit Mode layout keeps its place and side.
+- **Proc Icons, One Choice (`Core.lua`, `Overlay.lua`, `UI.lua`, `Data.lua`), WoW Forever:** the game already shows an icon for a proc (its Cooldown Manager), so Spell Forever no longer hides it to draw the same one again.
+  - **Display** tab, **Proc Icons**: **The game's own icons** (the default, also after this update), **Spell Forever strip** (the game's are hidden then) or **Off**. It replaces the two boxes *Show Proc Strip* and *Hide Blizzard Cooldown Manager icons*; if you had both kinds off, they stay off.
+  - The game's icons are moved and sized in its Edit Mode. If its Cooldown Manager is off, and in Classic Era, the strip takes their place.
+- **A New Set for Every Class (`Data.lua`, `Core.lua`, `UI.lua`):** beside the sets of the specs, all of the game's own proc pictures: **Rune** (Mage), **Blood** (Warrior), **Night** (Rogue), **Doom** (Warlock), **Void** (Priest), **Eclipse** (Druid), **Elements** (Shaman), **Flame Sword** (Paladin) and **Arrow** (Hunter).
+  - One click in the **Spells** tab, as with the others. The main proc of every spec gets the set's side picture, what comes beside it gets a second one.
+  - Three more pictures of the game in the picker: **Void Rift**, **Fel Edge** and **Void Flare**. 110 in all.
+  - On Classic Era, which does not have these pictures, the addon's own stand in for them.
+- **Mage Sets Keep the School of a Proc (`Data.lua`, `Core.lua`):** the **Frost** set put an ice picture on Arcane and Fire procs too, so *Clearcasting* looked like a Frost proc. A mage set now changes only the procs of its own school; the others keep their own picture and color. If such a set is on, this is put right by itself after the update.
+- **Violet Pictures for the Arcane Procs (`Data.lua`):** *Clearcasting* (Arcane Circle), *Presence of Mind* (Void Flare) and *Wit's End* (Arcane Runes) had pictures without a color, or a blue one. The **Arcane** set has them too.
+- **The Addon's Own Pictures (`Media/Overlays`, `tools/build_tga_assets.py`):** all 13 side pictures and 10 crowns are taller, thicker and brighter, with a soft glow around them instead of a dark edge. They looked thin and small next to the game's own.
+- **Classic Era (`Data.lua`):** the client has the `C_Secrets` functions too by now, and Spell Forever took it for WoW Forever by them. It now goes by the version of the game, so Classic Era gets the addon's own pictures again instead of the ones it does not have.
+
 ## 0.1.9
 
 - **Dying While the Group Still Fights a Boss (`AuraEngine.lua`, `Core.lua`), WoW Forever:**

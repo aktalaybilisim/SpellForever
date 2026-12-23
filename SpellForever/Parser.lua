@@ -105,7 +105,23 @@ function Parser.effectiveRule(rule, override)
 		maxStacks = rule.maxStacks or 0,
 		priority = ov.priority or rule.priority or 80,
 		custom = rule.custom or false,
+		kept = rule.kept or false,
 	}
+end
+
+-- The procs among what is on: without the buffs you keep up (rule.kept). The same list where there are none.
+function Parser.procsOf(list)
+	local procs
+	for i = 1, #(list or {}) do
+		local kept = list[i].rule and list[i].rule.kept
+		if kept and not procs then
+			procs = {}
+			for k = 1, i - 1 do procs[k] = list[k] end
+		elseif procs and not kept then
+			procs[#procs + 1] = list[i]
+		end
+	end
+	return procs or list
 end
 
 -- Effective rules kept between evaluations: building one costs about 2.6 KB, and evaluateRules needs every class rule
@@ -281,7 +297,8 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 	for i = 1, #allRules do
 		local rawRule = allRules[i]
 		local classOk = (rawRule.class == playerClass or rawRule.class == "ALL" or not rawRule.class)
-		if classOk then
+		local waits = rawRule.kept and settings.keptInFight and not state.inCombat
+		if classOk and not waits then
 			local rule = preparedRule(rawRule, overrides and overrides[rawRule.id])
 			local allowBurst = (rule.category ~= "burst") or (settings.showBurst ~= false)
 			if rule.enabled and allowBurst then
@@ -712,13 +729,12 @@ function Parser.assignSlots(activations, elsewhere)
 	for i = 1, #activations do
 		local act = activations[i]
 		if act.showOverlay and not (elsewhere and elsewhere(act.art, act.position)) then
-			local pos = act.position
+			local pos = act.at or act.position -- (`at`: where Overlay.render has it)
 			if pos == "BOTH" then
 				claimBoth(act)
-			elseif pos == "LEFT" then
-				claimAxis("LEFT", SIDE_LAYERS, act)
-			elseif pos == "RIGHT" then
-				claimAxis("RIGHT", SIDE_LAYERS, act)
+			elseif pos == "LEFT" or pos == "RIGHT" then
+				claimAxis(pos, SIDE_LAYERS, act)
+				if Parser.bothOnOneSide(act.rule, pos) and (act.stacks or 0) >= 2 then claimAxis(pos, SIDE_LAYERS, act) end
 			elseif pos == "TOP" then
 				if not claimAxis("TOP", HORIZ_LAYERS, act) then
 					claimAxis("BOTTOM", HORIZ_LAYERS, act)
@@ -781,21 +797,184 @@ function Parser.ownPictures(rules, customRules, settings, class, isFrame)
 	return list
 end
 
+-- What one sees of the side pictures, at 100%: they are empty at both sides. Half a bar's width and height; where a ring
+-- begins and ends, counted from its frame's inner edge, and half its height; the second ring stands RING_STEP further out
+-- and is a tenth bigger (Overlay.lua). Between two of them is BAR_GAP.
+local BAR_HALF, BAR_HIGH, BAR_GAP = 24, 84, 10
+local RING_FROM, RING_TO, RING_HIGH, RING_STEP = 22, 104, 118, 76
+-- The first bar of a side stands beside the character (BODY: so much room for half of it, with the glow of a shield around
+-- it), and BAR_DOWN lower than the pictures, as it does itself. The pictures make room for BESIDE bars of a side, as long
+-- as the first of them would not push them more than ROOM further out.
+local BODY, BAR_DOWN, BESIDE, ROOM = 61, 38, 2, 100
+
+function Parser.barHalf(size) return BAR_HALF * size end
+
+-- [side] = how many bars stand in its row (Bars.lua keeps it)
+Parser.barCount = { LEFT = 0, RIGHT = 0 }
+
 -- Where such a picture stands until it is moved: over the group's own picture at the top (under it at the bottom), the
--- next ones further out. From the middle of the screen to its middle.
+-- next ones further out; the first bar of a side (LEFT, RIGHT) beside the character. From the middle of the screen to its
+-- middle.
 function Parser.ownHome(settings, position, nth, size)
 	local scale, _, spread = Parser.overlaySize(settings)
+	local midX, midY = settings.overlayOffsetX or 0, settings.overlayOffsetY or 0
+	if position == "LEFT" or position == "RIGHT" then
+		local aside = BODY * scale + BAR_HALF * size
+		return midX + (position == "LEFT" and -aside or aside), midY - BAR_DOWN * scale
+	end
 	local away = spread * 0.75 + (74 + (nth - 1) * 95) * scale + 59 * size
-	return settings.overlayOffsetX or 0, (settings.overlayOffsetY or 0) + (position == "BOTTOM" and -away or away)
+	return midX, midY + (position == "BOTTOM" and -away or away)
 end
 
--- Where it is, its size, and whether it was given a place. Without one it stays with the group.
+-- The first bar of a side in `rows` (settings.barRows; nil: none was ever moved): how far out from the middle of the group
+-- it is, its y, whether the row was moved, whether it is as high as the pictures, and how far it is to the next one
+local function rowOf(settings, rows, position)
+	local scale = Parser.overlaySize(settings)
+	local size = clampScale(settings.ownSizes and settings.ownSizes.bars or settings.overlayScale)
+	local row, x, y = rows and rows[position], Parser.ownHome(settings, position, 1, size)
+	if row then x, y = row.x, row.y end
+	local out = (x - (settings.overlayOffsetX or 0)) * (position == "LEFT" and -1 or 1)
+	local level = math.abs(y - (settings.overlayOffsetY or 0)) < RING_HIGH * scale + BAR_HIGH * size
+	return out, y, row ~= nil, level, 2 * BAR_HALF * size + BAR_GAP * scale, size
+end
+
+-- How far from the middle the frames of the side pictures begin: as the spread says, or further out, on both sides alike,
+-- where bars stand beside the character and need the room
+function Parser.sideDistance(settings, rows)
+	local scale, _, spread = Parser.overlaySize(settings)
+	local least = spread * 0.72
+	local dist = least
+	for side, count in pairs(Parser.barCount) do
+		local out, _, _, level, step, size = rowOf(settings, rows, side)
+		local need = out + BAR_HALF * size + (BAR_GAP - RING_FROM) * scale
+		if count > 0 and level and out > 0 and need <= least + ROOM * scale then
+			dist = math.max(dist, need + (math.min(count, BESIDE) - 1) * step)
+		end
+	end
+	return dist
+end
+
+-- Where a picture for both sides goes: the settings can have all of them on one side
+function Parser.sideOf(settings, position)
+	local one = settings.sidePictures
+	return position == "BOTH" and (one == "LEFT" or one == "RIGHT") and one or position
+end
+
+-- A buff of two charges, each with a picture of its own, both on one side: the second one stands behind the first
+function Parser.bothOnOneSide(rule, position)
+	return rule ~= nil and rule.splitByStacks == true and (position == "LEFT" or position == "RIGHT")
+end
+
+local function pictureScale(settings, side)
+	return clampScale(settings.pictureSizes and settings.pictureSizes[side] or settings.overlayScale)
+end
+
+-- The middle of the first picture of a side (LEFT, RIGHT, TOP, BOTTOM) until it is moved, from the middle of the group, and
+-- its scale
+function Parser.pictureHome(settings, side)
+	local _, _, spread = Parser.overlaySize(settings)
+	local scale = pictureScale(settings, side)
+	if side == "LEFT" or side == "RIGHT" then
+		local away = Parser.sideDistance(settings, settings.barRows) + math.floor(118 * scale + 0.5) / 2
+		return side == "LEFT" and -away or away, 0, scale
+	end
+	local away = spread * 0.75 + math.floor(120 * scale + 0.5) / 2
+	return 0, side == "BOTTOM" and -away or away, scale
+end
+
+-- The same where it is now, and whether the player put it there (settings.picturePlaces: at size 100%, so the group grows and
+-- shrinks as a whole)
+function Parser.picturePlace(settings, side)
+	local at = settings.picturePlaces and settings.picturePlaces[side]
+	if not at then return Parser.pictureHome(settings, side) end
+	local group = Parser.overlaySize(settings)
+	return at.x * group, at.y * group, pictureScale(settings, side), true
+end
+
+-- The pictures of a side as its bars see them, from the middle of the group outward: where the first one begins and ends, where
+-- the second one ends, the height of their middle, half of how high they are, and whether the player put them there
+local function ringOf(settings, rows, side)
+	local scale, at = pictureScale(settings, side), settings.picturePlaces and settings.picturePlaces[side]
+	local edge, y = nil, 0
+	if at then
+		local group = Parser.overlaySize(settings)
+		edge, y = at.x * group * (side == "LEFT" and -1 or 1) - 59 * scale, at.y * group
+	else
+		edge = Parser.sideDistance(settings, rows)
+	end
+	return edge + RING_FROM * scale, edge + RING_TO * scale, edge + (RING_STEP + RING_TO * 1.1) * scale, y, RING_HIGH * scale, at ~= nil
+end
+
+-- The bars of a side stand in a row: level, with the same gap. One that would stand on the proc pictures stands behind
+-- them instead, and so do those after it. Two always stay side by side: where the pictures are in their way, the player put
+-- them there.
+function Parser.barInRow(settings, rows, position, nth)
+	local scale = Parser.overlaySize(settings)
+	local out, y, moved, _, step, size = rowOf(settings, rows, position)
+	local from, _, to, ringY, ringHigh, put = ringOf(settings, rows, position)
+	local half, gap = BAR_HALF * size, BAR_GAP * scale
+	local level = math.abs(y - (settings.overlayOffsetY or 0) - ringY) < ringHigh + BAR_HIGH * size
+	local inside = math.floor((from - gap - half - out) / step + 1.001) -- so many have room before the pictures
+	if put then inside = math.max(inside, BESIDE) end
+	local at = out + (nth - 1) * step
+	if level and inside >= 1 and nth > inside and at - half < to then at = to + gap + half + (nth - inside - 1) * step end
+	return (settings.overlayOffsetX or 0) + (position == "LEFT" and -at or at), y, size, moved
+end
+
+-- The row as it is when its `nth` bar was dragged to x, y
+function Parser.rowThrough(settings, position, nth, x, y)
+	local rows = settings.barRows
+	return { x = (Parser.barInRow(settings, rows, position, 1)) + x - (Parser.barInRow(settings, rows, position, nth)), y = y }
+end
+
+-- Both rows beside the character, as far from it as the one whose first bar is at x, y, and as high. Is that one not
+-- beside the character at all: as far as at first.
+function Parser.rowsAround(settings, x, y)
+	local midX, midY = settings.overlayOffsetX or 0, settings.overlayOffsetY or 0
+	local scale, _, spread = Parser.overlaySize(settings)
+	local homeX, homeY, size = Parser.barInRow(settings, nil, "RIGHT", 1)
+	local away = math.abs(x - midX)
+	if away < BAR_HALF * size or away > spread * 0.72 + RING_TO * scale then away = homeX - midX end
+	if math.abs(y - midY) > 2 * RING_HIGH * scale then y = homeY end
+	return { LEFT = { x = midX - away, y = y }, RIGHT = { x = midX + away, y = y } }
+end
+
+-- Where it is, its size, and whether it was given a place. Without one it stays with the group, and a bar in the row of its side.
 function Parser.ownPlace(settings, id, position, nth)
-	local size = clampScale(settings.ownSizes and settings.ownSizes[id] or settings.overlayScale)
 	local at = settings.ownPlaces and settings.ownPlaces[id]
+	if not at and (position == "LEFT" or position == "RIGHT") then return Parser.barInRow(settings, settings.barRows, position, nth) end
+	local size = clampScale(settings.ownSizes and settings.ownSizes[id] or settings.overlayScale)
 	if at then return at.x, at.y, size, true end
 	local x, y = Parser.ownHome(settings, position, nth, size)
 	return x, y, size, false
+end
+
+-- What a dragged bar docks to (Snap.dock): the other bars, `bars` = { { x, y, size } }, and the side pictures, if `ring`.
+-- Boxes of what one sees of them, from the middle of the screen.
+function Parser.barDock(settings, bars, ring)
+	local scale = Parser.overlaySize(settings)
+	local boxes = {}
+	for i, at in ipairs(bars) do
+		local w, h = BAR_HALF * at[3], BAR_HIGH * at[3]
+		boxes[i] = { l = at[1] - w, r = at[1] + w, b = at[2] - h, t = at[2] + h }
+	end
+	if ring then
+		for side, way in pairs({ LEFT = -1, RIGHT = 1 }) do
+			local from, to, _, y, high = ringOf(settings, settings.barRows, side)
+			local x = settings.overlayOffsetX or 0
+			y = y + (settings.overlayOffsetY or 0) - BAR_DOWN * scale -- (where bars are level)
+			boxes[#boxes + 1] = { l = x + math.min(way * from, way * to), r = x + math.max(way * from, way * to), b = y - high, t = y + high }
+		end
+	end
+	return { boxes = boxes, gap = BAR_GAP * scale }
+end
+
+-- A bar goes to that side of the group, as far from its middle as it was. One that was moved there already stays.
+function Parser.flipPlace(settings, id, to)
+	local at, middle = settings.ownPlaces[id], settings.overlayOffsetX or 0
+	if not at then return end
+	local away = math.abs(at.x - middle)
+	at.x = middle + (to == "RIGHT" and away or -away)
 end
 
 -- Pure session proc analytics helpers.

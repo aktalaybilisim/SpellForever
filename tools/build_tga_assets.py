@@ -1,6 +1,6 @@
 """Converts all 20 hand-painted Warcraft-style Spell Forever overlay master artworks
-into WoW-ready power-of-two 32-bit uncompressed BGRA .tga textures with clean
-black-screen alpha extraction, plus generates visual showcase galleries.
+into WoW-ready power-of-two 32-bit uncompressed BGRA .tga textures, as full and bright
+as the game's own pictures, plus generates visual showcase galleries.
 
     python tools/build_tga_assets.py
 
@@ -78,19 +78,6 @@ def write_tga(path, image):
         f.write(bytes(header) + Image.merge("RGBA", (b, g, r, a)).tobytes())
 
 
-def boost_vibrancy(rgb, alpha, sat_boost=1.32, contrast=1.12, tint=None, tint_strength=0.0):
-    """Enhances color saturation and contrast so overlays stay vivid over bright terrain (e.g. Tanaris sand)."""
-    lum = (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2])[..., None]
-    out = lum + (rgb - lum) * sat_boost
-    if tint is not None and tint_strength > 0:
-        t = np.array(tint, dtype=np.float32).reshape((1, 1, 3))
-        out = out * (1.0 - tint_strength) + (out * 0.55 + lum * 0.65) * t * tint_strength
-    out = np.clip((out - 0.5) * contrast + 0.5, 0.0, 1.0)
-    # Stronger core alpha so bright sky/sand does not wash out midtones
-    alpha_out = np.clip(np.power(alpha, 0.72), 0.0, 1.0)
-    return np.where(alpha_out[..., None] > 0.002, out, 0.0), alpha_out
-
-
 def write_drain_masks():
     """Generates clean 64x64 soft-edge Mask_V.tga (vertical drain) and Mask_H.tga (horizontal drain)
     for Blizzard's native AuraContainer StatusBar + MaskTexture real-time countdown animation."""
@@ -127,58 +114,97 @@ def write_drain_masks():
     write_tga(os.path.join(OUT_DIR, "Timer_Pill.tga"), Image.fromarray(pill, "RGBA"))
 
 
-def extract_black_keyed_rgba(img_rgb, target_size, name=""):
-    arr = np.asarray(img_rgb.convert("RGB"), dtype=np.float32) / 255.0
-    mx = np.max(arr, axis=-1)
+def box(a, r, axis):
+    """The mean of 2r + 1 values along an axis"""
+    n = 2 * r + 1
+    pad = [(0, 0)] * a.ndim
+    pad[axis] = (r + 1, r)
+    c = np.cumsum(np.pad(a, pad), axis=axis, dtype=np.float64)
+    return ((np.take(c, range(n, c.shape[axis]), axis=axis) - np.take(c, range(0, c.shape[axis] - n), axis=axis)) / n).astype(np.float32)
 
-    mask = mx > 0.045
-    ys, xs = np.where(mask)
-    if len(xs) > 0 and len(ys) > 0:
-        h0, w0 = arr.shape[:2]
-        pad_x = max(8, int((xs.max() - xs.min()) * 0.06))
-        pad_y = max(8, int((ys.max() - ys.min()) * 0.06))
-        x0 = max(0, int(xs.min()) - pad_x)
-        y0 = max(0, int(ys.min()) - pad_y)
-        x1 = min(w0, int(xs.max()) + pad_x + 1)
-        y1 = min(h0, int(ys.max()) + pad_y + 1)
-        arr = arr[y0:y1, x0:x1]
-        mx = mx[y0:y1, x0:x1]
 
-    alpha_raw = np.clip((mx - 0.03) / 0.36, 0.0, 1.0)
-    alpha = np.power(alpha_raw, 0.78)
+def blur(a, r):
+    for _ in range(3):  # (three boxes: close to a Gaussian)
+        a = box(box(a, r, 0), r, 1)
+    return a
 
-    denom = np.maximum(mx, 0.14)
-    boost = np.minimum(1.0 / denom, 1.90)
-    lift_w = np.clip((0.45 - mx) / 0.40, 0.0, 1.0) * 0.55
-    rgb = np.clip(arr * (1.0 + lift_w[..., None] * (boost[..., None] - 1.0)), 0.0, 1.0)
-    if "Frost" in name and "Frostfire" not in name:
-        rgb, alpha = boost_vibrancy(rgb, alpha, sat_boost=1.65, contrast=1.18, tint=(0.30, 0.86, 1.00), tint_strength=0.42)
-    elif "Holy" in name:
-        rgb, alpha = boost_vibrancy(rgb, alpha, sat_boost=1.42, contrast=1.16, tint=(1.00, 0.86, 0.38), tint_strength=0.22)
-    else:
-        rgb, alpha = boost_vibrancy(rgb, alpha, sat_boost=1.28, contrast=1.12)
 
-    rgba = np.concatenate([rgb * 255.0, alpha[..., None] * 255.0], axis=-1)
-    cropped = Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), "RGBA")
+def sample(arr, sx, sy):
+    h, w = arr.shape[:2]
+    inside = (sx >= 0) & (sx <= w - 1.001) & (sy >= 0) & (sy <= h - 1.001)
+    sx, sy = np.clip(sx, 0, w - 1.001), np.clip(sy, 0, h - 1.001)
+    x, y = sx.astype(int), sy.astype(int)
+    fx, fy = (sx - x)[..., None], (sy - y)[..., None]
+    out = (arr[y, x] * (1 - fx) + arr[y, x + 1] * fx) * (1 - fy) + (arr[y + 1, x] * (1 - fx) + arr[y + 1, x + 1] * fx) * fy
+    return out * inside[..., None]
 
-    tw, th = target_size
-    inner_w = int(tw * 0.90)
-    inner_h = int(th * 0.92)
-    cw, ch = cropped.size
-    scale = min(inner_w / cw, inner_h / ch)
-    nw = max(2, int(round(cw * scale)))
-    nh = max(2, int(round(ch * scale)))
-    resized = cropped.resize((nw, nh), Image.LANCZOS)
 
-    canvas = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
-    canvas.paste(resized, ((tw - nw) // 2, (th - nh) // 2), resized)
+def painted(img):
+    """The painting's light, its nearly black ground taken away"""
+    return np.clip((np.asarray(img.convert("RGB")).astype(np.float32) / 255 - 0.035) / 0.965, 0, 1)
 
-    c_arr = np.asarray(canvas, dtype=np.float32)
-    yy, xx = np.mgrid[0:th, 0:tw].astype(np.float32)
-    fx = np.clip(xx / 4.0, 0.0, 1.0) * np.clip((tw - 1 - xx) / 4.0, 0.0, 1.0)
-    fy = np.clip(yy / 4.0, 0.0, 1.0) * np.clip((th - 1 - yy) / 4.0, 0.0, 1.0)
-    c_arr[..., 3] *= fx * fy
-    return Image.fromarray(np.clip(c_arr, 0, 255).astype(np.uint8), "RGBA")
+
+def full_arc(img, size, wide=0.34):
+    """A side arc, taller, thicker and less bent than it was painted, so that it fills its frame as the game's own do.
+    Twice the size of the texture."""
+    w, h = size[0] * 2, size[1] * 2
+    arr = painted(img)
+    mx = arr.max(-1)
+    ys = np.where((blur(mx, 3) > 0.14).any(1))[0]
+    half, my = (ys.max() - ys.min()) / 2, (ys.max() + ys.min()) / 2
+    xs = np.arange(arr.shape[1])
+    t_row = (np.arange(arr.shape[0]) - my) / half  # -1 at the upper end of the arc, 1 at the lower
+    rows = np.array([y for y in range(ys.min(), ys.max()) if mx[y].max() > 0.25 and abs(t_row[y]) < 0.96])
+    w2 = mx[rows] ** 2
+    cx = (xs * w2).sum(1) / w2.sum(1)
+    sd = np.sqrt((((xs - cx[:, None]) ** 2) * w2).sum(1) / w2.sum(1))
+    middle, thick = np.polyfit(t_row[rows], cx, 4), np.polyfit(t_row[rows], np.log(sd), 4)
+
+    src = 2 * half / (h * 0.88)  # painted pixels for each of ours
+    ty, tx = np.mgrid[0:h, 0:w].astype(np.float32)
+    t = (ty - h / 2) / (h * 0.44)
+    tc = np.clip(t, -1, 1)
+    mid = np.polyval(middle, tc)
+    want = w * wide * 0.25 * (0.42 + 0.58 * np.sqrt(np.clip(1 - tc ** 2, 0, 1)))
+    k = np.clip(want / np.exp(np.polyval(thick, tc)), 0.45 / src, 2.4 / src)
+    start = np.polyval(middle, 0)
+    bow = (np.polyval(middle, np.linspace(-0.95, 0.95, 39)) - start).max()
+    line = w * 0.31 + (mid - start) * (w * 0.36 / max(bow, 1))
+    return sample(arr, mid + (tx - line) / k, t * half + my)
+
+
+def full_crown(img, size):
+    """A picture for above and below: as it was painted, as big as its frame allows. Twice the size of the texture."""
+    w, h = size[0] * 2, size[1] * 2
+    arr = painted(img)
+    ys, xs = np.where(blur(arr.max(-1), 3) > 0.14)
+    sx, sy = (xs.max() - xs.min()) / (w * 0.90), (ys.max() - ys.min()) / (h * 0.86)
+    step = max(sx, sy)
+    ty, tx = np.mgrid[0:h, 0:w].astype(np.float32)
+    # (not more than a quarter taller than it was painted)
+    return sample(arr, (xs.max() + xs.min()) / 2 + (tx - w / 2) * step, (ys.max() + ys.min()) / 2 + (ty - h / 2) * max(sy, step / 1.25))
+
+
+def lit(rgb, size, sat=1.2):
+    """What was painted on black as light: colour and opacity come out of the brightness, with a halo around it"""
+    lum = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
+    rgb = np.clip(lum[..., None] + (rgb - lum[..., None]) * sat, 0, 1)
+    core = 1 - (1 - rgb) ** 1.45
+    both = core + blur(core, 7) * 0.45 + blur(core, 20) * 0.50
+    mx = both.max(-1)
+    alpha = np.clip(mx, 0, 1) ** 0.62
+    color = both / np.maximum(mx, 1e-3)[..., None]
+    color = color * (0.62 + 0.38 * np.clip(core.max(-1) / 0.75, 0, 1))[..., None]  # (some of the painting's own shade stays)
+    white = np.clip((lum - 0.62) / 0.38, 0, 1)[..., None] * 0.5
+    color = color * (1 - white) + white
+    h, w = alpha.shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    alpha = alpha * np.clip(np.minimum.reduce([xx, yy, w - 1 - xx, h - 1 - yy]) / 24, 0, 1)
+    planes = [color[..., i] * alpha for i in range(3)] + [alpha]  # (made smaller with the colour weighted by the opacity)
+    planes = [np.asarray(Image.fromarray(p.astype(np.float32)).resize(size, Image.LANCZOS)) for p in planes]
+    a = np.clip(planes[3], 0, 1)
+    out = np.stack([np.where(a > 0.002, p / np.maximum(a, 1e-3), 0) for p in planes[:3]] + [a], -1)
+    return Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
 
 
 def build_all():
@@ -191,7 +217,7 @@ def build_all():
         if not os.path.exists(src):
             raise FileNotFoundError(f"Missing source art: {src}")
         with Image.open(src) as im:
-            tex = extract_black_keyed_rgba(im, size, name)
+            tex = lit((full_arc if name.startswith("Arc_") else full_crown)(im, size), size)
         write_tga(os.path.join(OUT_DIR, name + ".tga"), tex)
         built[name] = (tex, subtitle, accent)
     write_drain_masks()

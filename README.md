@@ -6,7 +6,7 @@
 
 An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero-taint action bar glow engine, and **Comet Sparkle Mouse Cursor HUD** for World of Warcraft — crafted for **Mage** and **all other Classic/Forever classes**.
 
-**Moved and sized in the game's own Edit Mode:** the proc pictures as one group, the proc strip in a box of its own (`Esc > Edit Mode`).
+**Moved and sized in the game's own Edit Mode:** the proc pictures as one group or each side by itself, the proc strip in a box of its own (`Esc > Edit Mode`).
 
 **Works across clients from one package:**
 
@@ -15,7 +15,7 @@ An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Version 0.1.9. Everything runs inside the game. No external desktop app and no internet connection required.
+Version 0.2.0. Everything runs inside the game. No external desktop app and no internet connection required.
 
 ---
 
@@ -70,17 +70,31 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 |---|---|
 | <p align="center"><img src="media/shot_ui_display.png" alt="Spell Forever Display Settings"></p> | <p align="center"><img src="media/shot_ui_settings.png" alt="Spell Forever General Settings"></p> |
 
-### One Group in the Game's Edit Mode
+### One Group, or Each Picture by Itself, in the Game's Edit Mode
 
 <p align="center"><img src="media/gallery/12_settings.jpg" alt="Spell Forever proc pictures as one box in the game's Edit Mode, with the Size setting"></p>
 
-### 107 Pictures: the Game's Proc Art, Frames for the Buff's Own Icon, and Our Own
+### Shield Bar, Bars, Active Seal and Camera
+
+<p align="center"><img src="media/gallery/13_shield.jpg" alt="See how much of your shield is left"></p>
+
+<p align="center"><img src="media/gallery/14_bars.jpg" alt="Wards and defensives have bars too"></p>
+
+<p align="center"><img src="media/gallery/15_seal.jpg" alt="The active Seal in a frame with its seconds"></p>
+
+<p align="center"><img src="media/gallery/16_camera.jpg" alt="Pictures and bars that follow the camera"></p>
+
+### 110 Pictures: the Game's Proc Art, Frames for the Buff's Own Icon, and Our Own
 
 <p align="center"><img src="media/gallery/08_pictures.jpg" alt="Spell Forever pictures: the game's own proc art and its frames with the buff's icon in them"></p>
 
 ### 1-Click Class & Talent Spec Sets (Mage Frost / Fire / Arcane / Frostfire + All Classes)
 
 <p align="center"><img src="media/spec_sets_gallery.png" alt="Spell Forever Class and Spec Sets"></p>
+
+Every class also has one set for the whole class, made of the game's own proc pictures (WoW Forever):
+
+<p align="center"><img src="media/class_sets.jpg" alt="Spell Forever class sets: Rune, Blood, Night, Doom, Void, Eclipse, Elements, Flame Sword and Arrow"></p>
 
 ### Mouse Cursor HUD & Comet Sparkle Studio Previews
 
@@ -90,8 +104,8 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 
 ## Features
 
-- **107 Selectable Pictures in a 5-Tab Visual Picker (Any Class -> Any Skill):**
-  - **59 Authentic Organic In-Game Blizzard Overlays** (35 Side Arcs + 24 Top/Bottom Arches loaded directly from WoW Forever's embedded `FileDataID`s with automatic local `.tga` fallback on Classic Era 1.15).
+- **110 Selectable Pictures in a 5-Tab Visual Picker (Any Class -> Any Skill):**
+  - **62 Authentic Organic In-Game Blizzard Overlays** (37 Side Arcs + 25 Top/Bottom Arches loaded directly from WoW Forever's embedded `FileDataID`s with automatic local `.tga` fallback on Classic Era 1.15).
   - **25 of the Game's Extra Button Frames with the Buff's Own Icon in Them** (top or bottom; 18 of them on Classic Era 1.15 too).
   - **23 Custom Spell Forever VFX** (13 Vertical Side Arcs + 10 Creative Top/Bottom VFX including *Glacial Shatter Crest*, *Phoenix Solar Wings*, *Dalaran Astral Astrolabe*, *Frostfire Elemental Vortex*, *Crimson Reaper Blades*, *Seraphim Sunburst Halo*, *Emerald Spirit Wind*, *Cosmic Void Rift Eye*, *Maelstrom Lightning Arc*, and *Spectral Dragon Horns*).
   - Click any skill's **Skill Art** button to browse all the cards visually, preview live on screen, and auto-protect aspect ratios so horizontal and vertical art never stretches or squishes.
@@ -100,14 +114,19 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
   - **Real-Time Draining Duration Mask (`Mask_V` / `Mask_H`):** Overlays smoothly drain proportionally as remaining duration ticks down.
   - **Dimmed Spent-Stack Silhouette (2 -> 1 Stacks):** On 2-charge procs like *Fingers of Frost*, both sides light brightly at 2 stacks; spending 1 stack dims the spent side into a clean faded silhouette (`~34%`) instead of vanishing abruptly, while the remaining stack stays bright until spent.
   - **Secret-Safe `Hot Streak` & `Maelstrom Weapon` Detection:** Tracks *Hot Streak* via cast-time ratio (`Pyroblast` vs `Fireball`) and 5-stack *Maelstrom Weapon* via instant/zero-cost spell checks even in locked combat.
-- **Hide Duplicate Blizzard Cooldown Manager Icons:** Automatically fades Blizzard's `BuffIconCooldownViewer` / `BuffBarCooldownViewer` via zero-taint `SetAlpha(0)` while Spell Forever is active (restores immediately when Edit Mode opens or disabled; toggleable in **Display**).
+- **No Double Proc Icons:** On WoW Forever the game's own Cooldown Manager icons show your procs, and Spell Forever does not draw them again. **Display > Proc Icons** switches to the Spell Forever strip (the game's icons are hidden then) or turns both off. Classic Era has no Cooldown Manager, so the strip is used there.
 - **Concentric Spaced Multi-Layer Layout, Crisp Countdown Timers & 1-Click Spec Sets:** Multiple simultaneous side procs sit side-by-side in spaced concentric rings (`LEFT_1..3` / `RIGHT_1..3`) and stacked crowns (`TOP_1..2` / `BOTTOM_1..2`) without stealing each other's slots, with alternating Left/Right badge placement so simultaneous side timers never collide. Bold `FRIZQT__` countdown timers with a soft-feathered dark `Timer_Pill` halo and live **Timer Size** (`14px`–`40px`) stepper on the **Display** tab keep every second readable over any terrain. Every class also gets 1-click Spec Sets (*Frost*, *Fire*, *Arcane*, *Frostfire*, *Arms*, *Fury*, *Prot*, etc.) with distinct art per skill.
 - **Stance-Aware Reactive & Execute Windows:** Tracks `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) and `UNIT_SPELLCAST_SUCCEEDED` (never registers restricted `COMBAT_LOG_EVENT_UNFILTERED`) for exact 5-second windows on *Overpower*, *Revenge*, *Riposte*, *Counterattack*, and *Mongoose Bite* — including *Battle Stance* / *Defensive Stance* hints.
 - **Lightweight Universal Zero-Taint Action Bar Glow Engine (All Bar UIs + Native Secret-Safe Combat Glows):** 6 selectable animated glow styles made of the game's own art (`WoW Proc Glow`, `WoW Soft Aura`, `WoW Autocast`, `WoW Alt Proc`, `WoW Classic Ants`, `WoW Button Flash`), with a small colored dot for each proc when several want the same button, automatically discovering buttons across **Blizzard**, **ElvUI**, **Bartender4**, **Dominos**, **FlareUI**, **DragonflightUI**, **Tukui**, **NDui**, **AzeriteUI**, **GW2_UI**, **ConsolePort**, **Neuron**, **Masque**-skinned bars, and conditional/ranked **Macros** (`[@mouseover,harm]`, `(Rank X)`, multi-clause `;`, `/use 13`). Powered natively inside `AuraContainer` on WoW Forever 1.60 so even secret target debuffs like **Frost Nova** / **Frostbite** immediately light up *Ice Lance*, *Cone of Cold*, *Deep Freeze*, and *Frostfire Bolt* on the very first cast in combat (including **Glow Only** mode) — anchored strictly to `UIParent`, never touching secure buttons, with zero FPS hit.
-- **Placed in the Game's Edit Mode:** `Esc > Edit Mode`, then click the **Spell Forever** box. All proc pictures and their countdowns move and grow as one group; the Active Proc Strip has a box of its own (place, size, left / center / right), and so has each Buff Icon frame (place, size). All snap to the grid, the middle of the screen and other frames, show examples while you place them, and keep a place for each Edit Mode layout.
+- **Placed in the Game's Edit Mode:** `Esc > Edit Mode`, then click the **Spell Forever** box. All proc pictures and their countdowns move and grow as one group, and the left, right, top and bottom ones each have a box too (place, size): left and right go together, with `Shift` held one alone. **Side pictures** puts the procs of both sides on one side only; *Fingers of Frost* then has both its pictures there, with `2/2` and `1/2` under them. **Lock everything together** leaves one box that moves it all. The Active Proc Strip, when it is switched on, has a box of its own (place, size, left / center / right), and so have the Shield Bar and every other bar (place, size, left / right) and each Buff Icon frame (place, size). All snap to the grid, the middle of the screen and other frames, the bars of a side go together (hold `Shift` to drag one alone), show examples while you place them, and keep a place for each Edit Mode layout.
+- **Follows the Camera:** As the camera comes near, the pictures and bars grow with your character and move outward instead of lying over it. Indoors, where walls push the camera nearer, they are somewhat further out from the start. On a mount they stand higher, above its body. The settings are in the box of the proc pictures in Edit Mode.
+- **Frames With an Icon:** the countdown stands in the buff's icon, with the game's cooldown shadow running over it. When the buff ends the frame goes with a star, a burst, by shrinking, by going out and dropping, or softly: **Edit Mode > End effect**.
+- **Shield Bar (WoW Forever):** A picture next to your character empties as your absorb shield is used up, with the amount left under it, in a fight too. On for Mage (a full *Ice Barrier* is 100%, with or without a *Fire Ward* or *Frost Ward* on top; a ward alone shows only in its own bar) and Priest (*Power Word: Shield*); every other class can switch it on in **Bars** for any absorb shield on it. **Time under them** in **Bars** adds the seconds that are left; if the game's Cooldown Manager is off, the shield's icon is there with them. With a ward up too, each bar shows its own amount.
+- **Bars for Single Buffs:** More bars of the same kind for what your class lives by: *Fire Ward*, *Frost Ward*, *Mana Shield* and *Ice Block* (Mage), *Inner Fire* (Priest), *Holy Shield* and *Divine Shield* (Paladin), *Lightning Shield* and *Earth Shield* (Shaman), *Shield Block* and *Shield Wall* (Warrior), *Evasion* (Rogue), *Barkskin* and *Frenzied Regeneration* (Druid), *Deterrence* (Hunter). They empty with the time or the charges that are left. On WoW Forever the two wards show how much they still absorb, in a fight too: a *Fire Ward* goes down only with Fire and a *Frost Ward* only with Frost, everything else comes off the *Ice Barrier*. Where both could take a hit, the one you cast first is used first.
+- **Bars Tab:** A switch, a picture and a side for every bar of your class. The numbers can be switched off, and so can the icons that stand in when the game's Cooldown Manager is off. The bars of a side stand in a row with a fixed gap: the first one that comes up is next to your character, the next one behind it. When one ends, those behind it close up, and cast again it has its place back. The proc pictures leave room for two bars on each side. **Line up on both sides** puts both rows as far from your character. Each bar has a box of its own in Edit Mode.
 - **Active Proc Strip, Live Buff Catcher & Session Analytics:** Crisp pixel-preset Active Proc Strip (`Small` / `Medium` / `Large`), 1-click Live Buff Catcher for custom WoW Forever procs/trinkets (picture and slot can be changed at any time after adding), and Session Proc Reaction Analytics (fired, used, expired, efficiency %, avg reaction time).
 - **Soft, Silky Animations & 100% Frozen Previews (`/sf ss`):** Smooth, slow-breathing animations across overlays, Mouse HUD, comet trails, and button glows, plus soft-feathered drain masks (`Mask_V` / `Mask_H`). Every preview mode (*Live Preview*, *Spec Set*, single-spell *Test*, *Visual Picker*, `/sf test`, `/sf ss`) stays 100% full and frozen until you stop it or enter combat, with a 1-click toggle for looping drain preview.
-- **Forever Family UI + Bilingual EN/TR:** Native Blizzard portrait-framed 6-tab window (`Spells`, `Mouse HUD`, `Custom`, `Display`, `Stats`, `Settings`), draggable Minimap medallion (`Shift` + left-click hides it, `/sf minimap` brings it back), Addon Compartment, `Esc > Options > AddOns` entry, and full English & Turkish interface (`/sf lang tr` | `/sf lang en`, `/sf harf` for custom fonts).
+- **Forever Family UI + Bilingual EN/TR:** Native Blizzard portrait-framed 7-tab window (`Spells`, `Mouse HUD`, `Custom`, `Display`, `Bars`, `Stats`, `Settings`), draggable Minimap medallion (`Shift` + left-click hides it, `/sf minimap` brings it back), Addon Compartment, `Esc > Options > AddOns` entry, and full English & Turkish interface (`/sf lang tr` | `/sf lang en`, `/sf harf` for custom fonts).
 
 ---
 
@@ -137,7 +156,7 @@ Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic E
 | **Priest (4)** | Searing Light / Holy Purpose (`1284536`), Inner Focus (`14751`), Blackout target stun (`15269`), Focused Casting / Martyrdom (`27828`/`14743`) |
 | **Druid (4)** | Eclipse Starfire (`408255`), Clearcasting / Omen of Clarity (`16870`), Nature's Grace (`16886`), 5 Combo Points Cat (`22568`) |
 | **Shaman (6)** | Maelstrom Weapon 5 stacks (`408505`), Stormstrike target debuff (+20% Nature, `17364`), Flame Shock -> Lava Burst (opt-in), Elemental Mastery / Nature's Swiftness (`16166`/`16188`), Elemental Focus Clearcasting (`16246`), Eye of the Storm (`29063`) |
-| **Paladin (5)** | Hammer of Wrath (`<20%`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3-stack Echo (`1311703`/`1311701`/`1311704`/`1311705`), Divine Favor (`20216`), Exorcism (Undead/Demon) |
+| **Paladin (5 + Seal)** | Hammer of Wrath (`<20%`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3-stack Echo (`1311703`/`1311701`/`1311704`/`1311705`), Divine Favor (`20216`), Exorcism (Undead/Demon). *Active Seal* (off until you tick it): whichever Seal is on you, its icon in a frame with its seconds |
 | **Hunter (3)** | Counterattack (5s parry window), Mongoose Bite (dodge / Expose Prey), Rapid Killing / Quick Shots (`415407`/`6150`) |
 | **All / Enchants (5+)** | Elune's Light (`460001`), Revelation Weapon Enchant (`1248808`+), Insight Weapon Enchant (`1299796`), Bloodlust / Heroism (`2825`/`32182`), Holy Strength Crusader (`20007`), plus unlimited 1-click Live Buff Catcher & custom rules |
 
@@ -181,7 +200,7 @@ Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic E
 
 - Never registers restricted `COMBAT_LOG_EVENT_UNFILTERED`, never calls Blizzard's `ActionButton_ShowOverlayGlow`, and never parents frames to or writes fields onto Blizzard's secure action buttons.
 - Action bar glows live under a non-secure `UIParent` root positioned strictly by read-only `GetCenter()` / `GetWidth()` / `GetHeight()` coordinates.
-- On WoW Forever 1.60, uses Blizzard's official `Blizzard_AuraContainer` API for secret-safe combat overlays and only fades Blizzard's duplicate Cooldown Manager viewers via safe `SetAlpha(0)` (never `:Hide()`).
+- On WoW Forever 1.60, uses Blizzard's official `Blizzard_AuraContainer` API for secret-safe combat overlays and leaves Blizzard's Cooldown Manager viewers alone; only if you choose the Spell Forever strip or no icons are they faded via safe `SetAlpha(0)` (never `:Hide()`).
 - All overlays, glows, and Mouse HUD frames are click-through (`EnableMouse(false)`), stop `OnUpdate` whenever idle (`0 CPU`), guard all values with `issecretvalue` / `canaccessvalue`, and log any `ADDON_ACTION_BLOCKED` / `ADDON_ACTION_FORBIDDEN` event to `/sf log`.
 
 ---

@@ -135,7 +135,12 @@ local function createSlotFrame(slotKey, own)
 	f.ghostTex = ghostTex
 
 	-- The buff's own icon, behind the hole of its frame
-	if own then f.buffIcon = f:CreateTexture(nil, "BORDER") end
+	if own then
+		f.buffIcon = f:CreateTexture(nil, "BORDER")
+		local ok, cd = pcall(ns.newIconSwipe, f)
+		f.swipe = ok and cd or nil
+		f:SetFrameStrata(ns.ICON_FRAME_STRATA)
+	end
 
 	-- Primary active energy arc (drains smoothly as remaining duration shrinks!)
 	local tex = f:CreateTexture(nil, "ARTWORK")
@@ -203,6 +208,8 @@ local function createSlotFrame(slotKey, own)
 	hint:SetFontObject(F_HINT)
 	badge.hint = hint
 
+	-- (what its end draws on: ns.drawEnd)
+	f.ending = { frame = f, tex = f.tex, icon = f.buffIcon, upright = own ~= nil }
 	f:Hide()
 	return f
 end
@@ -242,7 +249,7 @@ local function layoutBadge(f)
 	badge.timerBg:ClearAllPoints()
 	badge.timerBg:SetPoint("TOPLEFT", badge.timer, "TOPLEFT", -10 * g, 4 * g)
 	badge.timerBg:SetPoint("BOTTOMRIGHT", badge.timer, "BOTTOMRIGHT", 10 * g, -4 * g)
-	layoutLabels(badge, true)
+	layoutLabels(badge, not f.own)
 end
 
 local function placeGroup(x, y)
@@ -259,14 +266,50 @@ local function placeOwn(f)
 	f:SetSize(w, h)
 	f.baseW, f.baseH = w, h
 	f:ClearAllPoints()
-	if placed then
-		f:SetPoint("CENTER", UIParent, "CENTER", x, y)
+	local rule = ns.RULE_BY_ID and ns.RULE_BY_ID[f.own]
+	if rule and rule.kept then -- (it stands still when the camera comes near: AuraEngine.lua, placeKept)
+		if f:GetParent() ~= UIParent then
+			f:SetParent(UIParent)
+			f:SetFrameStrata(ns.ICON_FRAME_STRATA)
+		end
+		if placed then
+			f:SetPoint("CENTER", UIParent, "CENTER", x, y)
+		else
+			f:SetPoint("CENTER", group, "CENTER", x - (s.overlayOffsetX or 0), y - (s.overlayOffsetY or 0))
+		end
+	elseif placed then
+		f:SetPoint("CENTER", ns.Camera.view(), "CENTER", x, y)
 	else
-		f:SetPoint("CENTER", group, "CENTER", x - (s.overlayOffsetX or 0), y - (s.overlayOffsetY or 0))
+		f:SetPoint("CENTER", ns.Camera.middle(), "CENTER", x - (s.overlayOffsetX or 0), y - (s.overlayOffsetY or 0))
 	end
 	ns.placeBuffIcon(f.buffIcon, f, w)
 	layoutBadge(f)
-	f.badge:SetScale(size / P.overlaySize(s)) -- (its texts have the group's size)
+	local scale = size / P.overlaySize(s)
+	f.badge:SetScale(scale) -- (its texts have the group's size)
+	-- The countdown stands in the icon, over the game's cooldown shadow
+	f.ending.w, f.ending.h = w, h
+	f.badge.timer:ClearAllPoints()
+	f.badge.timer:SetPoint("CENTER", f, "CENTER", 2.5 * w / 256 / scale, -1.5 * w / 256 / scale)
+	f.timeSize = ns.iconTimeSize(s, w) / scale
+	if f.swipe then ns.placeIconSwipe(f.swipe, f, w) end
+end
+
+-- The countdown of a frame: in its icon the seconds alone, rounded up as the game does; else beside its picture
+local function writeTimer(f, rem, urgent, on)
+	local text = ""
+	if on and f.own then
+		text = type(rem) == "number" and rem > 0 and (rem < 100 and format("%d", math.ceil(rem)) or format("%dm", math.floor(rem / 60 + 0.5))) or ""
+	elseif on then
+		text = formatOverlayTimer(rem)
+	end
+	if f._lastTimerStr == text and f._lastUrg == urgent then return text end
+	f._lastTimerStr, f._lastUrg = text, urgent
+	local timer = f.badge.timer
+	timer:SetFontObject(urgent and F_TIMER_URG or F_TIMER)
+	if f.own then timer:SetFont(NUM_FONT, f.timeSize, "THICKOUTLINE") end
+	timer:SetText(text)
+	f.badge.timerBg:SetShown(text ~= "" and not f.own)
+	return text
 end
 
 local function ownFrame(id, side)
@@ -289,65 +332,49 @@ local function showBox()
 	group:SetShown(editing and currentSettings.enabled ~= false and currentSettings.overlayEnabled ~= false)
 end
 
--- Places the whole group from its one place and one size: nothing in it has a place of its own.
+-- The pictures of one side: the first one with its middle at x, y from the middle of `frame`, the others further out (side
+-- pictures 76 px and 10% taller each, crowns 74 px, so the countdowns never collide)
+local function placeSide(side, frame, x, y, scale)
+	local upright = side == "LEFT" or side == "RIGHT"
+	local out = (side == "LEFT" or side == "BOTTOM") and -1 or 1
+	local gap, first = math.floor((upright and 76 or 74) * scale + 0.5), nil
+	for k = 1, upright and 3 or 2 do
+		local mult = 1 + (k - 1) * 0.10
+		local w = math.floor((upright and 118 or 240) * scale * mult + 0.5)
+		local h = math.floor((upright and 236 or 120) * scale * mult + 0.5)
+		local f, deep = slotFrames[side .. "_" .. k], upright and w or h
+		first = first or deep
+		local away = out * ((k - 1) * gap + (deep - first) / 2)
+		f:SetSize(w, h)
+		f.baseW, f.baseH = w, h
+		f:ClearAllPoints()
+		f:SetPoint("CENTER", frame, "CENTER", x + (upright and away or 0), y + (upright and 0 or away))
+		f.badge:SetScale(scale / P.overlaySize(currentSettings)) -- (its texts have the group's size)
+	end
+end
+
+-- Places the whole group: each side where it was put (Parser.picturePlace), from the group's one place and in its size
 local function positionSlots(settings)
 	if not root then return end
 	local s = settings or currentSettings
-	local scale, grow, spread = P.overlaySize(s)
+	local _, grow = P.overlaySize(s)
 	textGrow = grow
 	local timerPx = applyTimerFonts(s)
 
 	placeGroup(s.overlayOffsetX or 0, s.overlayOffsetY or 0)
-
-	-- Concentric side rings: Layer 1 (inner), Layer 2 (+76px outside & +10% taller), Layer 3 (+152px outside & +20% taller)
-	local sideGap = math.floor(76 * scale + 0.5)
-	for k = 1, 3 do
-		local mult = 1.0 + (k - 1) * 0.10
-		local wSide = math.floor(118 * scale * mult + 0.5)
-		local hSide = math.floor(236 * scale * mult + 0.5)
-		local dist = spread * 0.72 + (k - 1) * sideGap
-
-		local lf = slotFrames["LEFT_" .. k]
-		lf:SetSize(wSide, hSide)
-		lf.baseW, lf.baseH = wSide, hSide
-		lf:ClearAllPoints()
-		lf:SetPoint("RIGHT", root, "CENTER", -dist, 0)
-
-		local rf = slotFrames["RIGHT_" .. k]
-		rf:SetSize(wSide, hSide)
-		rf.baseW, rf.baseH = wSide, hSide
-		rf:ClearAllPoints()
-		rf:SetPoint("LEFT", root, "CENTER", dist, 0)
-	end
-
-	-- Stacked Top & Bottom crowns: Layer 1 (inner), Layer 2 (+74px outward so Layer-1 badges never collide)
-	local horizGap = math.floor(74 * scale + 0.5)
-	for k = 1, 2 do
-		local mult = 1.0 + (k - 1) * 0.10
-		local wHoriz = math.floor(240 * scale * mult + 0.5)
-		local hHoriz = math.floor(120 * scale * mult + 0.5)
-		local dist = spread * 0.75 + (k - 1) * horizGap
-
-		local tf = slotFrames["TOP_" .. k]
-		tf:SetSize(wHoriz, hHoriz)
-		tf.baseW, tf.baseH = wHoriz, hHoriz
-		tf:ClearAllPoints()
-		tf:SetPoint("BOTTOM", root, "CENTER", 0, dist)
-
-		local bf = slotFrames["BOTTOM_" .. k]
-		bf:SetSize(wHoriz, hHoriz)
-		bf.baseW, bf.baseH = wHoriz, hHoriz
-		bf:ClearAllPoints()
-		bf:SetPoint("TOP", root, "CENTER", 0, -dist)
-	end
+	for _, side in ipairs({ "LEFT", "RIGHT", "TOP", "BOTTOM" }) do placeSide(side, root, P.picturePlace(s, side)) end
 	for _, key in ipairs(SLOT_KEYS) do layoutBadge(slotFrames[key]) end
 	for _, f in pairs(ownFrames) do placeOwn(f) end
 
-	-- The box is around the inner ring, the four pictures that Edit Mode shows. Outer rings come out of it.
-	local side, top = slotFrames.LEFT_1, slotFrames.TOP_1
-	group:SetSize(
-		2 * math.max(spread * 0.72 + side.baseW, top.baseW / 2),
-		2 * math.max(spread * 0.75 + top.baseH, side.baseH / 2) + timerPx)
+	-- The box is around the four pictures that Edit Mode shows: where they stand at first, or, when it is the only box, where
+	-- they are. Outer rings come out of it.
+	local w, h = 0, 0
+	for _, side in ipairs({ "LEFT", "RIGHT", "TOP", "BOTTOM" }) do
+		local x, y = (s.editLocked and P.picturePlace or P.pictureHome)(s, side)
+		local f = slotFrames[side .. "_1"]
+		w, h = math.max(w, math.abs(x) + f.baseW / 2), math.max(h, math.abs(y) + f.baseH / 2)
+	end
+	group:SetSize(2 * w, 2 * h + timerPx)
 	showBox()
 end
 
@@ -570,6 +597,57 @@ local function applyDrainClip(f, frac, useDrain)
 	end
 end
 
+-- A picture that goes fades out instead of vanishing at once; a frame with an icon goes with the player's effect
+local showing = false -- the last render had something to show
+local stillOn = {}     -- [rule id] of every proc that is on now
+local examplesNow = false
+
+-- Only a proc that is over fades: an example, or a picture that only moves or changes, goes at once
+
+local function leave(f)
+	if f:IsShown() and not f.leaving then
+		f.leaving = GetTime()
+		if f.own then
+			f.badge:Hide()
+			if f.swipe then f.swipe:Hide() end
+		end
+	end
+end
+
+local function stay(f)
+	if f.leaving then ns.clearEnd(f.ending) end
+	f.leaving, f.comesBack = nil, nil
+	f:SetAlpha(1)
+end
+
+local function gone(f)
+	f:Hide()
+	stay(f)
+end
+
+local function dismiss(f)
+	if f.actId and not f.example and not stillOn[f.actId] then leave(f) else gone(f) end
+end
+
+-- Whether one is still fading
+local function fadeLeaving(now)
+	local any = false
+	for _, f in pairs(slotFrames) do
+		if f.leaving then
+			if f:IsShown() and ns.drawEnd(f.ending, now - f.leaving, currentSettings.endEffect) then
+				any = true
+			elseif f.comesBack and f:IsShown() then
+				stay(f) -- (it was only shown in Edit Mode how it goes)
+				f.badge:Show()
+				f._swipeEnd = nil
+			else
+				gone(f)
+			end
+		end
+	end
+	return any
+end
+
 local function onOverlayUpdate(_, elapsed)
 	animTime = animTime + (elapsed or 0.016)
 	local s = currentSettings
@@ -577,10 +655,14 @@ local function onOverlayUpdate(_, elapsed)
 	local now = GetTime()
 	local urgency = s.urgencySeconds or 2.5
 	local useDrain = s.overlayDrain ~= false
+	if not fadeLeaving(now) and not showing then
+		root:SetScript("OnUpdate", nil)
+		return
+	end
 
 	for slotKey, act in pairs(activeSlots) do
 		local f = slotFrames[slotKey]
-		if f and f:IsShown() then
+		if f and f:IsShown() and not f.leaving then
 			local birth = slotBirth[act.id] or slotBirth[slotKey]
 			local age = birth and (now - birth.t) or 1.0
 			local rem = act.remaining or 0
@@ -599,7 +681,7 @@ local function onOverlayUpdate(_, elapsed)
 				end
 			end
 
-			local isSpentDim = (act.spentRight == true and f.side == "RIGHT")
+			local isSpentDim = (act.spentRight == true and act.at == "BOTH" and f.side == "RIGHT")
 			-- (a frame with an icon in it stays whole to the end: it is a thing, not a glow)
 			local slotDrain = (not isSpentDim) and (not act.noDrain) and (not noTimer) and (not f.own) and useDrain
 			applyDrainClip(f, slotDrain and frac or nil, slotDrain)
@@ -623,18 +705,23 @@ local function onOverlayUpdate(_, elapsed)
 				f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.86) * 0.36 * fadeIn))
 			end
 
+			-- The game's cooldown shadow over the icon
+			if f.swipe then
+				local on = useDrain and not noTimer and act.duration and act.duration > 0 and rem > 0
+				local ends = on and (act._expires or "still") or false
+				if f._swipeEnd ~= ends then
+					f._swipeEnd = ends
+					if on then
+						f.swipe:SetCooldown(now + rem - act.duration, act.duration)
+						if act._expires then f.swipe:Resume() else f.swipe:Pause() end -- (an example stands still)
+					end
+					f.swipe:SetShown(on and true or false)
+				end
+			end
+
 			-- Live countdown tick between events (works even when duration == 0!)
 			if f.badge:IsShown() and (not noTimer) and act._expires then
-				if s.showTimer ~= false then
-					local tStr = formatOverlayTimer(rem)
-					if f._lastTimerStr ~= tStr or f._lastUrg ~= act.urgent then
-						f._lastTimerStr = tStr
-						f._lastUrg = act.urgent
-						f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
-						f.badge.timer:SetText(tStr)
-						if f.badge.timerBg then f.badge.timerBg:SetShown(tStr ~= "") end
-					end
-				end
+				if s.showTimer ~= false then writeTimer(f, rem, act.urgent, true) end
 			end
 		end
 	end
@@ -689,9 +776,10 @@ function Overlay.init()
 
 	root = CreateFrame("Frame", "SpellForeverOverlayRoot", UIParent)
 	root:SetSize(4, 4)
-	root:SetPoint("CENTER", group, "CENTER", 0, 0)
+	root:SetPoint("CENTER", ns.Camera.middle(), "CENTER", 0, 0)
 	root:SetFrameStrata("MEDIUM")
 	root:EnableMouse(false)
+	ns.Camera.add(root)
 
 	for _, key in ipairs(SLOT_KEYS) do
 		slotFrames[key] = createSlotFrame(key)
@@ -747,9 +835,21 @@ function Overlay.putBack()
 	if group then placeGroup(placeX, placeY) end
 end
 
+-- Its box in Edit Mode is dragged, and the picture (`id`: a side, or the rule of a frame with an icon) goes with it
+function Overlay.follow(id, box)
+	ns.Camera.stopPreview()
+	if slotFrames[id .. "_1"] then
+		placeSide(id, box, 0, 0, select(3, P.picturePlace(currentSettings, id)))
+	elseif ownFrames[id] then
+		ownFrames[id]:ClearAllPoints()
+		ownFrames[id]:SetPoint("CENTER", box, "CENTER", 0, 0)
+	end
+end
+
 -- One activation's picture, with its countdown and labels, in the frame `f`
 local function showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 	activeSlots[slotKey] = act
+	if f.comesBack and f.actId == act.id then badgedRule[act.id] = true return end
 	local texPath = texForArt(act.art, f.slotKey or act.position)
 	f.ghostTex:SetTexture(texPath)
 	f.tex:SetTexture(texPath)
@@ -761,17 +861,14 @@ local function showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 	if not slotBirth[act.id] then
 		slotBirth[act.id] = { id = act.id, t = now }
 	end
-	f._lastTimerStr = nil
+	f._lastTimerStr, f._swipeEnd = nil, nil
 
 	-- Show clean text badge once per unique activation (never attach splitByStacks badge onto dimmed RIGHT ghost!)
-	local skipDimRight = (act.rule and act.rule.splitByStacks == true and act.position == "BOTH" and f.side == "RIGHT")
+	local skipDimRight = (act.rule and act.rule.splitByStacks == true and act.at == "BOTH" and f.side == "RIGHT")
 	if (not badgedRule[act.id]) and (not skipDimRight) then
 		badgedRule[act.id] = true
 		local noTimer = (act.rule and act.rule.noTimer == true)
-		local tStr = (currentSettings.showTimer ~= false and not noTimer) and formatOverlayTimer(act.remaining) or ""
-		f.badge.timer:SetFontObject(act.urgent and F_TIMER_URG or F_TIMER)
-		f.badge.timer:SetText(tStr)
-		if f.badge.timerBg then f.badge.timerBg:SetShown(tStr ~= "") end
+		local tStr = writeTimer(f, act.remaining, act.urgent, currentSettings.showTimer ~= false and not noTimer)
 
 		local stStr = ""
 		if currentSettings.showStacks ~= false and act.stacks and act.stacks > 0 then
@@ -792,19 +889,33 @@ local function showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 		f.badge.hint:SetText(hintStr)
 
 		-- Re-anchor badge sub-labels cleanly when timer is hidden or has no duration (Execute, Combo Points, etc.)
-		layoutLabels(f.badge, tStr ~= "")
+		layoutLabels(f.badge, tStr ~= "" and not f.own)
 		f.badge:SetShown(tStr ~= "" or stStr ~= "" or kbStr ~= "" or hintStr ~= "")
 	else
 		f.badge:Hide()
 	end
+	stay(f)
+	f.actId, f.example = act.id, examplesNow
 	f:Show()
+end
+
+-- In Edit Mode: how the frames with an icon go, and there they are again
+function Overlay.previewEnd()
+	if not editing then return end
+	for _, f in pairs(ownFrames) do
+		if f:IsShown() then
+			stay(f)
+			leave(f)
+			f.comesBack = true
+		end
+	end
 end
 
 local function hideOwnFrames(all)
 	for id, f in pairs(ownFrames) do
 		if all or not activeSlots[id] then
 			slotBirth[id] = nil
-			f:Hide()
+			if all then gone(f) else dismiss(f) end
 		end
 	end
 end
@@ -820,7 +931,10 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, examples)
 	end
 	activeList = activations or {}
 	local pictures = examples or activeList
-	local tiles = examples and examples.strip or activeList
+	local tiles = examples and examples.strip or P.procsOf(activeList)
+	examplesNow = examples ~= nil or isTestMode == true -- (a preview goes at once too)
+	wipe(stillOn)
+	for i = 1, #activeList do stillOn[activeList[i].id] = true end
 	local now = GetTime()
 
 	-- Attach live expiry timestamp for smooth 60fps countdown ticks between events (unless frozen for screenshots!)
@@ -837,6 +951,7 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, examples)
 	wipe(activeSlots)
 	local anyVisual = false
 	if currentSettings.overlayEnabled ~= false and #pictures > 0 then
+		for i = 1, #pictures do pictures[i].at = P.sideOf(currentSettings, pictures[i].position) end
 		local assigned = P.assignSlots(pictures, ns.isIconFrame)
 		local badgedRule = {}
 		for i = 1, #pictures do
@@ -856,7 +971,7 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, examples)
 				anyVisual = true
 				showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 			else
-				f:Hide()
+				dismiss(f)
 			end
 		end
 		-- Prune slotBirth entries for rules that are no longer shown in any slot
@@ -866,16 +981,17 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, examples)
 			end
 		end
 	else
+		local off = currentSettings.overlayEnabled == false -- (the last proc is over: it fades like the others)
 		for _, slotKey in ipairs(SLOT_KEYS) do
-			slotFrames[slotKey]:Hide()
+			if off then gone(slotFrames[slotKey]) else dismiss(slotFrames[slotKey]) end
 		end
 		wipe(slotBirth)
-		hideOwnFrames(true)
+		hideOwnFrames(off)
 	end
 
 	-- 2. Active Proc Strip
 	-- In Edit Mode it is always there, or its box would come and go
-	local showStrip = currentSettings.stripEnabled ~= false
+	local showStrip = ns.Core.procIcons() == "own"
 		and (#tiles > 0 or isTestMode or (editing and currentSettings.enabled ~= false))
 	if showStrip then
 		local count = math.min(#tiles, STRIP_MAX)
@@ -933,8 +1049,9 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, examples)
 		strip:Hide()
 	end
 
-	-- Only run OnUpdate when visuals are on screen!
-	if anyVisual then
+	-- Only run OnUpdate when visuals are on screen, or fading out
+	showing = anyVisual
+	if anyVisual or fadeLeaving(now) then
 		root:SetScript("OnUpdate", onOverlayUpdate)
 		onOverlayUpdate(root, 0)
 	else
@@ -945,10 +1062,10 @@ end
 function Overlay.getVisibleSlotCount()
 	local n = 0
 	for _, key in ipairs(SLOT_KEYS) do
-		if slotFrames[key] and slotFrames[key]:IsShown() then n = n + 1 end
+		if slotFrames[key] and slotFrames[key]:IsShown() and not slotFrames[key].leaving then n = n + 1 end
 	end
 	for _, f in pairs(ownFrames) do
-		if f:IsShown() then n = n + 1 end
+		if f:IsShown() and not f.leaving then n = n + 1 end
 	end
 	return n
 end

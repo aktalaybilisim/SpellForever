@@ -3,6 +3,11 @@ local L = ns.L
 local T = ns.T
 local P = ns.Parser
 
+-- Updated while the game runs: /reload loads the files it knew when it started, so not a new one. The rest works without it.
+for _, name in ipairs({ "Shield", "Bars" }) do
+	ns[name] = ns[name] or setmetatable({}, { __index = function() return function() end end })
+end
+
 local Core = {}
 ns.Core = Core
 
@@ -221,7 +226,7 @@ local function scanUnitAuras(unit, filter)
 	local secretSkipped = 0
 	if not UnitExists or not UnitExists(unit) then return out, 0 end
 
-	local function pushAura(name, icon, stacks, dur, exp, sid, isMine)
+	local function pushAura(name, icon, stacks, dur, exp, sid, isMine, amount, instance)
 		-- CRITICAL: ALWAYS check isSecret() BEFORE type(), ~=, or > so WoW Forever 1.60 / Midnight secret primitives never throw!
 		local okName = (not isSecret(name)) and type(name) == "string" and name ~= ""
 		local okSid = (not isSecret(sid)) and type(sid) == "number" and sid > 0
@@ -237,7 +242,18 @@ local function scanUnitAuras(unit, filter)
 			expirationTime = (not isSecret(exp) and type(exp) == "number") and exp or 0,
 			spellId = okSid and sid or nil,
 			isMine = isMine,
+			amount = amount,
+			instance = (not isSecret(instance) and type(instance) == "number") and instance or nil, -- (counts up as they come)
 		}
+	end
+
+	-- What a shield still absorbs (not on Classic Era, and not Mana Shield's)
+	local function extractAmount(data)
+		local points = data.points
+		if isSecret(points) or type(points) ~= "table" then return nil end
+		local n = points[1]
+		if isSecret(n) or type(n) ~= "number" or n <= 0 then return nil end
+		return math.floor(n + 0.5)
 	end
 
 	local function extractSid(data)
@@ -266,7 +282,7 @@ local function scanUnitAuras(unit, filter)
 			elseif not data then
 				break
 			else
-				pushAura(data.name, data.icon, data.applications, data.duration, data.expirationTime, extractSid(data), extractIsMine(data))
+				pushAura(data.name, data.icon, data.applications, data.duration, data.expirationTime, extractSid(data), extractIsMine(data), extractAmount(data), data.auraInstanceID)
 			end
 		end
 	end
@@ -283,7 +299,7 @@ local function scanUnitAuras(unit, filter)
 				elseif not data then
 					break
 				else
-					pushAura(data.name, data.icon, data.applications, data.duration, data.expirationTime, extractSid(data), extractIsMine(data))
+					pushAura(data.name, data.icon, data.applications, data.duration, data.expirationTime, extractSid(data), extractIsMine(data), extractAmount(data), data.auraInstanceID)
 				end
 			end
 		end
@@ -562,7 +578,18 @@ local function readCdmItemExtras(item)
 	return stacks, icon, cdStart, cdDur
 end
 
--- Safely hides Blizzard's duplicate Cooldown Manager proc icons via SetAlpha(0) ONLY outside combat lockdown
+local function gameIconsOn()
+	return C_CooldownViewer and (not GetCVarBool or GetCVarBool("cooldownViewerEnabled")) and true or false
+end
+
+-- Whose icons show the procs that are up: never the game's and ours at once. "game", "own" or "off".
+function Core.procIcons()
+	local choice = db and db.procIcons
+	if choice == "game" and not (gameIconsOn() and _G.BuffIconCooldownViewer) then return "own" end
+	return choice
+end
+
+-- Safely hides Blizzard's Cooldown Manager proc icons via SetAlpha(0) ONLY outside combat lockdown
 -- (zero taint, preserves original alpha, restores on Edit Mode or disable, queues safely if triggered in combat!).
 function Core.syncBlizzardCdmVisibility()
 	if not db then return end
@@ -581,7 +608,7 @@ function Core.syncBlizzardCdmVisibility()
 		end)
 	end
 	local inEditMode = EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() or false
-	local wantHide = (db.enabled ~= false) and (db.overlayEnabled ~= false) and (db.hideBlizzardCdm ~= false) and (not inEditMode)
+	local wantHide = (db.enabled ~= false) and db.procIcons ~= "game" and (not inEditMode)
 	for _, viewerName in ipairs(CDM_VIEWERS) do
 		local viewer = _G[viewerName]
 		if viewer and viewer.SetAlpha then
@@ -608,23 +635,16 @@ local function readCooldownManagerProcs(readOnly)
 	if not readOnly then
 		Core.syncBlizzardCdmVisibility()
 	end
-	local enabled = C_CooldownViewer and (not GetCVarBool or GetCVarBool("cooldownViewerEnabled"))
-	if not enabled then
+	if not gameIconsOn() then
 		if not readOnly then wipe(cdmActiveRules) end
 		return readOnly and nextMap or cdmActiveRules
 	end
 
-	local hiddenByUs = false
 	local function visitItem(item)
 		if isSecret(item) or not item then return end
 		if item.IsShown then
 			local okS, shown = pcall(item.IsShown, item)
 			if okS and (not isSecret(shown)) and (not shown) then return end
-		end
-		if hiddenByUs and not db.cdmNoticeShown and isCdmItemActive(item) then
-			db.cdmNoticeShown = true
-			Print(L("Oyunun kendi buff takip ikonlarını (Cooldown Manager) gizledim: aynı buff iki kez görünmesin. Geri getirmek için: /sf, Görünüm sekmesi, \"Blizzard Cooldown Manager ikonlarını gizle\" kutusunu kapat.",
-				"The game's own tracked buff icons (Cooldown Manager) are hidden, so that no buff shows twice. To bring them back: /sf, Display tab, untick \"Hide Blizzard Cooldown Manager icons\"."))
 		end
 		local cid = item.cooldownID
 		if not isSecret(cid) and type(cid) == "number" then
@@ -685,7 +705,6 @@ local function readCooldownManagerProcs(readOnly)
 				local okVS, vs = pcall(viewer.IsShown, viewer)
 				vShown = okVS and (not isSecret(vs)) and vs and true or false
 			end
-			hiddenByUs = (not readOnly) and cdmHiddenByUs[viewer] ~= nil
 			if vShown then
 				local pool = viewer.itemFramePool
 				if pool and pool.EnumerateActive then
@@ -1210,6 +1229,11 @@ end
 
 -- `lock`: "hidden" or "readable" on the pass where the game starts or stops hiding auras from addons (WoW Forever, at the
 -- start and end of a fight). What leaves or enters the list then did not end or begin, the addon only lost or regained sight.
+local function countProc(id, ...)
+	local rule = ns.RULE_BY_ID[id]
+	if not (rule and rule.kept) then P.recordStat(sessionStats, id, ...) end
+end
+
 local function updateProcAnalytics(activations, lock)
 	if testMode or singlePreviewId then return end
 	local t = now()
@@ -1223,7 +1247,7 @@ local function updateProcAnalytics(activations, lock)
 		if not prev then
 			-- Newly triggered proc!
 			if lock ~= "readable" then
-				P.recordStat(sessionStats, act.id, displayName, "fired")
+				countProc(act.id, displayName, "fired")
 				Core.playSound(act.sound)
 			end
 			nextMap[act.id] = { triggeredAt = act.triggeredAt or t, expires = expAt, name = displayName }
@@ -1247,10 +1271,10 @@ local function updateProcAnalytics(activations, lock)
 			end
 		elseif not nextMap[id] then
 			if prev.expires and (prev.expires - t) <= 0.45 then
-				P.recordStat(sessionStats, id, prev.name, "expired")
+				countProc(id, prev.name, "expired")
 			else
 				-- Consumed before natural expiry -> counts as used with reaction time!
-				P.recordStat(sessionStats, id, prev.name, "used", t - (prev.triggeredAt or t))
+				countProc(id, prev.name, "used", t - (prev.triggeredAt or t))
 			end
 		end
 	end
@@ -1338,7 +1362,11 @@ local function refreshAuras(t)
 		markAurasDirty()
 		switched = locked and "hidden" or "readable"
 	end
-	if refreshPlayerAuras(t) then recordRecentAuras(auraCache.buffs, auraCache.debuffs, lastAuraSecretCount) end
+	if refreshPlayerAuras(t) then
+		recordRecentAuras(auraCache.buffs, auraCache.debuffs, lastAuraSecretCount)
+		ns.Shield.onAuras(auraCache.buffs, not locked)
+		ns.Bars.onAuras(auraCache.buffs, not locked)
+	end
 	return switched
 end
 
@@ -1466,9 +1494,17 @@ function Core.evaluate(forceCombat)
 	if ns.Overlay and ns.Overlay.render then
 		ns.Overlay.render(activations, db, keybindOf, isPreview, examples)
 	end
+	local bars, whose = nil, testMode and previewClass and previewClass ~= "ALL" and previewClass or playerClass
+	if testMode or examples then
+		bars = "example"
+	elseif db.enabled ~= false and not isPreview and (inCombat or not db.combatOnly) then
+		bars = "live"
+	end
+	ns.Shield.render(bars, whose)
+	ns.Bars.render(bars, whose)
 	if ns.CursorHUD and ns.CursorHUD.render then
 		local mousePreview = isPreview or ((not inCombat) and ns.UI and ns.UI.isMouseTabOpen and ns.UI.isMouseTabOpen()) or false
-		ns.CursorHUD.render(activations, db, playerClass, inCombat, mousePreview)
+		ns.CursorHUD.render(P.procsOf(activations), db, playerClass, inCombat, mousePreview)
 	end
 	if ns.Glow and ns.Glow.apply then
 		ns.Glow.apply(activations, db, resolvedGlowNames)
@@ -1497,12 +1533,16 @@ function Core.changed()
 		singlePreviewId = nil
 		if ns.UI and ns.UI.onPreviewEnded then ns.UI.onPreviewEnded() end
 	end
+	ns.Bars.recount(db)
+	ns.Camera.applySettings(db)
 	if ns.Overlay and ns.Overlay.applySettings then
 		ns.Overlay.applySettings(db)
 	end
+	ns.Shield.applySettings(db)
 	if ns.AuraEngine and ns.AuraEngine.applySettings then
 		ns.AuraEngine.applySettings(db)
 	end
+	ns.Bars.applySettings(db)
 	if ns.EditMode and ns.EditMode.changed then ns.EditMode.changed() end
 	if editExamples then editExamples = buildEditExamples() end -- (another picture may have been chosen)
 	Core.syncBlizzardCdmVisibility()
@@ -1514,7 +1554,10 @@ end
 -- The game's Edit Mode opened or closed (EditMode.lua)
 function Core.setEditMode(on)
 	editExamples = on and buildEditExamples() or nil
+	ns.Camera.setEditMode(on)
 	ns.Overlay.setEditMode(on)
+	ns.Shield.applySettings(db) -- (back to their places, if Edit Mode was closed in the middle of a drag)
+	ns.Bars.applySettings(db)
 	markAurasDirty()
 	Core.evaluate()
 end
@@ -1682,7 +1725,7 @@ local function assignSpecPalette(classId, chosen)
 
 	local topPrioId, topPrio = nil, -1
 	for _, r in ipairs(ns.RULES) do
-		if r.class == classId and (r.priority or 0) > topPrio then
+		if r.class == classId and not r.kept and (r.priority or 0) > topPrio then
 			topPrio = r.priority or 0
 			topPrioId = r.id
 		end
@@ -1690,11 +1733,13 @@ local function assignSpecPalette(classId, chosen)
 
 	local reactIdx, utilIdx = 0, 0
 	for _, r in ipairs(ns.RULES) do
-		if r.class == classId then
+		if r.class == classId and not r.kept then
 			if type(db.rules[r.id]) ~= "table" then db.rules[r.id] = {} end
 			local pos = db.rules[r.id].position or r.position
 			local picked
-			if r.id == topPrioId then
+			if not ns.setSuits(chosen, r) then
+				picked = r.color or c1
+			elseif r.id == topPrioId then
 				picked = c1
 			elseif r.trigger == "target_debuff" or r.category == "reactive" or r.category == "execute" then
 				reactIdx = reactIdx + 1
@@ -1706,6 +1751,31 @@ local function assignSpecPalette(classId, chosen)
 				picked = c1
 			end
 			db.rules[r.id].color = { picked[1], picked[2], picked[3] }
+		end
+	end
+end
+
+-- The pictures of a set on the rules of its class (a proc of another build keeps its own, see ns.setSuits)
+local function assignSpecArt(classId, chosen)
+	local sideIdx, crownIdx = 0, 0
+	for _, r in ipairs(ns.RULES) do
+		if r.class == classId and not r.kept then
+			if type(db.rules[r.id]) ~= "table" then db.rules[r.id] = {} end
+			local pos = db.rules[r.id].position or r.position
+			if pos ~= "NONE" then
+				local isHoriz = (pos == "TOP" or pos == "BOTTOM")
+				if not ns.setSuits(chosen, r) then
+					db.rules[r.id].art = r.art
+				elseif isHoriz then
+					crownIdx = crownIdx + 1
+					db.rules[r.id].art = (crownIdx == 1) and chosen.crown or (chosen.crownAlt or r.art)
+				elseif chosen.both and pos == "BOTH" then
+					db.rules[r.id].art = chosen.side -- (a class set is for every build: the main proc of each has its picture)
+				else
+					sideIdx = sideIdx + (chosen.both and 2 or 1)
+					db.rules[r.id].art = (sideIdx == 1) and chosen.side or (sideIdx == 2 and (chosen.sideAlt or r.art) or r.art)
+				end
+			end
 		end
 	end
 end
@@ -1726,23 +1796,7 @@ function Core.applySpecSet(classId, specId)
 	if type(db.activeSpecSet) ~= "table" then db.activeSpecSet = {} end
 	db.activeSpecSet[classId] = specId
 
-	local sideIdx, crownIdx = 0, 0
-	for _, r in ipairs(ns.RULES) do
-		if r.class == classId then
-			if type(db.rules[r.id]) ~= "table" then db.rules[r.id] = {} end
-			local pos = db.rules[r.id].position or r.position
-			if pos ~= "NONE" then
-				local isHoriz = (pos == "TOP" or pos == "BOTTOM")
-				if isHoriz then
-					crownIdx = crownIdx + 1
-					db.rules[r.id].art = (crownIdx == 1) and chosen.crown or (chosen.crownAlt or r.art)
-				else
-					sideIdx = sideIdx + 1
-					db.rules[r.id].art = (sideIdx == 1) and chosen.side or (sideIdx == 2 and (chosen.sideAlt or r.art) or r.art)
-				end
-			end
-		end
-	end
+	assignSpecArt(classId, chosen)
 	assignSpecPalette(classId, chosen)
 	if chosen.glowStyle then
 		db.glowStyle = chosen.glowStyle
@@ -1862,7 +1916,8 @@ function Core.resetPositions()
 	db.overlaySpread = 128
 	db.overlayScale = 1.0
 	db.overlayScaleBase = 1.0
-	db.ownPlaces, db.ownSizes = {}, {}
+	db.ownPlaces, db.ownSizes, db.barRows = {}, {}, {}
+	db.picturePlaces, db.pictureSizes, db.sidesApart = {}, {}, false
 	db.stripPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = -135 }
 	db.mainPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 40 }
 	if ns.UI and ns.UI.restoreMainPosition then ns.UI.restoreMainPosition() end
@@ -1942,8 +1997,9 @@ local function consumeReactiveOnCast(spellId, spellName)
 	if changed then Core.evaluate() end
 end
 
-local function onUnitCombat(unit, action)
+local function onUnitCombat(unit, action, flag, _, school)
 	if hasSecret(unit, action) or not unit or not action then return end
+	if unit == "player" then ns.Bars.onHit(action, flag, school) end
 	if unit == "target" and action == "DODGE" then
 		-- Only open Overpower if we are actually in combat against a hostile enemy target!
 		local inC = combatFlag or (UnitAffectingCombat and UnitAffectingCombat("player"))
@@ -1960,7 +2016,10 @@ end
 
 local function onSpellcastSucceeded(unit, _, spellId)
 	if isSecret(unit) or isSecret(spellId) then return end
-	if unit ~= "player" or not spellId then return end
+	if not spellId then return end
+	if unit == "player" or unit == "pet" then ns.Shield.onCast(spellId) end
+	if unit ~= "player" then return end
+	ns.Bars.onCast(spellId)
 	consumeReactiveOnCast(spellId, safeSpellName(spellId))
 end
 
@@ -2103,12 +2162,15 @@ local function onSlash(raw)
 		local aeGlows = (ns.AuraEngine and ns.AuraEngine.getNativeGlowCount) and ns.AuraEngine.getNativeGlowCount() or 0
 		local st = (ns.Glow and ns.Glow.getDiscoveryStats) and ns.Glow.getDiscoveryStats() or {}
 		local inC = combatFlag or (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false
-		Print(format("class=%s enabled=%s combatOnly=%s inCombat=%s ov=%s strip=%s glow=%s ae=%d nativeGlows=%d btns=%d(B:%d/L:%d/U:%d/E:%d) locked=%s active=%d secret=%d",
+		Print(format("class=%s enabled=%s combatOnly=%s inCombat=%s ov=%s icons=%s glow=%s ae=%d nativeGlows=%d btns=%d(B:%d/L:%d/U:%d/E:%d) locked=%s active=%d secret=%d",
 			tostring(playerClass), tostring(db.enabled), tostring(db.combatOnly == true), tostring(inC),
-			tostring(db.overlayEnabled ~= false), tostring(db.stripEnabled ~= false), tostring(db.glowEnabled ~= false),
+			tostring(db.overlayEnabled ~= false), tostring(Core.procIcons()), tostring(db.glowEnabled ~= false),
 			aeCount, aeGlows,
 			st.total or 0, st.blizz or 0, st.lab or 0, st.named3p or 0, st.enum or 0,
 			tostring(aurasAreLocked()), #currentActivations, (secB or 0) + (secD or 0)))
+		Print("Shield: " .. (ns.Shield.state() or "not loaded, restart the game"))
+		Print("Camera: " .. ns.Camera.state())
+		Print("Bars: " .. (ns.Bars.state() or "not loaded, restart the game"))
 		local bNames = {}
 		for i = 1, #buffs do
 			local stStr = (buffs[i].stacks and buffs[i].stacks > 0) and (" x" .. tostring(buffs[i].stacks)) or ""
@@ -2179,12 +2241,20 @@ local function startAuraEngine()
 	engine.applySettings(db)
 end
 
+-- The game's Cooldown Manager was switched on or off: our icons step in, or aside
+on("CVAR_UPDATE", function(name)
+	if db and name == "cooldownViewerEnabled" then Core.changed() end
+end)
+
 on("PLAYER_LOGIN", function()
 	if type(_G.SpellForeverDB) ~= "table" then _G.SpellForeverDB = {} end
 	db = _G.SpellForeverDB
 	-- Scale grows the whole group now, not the pictures alone. A profile with another Scale keeps its look: its gaps and
 	-- countdowns were chosen at that Scale.
 	if db.overlayScaleBase == nil and type(db.overlayScale) == "number" then db.overlayScaleBase = db.overlayScale end
+	-- The proc icons were two switches (our strip, hide the game's) and are one choice now
+	if db.procIcons == nil and db.stripEnabled == false and db.hideBlizzardCdm ~= false then db.procIcons = "off" end
+	db.stripEnabled, db.hideBlizzardCdm, db.cdmNoticeShown = nil, nil, nil
 	copyDefaults(db, ns.DEFAULTS)
 	if not db.cursorCombatDefaultV2 then
 		db.cursorMode = "combat"
@@ -2235,6 +2305,30 @@ on("PLAYER_LOGIN", function()
 		if not isSecret(cls) and cls then playerClass = cls end
 	end
 
+	if not db.barRowsV1 then
+		-- Once: bars that each had a place now stand in the rows, beside the character where the shield bar was put
+		local function intoRows(own, x, y)
+			local at = own[ns.SHIELD_BAR.id]
+			own[ns.SHIELD_BAR.id] = nil
+			for _, bar in ipairs(ns.BARS) do at, own[bar.id] = at or own[bar.id], nil end
+			return at and P.rowsAround(setmetatable({ overlayOffsetX = x, overlayOffsetY = y }, { __index = db }), at.x, at.y) or {}
+		end
+		-- (a test version had one row for both sides)
+		local function oneRow(own, row)
+			if row then own[ns.SHIELD_BAR.id] = { x = row.mid - row.away, y = row.y } end
+		end
+		oneRow(db.ownPlaces, db.barRow)
+		db.barRows = intoRows(db.ownPlaces, db.overlayOffsetX, db.overlayOffsetY)
+		for _, at in pairs(db.overlayPlaces) do
+			if type(at) == "table" and type(at.own) == "table" then
+				oneRow(at.own, at.row)
+				at.rows, at.row = intoRows(at.own, at.x, at.y), nil
+			end
+		end
+		db.barRow, db.barsInRow, db.barRowV1 = nil, nil, nil
+		db.barRowsV1 = true
+	end
+
 	if not db.cleanGlowV8 then
 		-- One-time upgrade to zero-bleed luminous Radiant Glow + per-build distinct multi-proc colors & glow style!
 		if db.glowStyle == "slim" or db.glowStyle == "pulse" or not db.glowStyle then
@@ -2255,6 +2349,24 @@ on("PLAYER_LOGIN", function()
 		end
 		db.cleanGlowV8 = true
 	end
+	if not db.setSuitsV1 then
+		-- Once: a mage set that is on used to dress the procs of the other schools too. While a set is marked as on, no
+		-- picture was chosen by hand after it, so all of them can be given anew.
+		local specId = type(db.activeSpecSet) == "table" and db.activeSpecSet.MAGE
+		for _, set in ipairs(ns.SPEC_SETS.MAGE) do
+			if set.id == specId and not set.both then
+				if type(db.rules) ~= "table" then db.rules = {} end
+				assignSpecArt("MAGE", set)
+				for _, r in ipairs(ns.RULES) do
+					local c = r.class == "MAGE" and not ns.setSuits(set, r) and db.rules[r.id].color
+					for _, old in ipairs(type(c) == "table" and { set.color, set.color2, set.color3 } or {}) do
+						if c[1] == old[1] and c[2] == old[2] and c[3] == old[3] then db.rules[r.id].color = { r.color[1], r.color[2], r.color[3] } end
+					end
+				end
+			end
+		end
+		db.setSuitsV1 = true
+	end
 
 	combatFlag = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false
 	setCombatTicker(combatFlag)
@@ -2264,10 +2376,14 @@ on("PLAYER_LOGIN", function()
 	end
 	findOwnPictures()
 	startAuraEngine()
+	ns.Bars.recount(db)
+	ns.Camera.applySettings(db)
 	if ns.Overlay and ns.Overlay.init then
 		ns.Overlay.init()
 		ns.Overlay.applySettings(db)
 	end
+	ns.Shield.applySettings(db)
+	ns.Bars.applySettings(db)
 	Core.syncBlizzardCdmVisibility()
 	if ns.CursorHUD and ns.CursorHUD.init then
 		ns.CursorHUD.init()
@@ -2343,7 +2459,17 @@ on("PLAYER_LOGIN", function()
 	on("ADDON_ACTION_BLOCKED", function(...) onBlocked("BLOCKED", ...) end)
 	on("ADDON_ACTION_FORBIDDEN", function(...) onBlocked("FORBIDDEN", ...) end)
 	onUnit("UNIT_COMBAT", "player", "target", onUnitCombat)
-	onUnit("UNIT_SPELLCAST_SUCCEEDED", "player", nil, onSpellcastSucceeded)
+	onUnit("UNIT_SPELLCAST_SUCCEEDED", "player", "pet", onSpellcastSucceeded)
+	if ns.Shield.supported() then
+		onUnit("UNIT_SPELLCAST_SENT", "player", nil, function(unit, target, _, spellId)
+			if not isSecret(unit) and unit == "player" then ns.Shield.onSent(target, spellId) end
+		end)
+		onUnit("UNIT_ABSORB_AMOUNT_CHANGED", "player", nil, function(unit)
+			if isSecret(unit) or unit ~= "player" then return end
+			ns.Shield.onAbsorb()
+			ns.Bars.onAbsorb()
+		end)
+	end
 	on("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", function(spellId)
 		overlaysMayDiffer()
 		if not isSecret(spellId) and type(spellId) == "number" then
@@ -2481,7 +2607,8 @@ on("PLAYER_LOGIN", function()
 	onUnit("UNIT_SPELLCAST_CHANNEL_START", "player", nil, onPlayerCastChange)
 	onUnit("UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, onPlayerCastChange)
 	onUnit("UNIT_SPELLCAST_CHANNEL_UPDATE", "player", nil, onPlayerCastChange)
-	on("PLAYER_ENTERING_WORLD", function()
+	on("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
+		ns.Shield.onWorld(isLogin or isReload)
 		markAurasDirty()
 		wipe(serverOverlayAuras)
 		wipe(serverGlowSpells)

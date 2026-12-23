@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.1.9"
+ns.VERSION = "0.2.0"
 ns.ADDON = ADDON
 ns.LOGO = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Logo"
 
@@ -110,12 +110,12 @@ ns.CLASS_BY_ID = {}
 for _, c in ipairs(ns.CLASSES) do ns.CLASS_BY_ID[c.id] = c end
 
 -- The pictures:
---   59 of the game's own proc pictures (35 side, 24 top / bottom): WoW Forever / Retail; Classic Era shows `fallback`
+--   62 of the game's own proc pictures (37 side, 25 top / bottom): WoW Forever / Retail; Classic Era shows `fallback`
 --   25 of the game's extra button frames with the buff's own icon in the middle (`icon`); `era`: Classic Era has the file too
 --   23 of our own (13 side, 10 top / bottom)
 -- `pair`: the picture that takes over when the rule goes from a side to the top or bottom, or back (else see the maps below)
 ns.ART_STYLES = {
-	-- 35 Authentic Organic In-Game Blizzard Side Arcs (128x256 / 256x512)
+	-- 37 Authentic Organic In-Game Blizzard Side Arcs (128x256 / 256x512)
 	{ id = "blizz_frost",      group = "native_side", kind = "side",  fileId = 449489, fallback = "frost",      name = "WoW Frozen Fingers",   nameTr = "WoW Buz Parmakları" },
 	{ id = "blizz_fire",       group = "native_side", kind = "side",  fileId = 449490, fallback = "fire",       name = "WoW Hot Streak",       nameTr = "WoW Hot Streak" },
 	{ id = "blizz_arcane",     group = "native_side", kind = "side",  fileId = 449486, fallback = "arcane",     name = "WoW Arcane Missiles",  nameTr = "WoW Arcane Missiles" },
@@ -150,8 +150,10 @@ ns.ART_STYLES = {
 	{ id = "blizz_flameblade", group = "native_side", kind = "side", fileId = 1030393, fallback = "blade", pair = "blizz_top_redstar", name = "WoW Flaming Sword", nameTr = "WoW Alevli Kılıç" },
 	{ id = "blizz_demon", group = "native_side", kind = "side", fileId = 2888300, fallback = "shadow", pair = "blizz_top_runestone", name = "WoW Demonic Core", nameTr = "WoW Demonic Core" },
 	{ id = "blizz_comet", group = "native_side", kind = "side", fileId = 4699056, fallback = "arcane", pair = "blizz_top_redstar", name = "WoW Rainbow Comet", nameTr = "WoW Gökkuşağı" },
-	{ id = "blizz_phoenix", group = "native_side", kind = "side", fileId = 6160021, fallback = "fire", pair = "blizz_top_circle", name = "WoW Phoenix Runes", nameTr = "WoW Anka Rünleri" },
-	-- 24 Authentic Organic In-Game Blizzard Top / Bottom Arches (256x128 / 512x256)
+	{ id = "blizz_phoenix", group = "native_side", kind = "side", mid = 0.15, fileId = 6160021, fallback = "fire", pair = "blizz_top_circle", name = "WoW Phoenix Runes", nameTr = "WoW Anka Rünleri" },
+	{ id = "blizz_voidrift", group = "native_side", kind = "side", fileId = 656728, fallback = "shadow", pair = "blizz_top_void", name = "WoW Void Rift", nameTr = "WoW Hiçlik Yarığı" },
+	{ id = "blizz_felarc", group = "native_side", kind = "side", fileId = 801267, fallback = "felfire", pair = "blizz_top_feltop", name = "WoW Fel Edge", nameTr = "WoW Fel Işığı" },
+	-- 25 Authentic Organic In-Game Blizzard Top / Bottom Arches (256x128 / 512x256)
 	{ id = "blizz_top_rime",        group = "native_top",  kind = "crown", fileId = 450930, fallback = "crown_frost",     name = "WoW Rime (Frost)",    nameTr = "WoW Buz Kırağısı" },
 	{ id = "blizz_top_brainfreeze", group = "native_top",  kind = "crown", fileId = 449488, fallback = "crown_frostfire", name = "WoW Brain Freeze",    nameTr = "WoW Brain Freeze" },
 	{ id = "blizz_top_impact",      group = "native_top",  kind = "crown", fileId = 457658, fallback = "crown_fire",      name = "WoW Impact (Fire)",   nameTr = "WoW Ateş Darbesi" },
@@ -176,6 +178,7 @@ ns.ART_STYLES = {
 	{ id = "blizz_top_tide", group = "native_top", kind = "crown", fileId = 2851788, fallback = "crown_frost", pair = "blizz_jade", name = "WoW High Tide", nameTr = "WoW Gelgit" },
 	{ id = "blizz_top_redstar", group = "native_top", kind = "crown", fileId = 4699057, fallback = "crown_fire", pair = "blizz_flameblade", name = "WoW Red Star", nameTr = "WoW Kızıl Yıldız" },
 	{ id = "blizz_top_circle", group = "native_top", kind = "crown", fileId = 6160020, fallback = "crown_arcane", pair = "blizz_runes", name = "WoW Arcane Circle", nameTr = "WoW Arcane Çemberi" },
+	{ id = "blizz_top_void", group = "native_top", kind = "crown", fileId = 627609, fallback = "crown_void", pair = "blizz_voidrift", name = "WoW Void Flare", nameTr = "WoW Hiçlik Işığı" },
 	-- 25 of the game's extra button frames (256x128), for the buff's own icon
 	{ id = "icon_light", group = "icon", kind = "crown", icon = true, era = true, fileId = 629198, pair = "blizz_holy", name = "Icon: Holy Light", nameTr = "İkon: Kutsal Işık" },
 	{ id = "icon_fire", group = "icon", kind = "crown", icon = true, fileId = 4880073, fallback = "crown_fire", pair = "blizz_fire", name = "Icon: Fire", nameTr = "İkon: Ateş" },
@@ -232,7 +235,10 @@ ns.ART_STYLES = {
 ns.ART_BY_ID = {}
 for _, st in ipairs(ns.ART_STYLES) do ns.ART_BY_ID[st.id] = st end
 
+-- WoW Forever and Retail. Classic Era (1.15) has C_Secrets too by now, but neither these pictures nor the amount of a shield.
 function ns.hasNativeBlizzOverlays()
+	local build = GetBuildInfo and select(4, GetBuildInfo())
+	if type(build) == "number" and build < 16000 then return false end
 	return (C_Secrets and C_Secrets.GetSpellAuraSecrecy ~= nil) or false
 end
 
@@ -253,7 +259,132 @@ function ns.placeBuffIcon(icon, frame, width)
 	icon:ClearAllPoints()
 	icon:SetPoint("CENTER", frame, "CENTER", 1.5 * k, -1.5 * k)
 	icon:SetSize(49 * k, 49 * k)
-	icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	if icon.SetTexCoord then icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
+end
+
+-- Such a frame is behind the game's own buttons and icons, so its edge and its flames never cover them
+ns.ICON_FRAME_STRATA = "BACKGROUND"
+
+-- The countdown in such an icon: its size for the frame's width, bigger or smaller with the player's countdown size
+function ns.iconTimeSize(settings, width)
+	local size = math.max(14, math.min(40, tonumber(settings.timerSize) or 22))
+	return math.max(6, math.floor(width * 49 / 256 * math.min(0.72, 0.56 * size / 22) + 0.5))
+end
+
+-- The game's own cooldown shadow over such an icon, which grows as the time runs out. Our number is over it, so it shows none.
+function ns.newIconSwipe(parent)
+	local cd = CreateFrame("Cooldown", nil, parent, "CooldownFrameTemplate")
+	cd:EnableMouse(false)
+	cd:SetFrameLevel(parent:GetFrameLevel() + 2)
+	cd:SetDrawBling(false)
+	cd:SetDrawEdge(true)
+	cd:SetReverse(true)
+	cd:SetHideCountdownNumbers(true)
+	cd:SetSwipeColor(0, 0, 0, 0.62)
+	cd.noCooldownCount = true -- (nor do the addons that write numbers on cooldowns)
+	return cd
+end
+
+function ns.placeIconSwipe(cd, frame, width)
+	local k = width / 256
+	cd:ClearAllPoints()
+	cd:SetPoint("CENTER", frame, "CENTER", 1.5 * k, -1.5 * k)
+	cd:SetSize(45 * k, 45 * k) -- (inside the frame's inner edge)
+end
+
+-- How a frame with an icon goes when its buff is over. `v`: { frame, tex, icon, w, h, upright }, `p`: 0 to 1.
+-- The picture fades with `frame`; what is added to it is on `v.fx`, which does not.
+local function sizeEnd(v, scale, y)
+	v.tex:ClearAllPoints()
+	v.tex:SetPoint("CENTER", v.frame, "CENTER", 0, y or 0)
+	v.tex:SetSize(math.max(1, v.w * scale), math.max(1, v.h * scale))
+	ns.placeBuffIcon(v.icon, v.tex, math.max(1, v.w * scale))
+	v.changed = true
+end
+
+local function extraEnd(v)
+	local fx = v.fx
+	if not fx then
+		fx = CreateFrame("Frame", nil, v.frame)
+		fx:EnableMouse(false)
+		fx:SetAllPoints(v.frame)
+		fx:SetFrameLevel(v.frame:GetFrameLevel() + 12)
+		if fx.SetIgnoreParentAlpha then fx:SetIgnoreParentAlpha(true) end
+		fx.star = fx:CreateTexture(nil, "OVERLAY")
+		fx.star:SetTexture("Interface\\Cooldown\\star4") -- the light at the end of the game's own cooldowns
+		fx.star:SetBlendMode("ADD")
+		fx.light = fx:CreateTexture(nil, "ARTWORK")
+		fx.light:SetBlendMode("ADD")
+		v.fx = fx
+	end
+	fx:Show()
+	return fx
+end
+
+ns.END_EFFECTS = {
+	{ id = "star", nameTr = "Yıldız parıltısı", name = "Star", time = 0.7, draw = function(v, p)
+		local fx, k = extraEnd(v), v.w / 256
+		fx.light:Hide()
+		fx.star:Show()
+		fx.star:ClearAllPoints()
+		fx.star:SetPoint("CENTER", v.frame, "CENTER", 1.5 * k, -1.5 * k)
+		local size = 49 * k * (1.4 + 1.8 * p)
+		fx.star:SetSize(size, size)
+		fx.star:SetRotation(p * 2)
+		fx:SetAlpha(math.sin(math.pi * math.min(1, p * 1.15)))
+		v.frame:SetAlpha(math.max(0, 1 - p * 1.4))
+	end },
+	{ id = "burst", nameTr = "Parlayıp dağılma", name = "Burst", time = 0.6, draw = function(v, p)
+		local fx = extraEnd(v)
+		fx.star:Hide()
+		fx.light:Show()
+		fx.light:SetTexture(v.tex:GetTexture())
+		fx.light:ClearAllPoints()
+		fx.light:SetPoint("CENTER", v.frame, "CENTER", 0, 0)
+		fx.light:SetSize(v.w * (1 + 0.45 * p), v.h * (1 + 0.45 * p))
+		fx:SetAlpha(1 - p)
+		v.frame:SetAlpha(math.max(0, 1 - p * 1.8))
+	end },
+	{ id = "shrink", nameTr = "İçine çekilme", name = "Shrink", time = 0.4, draw = function(v, p)
+		sizeEnd(v, 1 - 0.9 * p * p)
+		v.frame:SetAlpha(1 - p * p)
+	end },
+	{ id = "drop", nameTr = "Sönüp düşme", name = "Go out and drop", time = 0.7, draw = function(v, p)
+		sizeEnd(v, 1, -0.30 * v.h * p * p)
+		for _, tex in ipairs({ v.tex, v.icon }) do
+			if tex.SetDesaturated then tex:SetDesaturated(true) end
+		end
+		v.frame:SetAlpha(1 - p)
+	end },
+	{ id = "fade", nameTr = "Yumuşak kaybolma", name = "Soft fade", time = 0.3, draw = function(v, p) v.frame:SetAlpha(1 - p) end },
+}
+
+-- The picture `t` seconds after its buff was over; false when nothing of it is left. A glow without an icon only fades.
+function ns.drawEnd(v, t, id)
+	local fade = ns.END_EFFECTS[#ns.END_EFFECTS]
+	local effect = v.upright and ns.END_EFFECTS[1] or fade
+	for _, e in ipairs(ns.END_EFFECTS) do
+		if v.upright and e.id == id then effect = e end
+	end
+	local p = t / effect.time
+	if p >= 1 then return false end
+	effect.draw(v, math.max(0, p))
+	return true
+end
+
+-- As it was before
+function ns.clearEnd(v)
+	v.frame:SetAlpha(1)
+	if v.fx then v.fx:Hide() end
+	if v.changed then
+		v.changed = nil
+		v.tex:ClearAllPoints()
+		v.tex:SetAllPoints(v.frame)
+		ns.placeBuffIcon(v.icon, v.frame, v.w)
+		for _, tex in ipairs({ v.tex, v.icon }) do
+			if tex.SetDesaturated then tex:SetDesaturated(false) end
+		end
+	end
 end
 
 ns.CROWN_FOR_ART = {
@@ -355,57 +486,81 @@ function ns.resolveArtTexture(artId, side)
 	return ns.TEX[key] or ns.TEX.arcane
 end
 
--- 1-Click Talent / Spec Visual Sets for ALL 9 classes (28 builds):
+-- The left and the right edge of a bar's picture: turned round for the right side. One that is not in the middle of its
+-- file (`mid`: how far off, as a share of its width) is moved there.
+function ns.sideCoords(artId, side)
+	local st = ns.ART_BY_ID[artId]
+	local off = st and st.mid and ns.hasArt(st) and st.mid or 0
+	if side == "RIGHT" then return 1 + off, off end
+	return off, 1 + off
+end
+
+-- 1-Click Talent / Spec Visual Sets for ALL 9 classes (28 builds, and one set for the whole class: `both`, its side picture is for the main proc of every build):
 -- Each build defines its own authentic overlay arts, signature 3-color multi-proc palette (color, color2, color3)
 -- so 2-3 simultaneous procs never clash, AND a build-tailored zero-bleed action bar glow style!
 ns.SPEC_SETS = {
 	MAGE = {
 		{ id = "frost",     name = "Frost Set",     nameTr = "Frost Set",     side = "blizz_frost",      sideAlt = "blizz_clearcast",  crown = "blizz_top_rime",        crownAlt = "blizz_top_brainfreeze", glowStyle = "ants",     color = { 0.24, 0.88, 1.00 }, color2 = { 1.00, 0.82, 0.24 }, color3 = { 0.78, 0.46, 1.00 }, cursor = "rune_ring" },
 		{ id = "fire",      name = "Fire Set",      nameTr = "Fire Set",      side = "blizz_fire",       sideAlt = "blizz_molten",     crown = "blizz_top_impact",      crownAlt = "blizz_top_lockload",    glowStyle = "ants",     color = { 1.00, 0.44, 0.12 }, color2 = { 1.00, 0.80, 0.20 }, color3 = { 1.00, 0.22, 0.30 }, cursor = "crescent" },
-		{ id = "arcane",    name = "Arcane Set",    nameTr = "Arcane Set",    side = "blizz_arcane",     sideAlt = "blizz_clearcast",  crown = "blizz_top_stars",       crownAlt = "blizz_top_generic",     glowStyle = "sparkle",  color = { 0.78, 0.42, 1.00 }, color2 = { 0.36, 0.86, 1.00 }, color3 = { 1.00, 0.84, 0.36 }, cursor = "rune_ring" },
-		{ id = "frostfire", name = "Frostfire Set", nameTr = "Frostfire Set", side = "blizz_fire",       sideAlt = "blizz_frost",      crown = "blizz_top_brainfreeze", crownAlt = "blizz_top_impact",      glowStyle = "ants",     color = { 0.34, 0.90, 1.00 }, color2 = { 1.00, 0.46, 0.14 }, color3 = { 0.84, 0.44, 1.00 }, cursor = "crescent" },
+		{ id = "arcane",    name = "Arcane Set",    nameTr = "Arcane Set",    side = "blizz_arcane",     sideAlt = "blizz_runes",      crown = "blizz_top_stars",       crownAlt = "blizz_top_void",        glowStyle = "sparkle",  color = { 0.78, 0.42, 1.00 }, color2 = { 0.36, 0.86, 1.00 }, color3 = { 1.00, 0.84, 0.36 }, cursor = "rune_ring" },
+		{ id = "frostfire", builds = { fire = true, frost = true }, name = "Frostfire Set", nameTr = "Frostfire Set", side = "blizz_fire",       sideAlt = "blizz_frost",      crown = "blizz_top_brainfreeze", crownAlt = "blizz_top_impact",      glowStyle = "ants",     color = { 0.34, 0.90, 1.00 }, color2 = { 1.00, 0.46, 0.14 }, color3 = { 0.84, 0.44, 1.00 }, cursor = "crescent" },
+		{ id = "runes", both = true, name = "Rune Set", nameTr = "Rün Seti", side = "blizz_runes", sideAlt = "blizz_comet", crown = "blizz_top_circle", crownAlt = "blizz_top_tide", glowStyle = "sparkle", color = { 0.92, 0.52, 1.00 }, color2 = { 0.36, 0.90, 1.00 }, color3 = { 1.00, 0.84, 0.36 }, cursor = "rune_ring" },
 	},
 	WARRIOR = {
 		{ id = "arms",      name = "Arms Set",      nameTr = "Arms Set",      side = "blizz_raging",     sideAlt = "blizz_sudden",     crown = "blizz_top_berserk",     crownAlt = "blizz_top_impact",      glowStyle = "brackets", color = { 1.00, 0.76, 0.20 }, color2 = { 1.00, 0.30, 0.18 }, color3 = { 0.98, 0.16, 0.26 }, cursor = "reticle" },
 		{ id = "fury",      name = "Fury Set",      nameTr = "Fury Set",      side = "blizz_blood",      sideAlt = "blizz_sudden",     crown = "blizz_top_impact",      crownAlt = "blizz_top_berserk",     glowStyle = "ants",     color = { 1.00, 0.22, 0.18 }, color2 = { 1.00, 0.74, 0.18 }, color3 = { 1.00, 0.48, 0.14 }, cursor = "crescent" },
 		{ id = "prot",      name = "Prot Set",      nameTr = "Prot Set",      side = "blizz_sword",      sideAlt = "blizz_raging",     crown = "blizz_top_handlight",   crownAlt = "blizz_top_berserk",     glowStyle = "pulse",    color = { 0.96, 0.82, 0.34 }, color2 = { 0.38, 0.84, 1.00 }, color3 = { 1.00, 0.56, 0.20 }, cursor = "reticle" },
+		{ id = "blood", both = true, name = "Blood Set", nameTr = "Kan Seti", side = "blizz_claws", sideAlt = "blizz_flameblade", crown = "blizz_top_blood", crownAlt = "blizz_top_runestone", glowStyle = "ants", color = { 1.00, 0.24, 0.16 }, color2 = { 1.00, 0.84, 0.34 }, color3 = { 1.00, 0.56, 0.22 }, cursor = "reticle" },
 	},
 	ROGUE = {
 		{ id = "assassination", name = "Venom Set", nameTr = "Zehir Set",     side = "blizz_sudden",     sideAlt = "blizz_felfire",    crown = "blizz_top_berserk",     crownAlt = "blizz_top_feltop",      glowStyle = "pixel",    color = { 0.54, 0.96, 0.24 }, color2 = { 1.00, 0.86, 0.22 }, color3 = { 0.24, 0.94, 0.62 }, cursor = "crescent" },
 		{ id = "combat",    name = "Combat Set",    nameTr = "Combat Set",    side = "blizz_raging",     sideAlt = "blizz_sudden",     crown = "blizz_top_berserk",     crownAlt = "blizz_top_impact",      glowStyle = "brackets", color = { 1.00, 0.84, 0.24 }, color2 = { 1.00, 0.48, 0.16 }, color3 = { 0.36, 0.88, 1.00 }, cursor = "reticle" },
 		{ id = "subtlety",  name = "Shadow Set",    nameTr = "Subtlety Set",  side = "blizz_nightfall",  sideAlt = "blizz_sudden",     crown = "blizz_top_backlash",    crownAlt = "blizz_top_berserk",     glowStyle = "sparkle",  color = { 0.76, 0.40, 1.00 }, color2 = { 1.00, 0.32, 0.64 }, color3 = { 1.00, 0.84, 0.36 }, cursor = "minimal" },
+		{ id = "night", both = true, name = "Night Set", nameTr = "Gece Seti", side = "blizz_violet", sideAlt = "blizz_claws", crown = "blizz_top_void", crownAlt = "blizz_top_blood", glowStyle = "pixel", color = { 0.62, 0.42, 1.00 }, color2 = { 1.00, 0.84, 0.30 }, color3 = { 1.00, 0.24, 0.30 }, cursor = "crescent" },
 	},
 	WARLOCK = {
 		{ id = "affliction",  name = "Affliction",  nameTr = "Affliction",    side = "blizz_nightfall",  sideAlt = "blizz_felfire",    crown = "blizz_top_backlash",    crownAlt = "blizz_top_generic",     glowStyle = "ants",     color = { 0.74, 0.36, 1.00 }, color2 = { 1.00, 0.26, 0.48 }, color3 = { 0.36, 0.96, 0.44 }, cursor = "rune_ring" },
 		{ id = "destruction", name = "Destruction", nameTr = "Destruction",   side = "blizz_felfire",    sideAlt = "blizz_molten",     crown = "blizz_top_feltop",      crownAlt = "blizz_top_impact",      glowStyle = "ants",     color = { 0.44, 0.98, 0.28 }, color2 = { 1.00, 0.44, 0.14 }, color3 = { 1.00, 0.80, 0.22 }, cursor = "crescent" },
 		{ id = "demonology",  name = "Demonology",  nameTr = "Demonology",    side = "blizz_molten",     sideAlt = "blizz_nightfall",  crown = "blizz_top_backlash",    crownAlt = "blizz_top_feltop",      glowStyle = "sparkle",  color = { 0.90, 0.32, 0.96 }, color2 = { 1.00, 0.48, 0.14 }, color3 = { 0.42, 0.96, 0.34 }, cursor = "rune_ring" },
+		{ id = "doom", both = true, name = "Doom Set", nameTr = "Kıyamet Seti", side = "blizz_doom", sideAlt = "blizz_felarc", crown = "blizz_top_maw", crownAlt = "blizz_top_runestone", glowStyle = "ants", color = { 0.40, 0.96, 0.46 }, color2 = { 1.00, 0.46, 0.16 }, color3 = { 0.76, 0.40, 1.00 }, cursor = "rune_ring" },
 	},
 	PRIEST = {
 		{ id = "holy",      name = "Holy Set",      nameTr = "Holy Set",      side = "blizz_holy",       sideAlt = "blizz_whitetiger", crown = "blizz_top_serendipity", crownAlt = "blizz_top_handlight",   glowStyle = "sparkle",  color = { 1.00, 0.90, 0.46 }, color2 = { 0.46, 0.88, 1.00 }, color3 = { 1.00, 0.72, 0.38 }, cursor = "halo" },
 		{ id = "disc",      name = "Disc Set",      nameTr = "Disc Set",      side = "blizz_whitetiger", sideAlt = "blizz_holy",       crown = "blizz_top_handlight",   crownAlt = "blizz_top_serendipity", glowStyle = "pulse",    color = { 0.72, 0.92, 1.00 }, color2 = { 1.00, 0.84, 0.32 }, color3 = { 0.38, 0.96, 0.68 }, cursor = "halo" },
 		{ id = "shadow",    name = "Shadow Set",    nameTr = "Shadow Set",    side = "blizz_nightfall",  sideAlt = "blizz_arcane",     crown = "blizz_top_backlash",    crownAlt = "blizz_top_generic",     glowStyle = "ants",     color = { 0.74, 0.36, 1.00 }, color2 = { 1.00, 0.30, 0.56 }, color3 = { 0.38, 0.82, 1.00 }, cursor = "rune_ring" },
+		{ id = "void", both = true, name = "Void Set", nameTr = "Hiçlik Seti", side = "blizz_voidrift", sideAlt = "blizz_daybreak", crown = "blizz_top_void", crownAlt = "blizz_top_gale", glowStyle = "ants", color = { 0.60, 0.36, 1.00 }, color2 = { 1.00, 0.84, 0.36 }, color3 = { 0.62, 0.90, 1.00 }, cursor = "halo" },
 	},
 	DRUID = {
 		{ id = "balance",   name = "Balance Set",   nameTr = "Balance Set",   side = "blizz_whitetiger", sideAlt = "blizz_holy",       crown = "blizz_top_stars",       crownAlt = "blizz_top_generic",     glowStyle = "sparkle",  color = { 0.52, 0.76, 1.00 }, color2 = { 1.00, 0.80, 0.22 }, color3 = { 0.34, 0.96, 0.52 }, cursor = "rune_ring" },
 		{ id = "feral",     name = "Feral Set",     nameTr = "Feral Set",     side = "blizz_feral",      sideAlt = "blizz_blood",      crown = "blizz_top_predatory",   crownAlt = "blizz_top_berserk",     glowStyle = "brackets", color = { 1.00, 0.54, 0.16 }, color2 = { 0.32, 0.96, 0.48 }, color3 = { 1.00, 0.82, 0.24 }, cursor = "crescent" },
 		{ id = "resto",     name = "Resto Set",     nameTr = "Resto Set",     side = "blizz_nature",     sideAlt = "blizz_whitetiger", crown = "blizz_top_predatory",   crownAlt = "blizz_top_serendipity", glowStyle = "pulse",    color = { 0.32, 0.96, 0.50 }, color2 = { 1.00, 0.84, 0.28 }, color3 = { 0.32, 0.90, 0.92 }, cursor = "halo" },
+		{ id = "eclipse", both = true, name = "Eclipse Set", nameTr = "Tutulma Seti", side = "blizz_moon", sideAlt = "blizz_sun", crown = "blizz_top_tide", crownAlt = "blizz_top_stars", glowStyle = "pulse", color = { 0.46, 0.74, 1.00 }, color2 = { 1.00, 0.84, 0.24 }, color3 = { 0.40, 0.96, 0.70 }, cursor = "crescent" },
 	},
 	SHAMAN = {
 		{ id = "enhance",   name = "Enhance Set",   nameTr = "Enhance Set",   side = "blizz_whitetiger", sideAlt = "blizz_fire",       crown = "blizz_top_maelstrom",   crownAlt = "blizz_top_stars",       glowStyle = "pixel",    color = { 0.24, 0.80, 1.00 }, color2 = { 1.00, 0.80, 0.22 }, color3 = { 1.00, 0.44, 0.14 }, cursor = "crescent" },
 		{ id = "elemental", name = "Elemental Set", nameTr = "Elemental Set", side = "blizz_clearcast",  sideAlt = "blizz_whitetiger", crown = "blizz_top_maelstrom",   crownAlt = "blizz_top_generic",     glowStyle = "ants",     color = { 0.28, 0.76, 1.00 }, color2 = { 1.00, 0.44, 0.14 }, color3 = { 0.80, 0.46, 1.00 }, cursor = "rune_ring" },
 		{ id = "resto",     name = "Resto Set",     nameTr = "Resto Set",     side = "blizz_frost",      sideAlt = "blizz_nature",     crown = "blizz_top_maelstrom",   crownAlt = "blizz_top_rime",        glowStyle = "pulse",    color = { 0.26, 0.92, 0.88 }, color2 = { 0.34, 0.96, 0.52 }, color3 = { 1.00, 0.84, 0.32 }, cursor = "halo" },
+		{ id = "elements", both = true, name = "Elements Set", nameTr = "Element Seti", side = "blizz_jade", sideAlt = "blizz_ember", crown = "blizz_top_tide", crownAlt = "blizz_top_stones", glowStyle = "ants", color = { 0.30, 0.96, 0.76 }, color2 = { 1.00, 0.54, 0.16 }, color3 = { 0.34, 0.72, 1.00 }, cursor = "rune_ring" },
 	},
 	PALADIN = {
 		{ id = "ret",       name = "Ret Set",       nameTr = "Ret Set",       side = "blizz_artofwar",   sideAlt = "blizz_holy",       crown = "blizz_top_handlight",   crownAlt = "blizz_top_serendipity", glowStyle = "ants",     color = { 1.00, 0.82, 0.24 }, color2 = { 1.00, 0.48, 0.16 }, color3 = { 0.46, 0.88, 1.00 }, cursor = "halo" },
 		{ id = "holy",      name = "Holy Set",      nameTr = "Holy Set",      side = "blizz_holy",       sideAlt = "blizz_artofwar",   crown = "blizz_top_serendipity", crownAlt = "blizz_top_handlight",   glowStyle = "sparkle",  color = { 1.00, 0.88, 0.40 }, color2 = { 0.44, 0.88, 1.00 }, color3 = { 1.00, 0.62, 0.44 }, cursor = "halo" },
 		{ id = "prot",      name = "Prot Set",      nameTr = "Prot Set",      side = "blizz_sword",      sideAlt = "blizz_artofwar",   crown = "blizz_top_handlight",   crownAlt = "blizz_top_berserk",     glowStyle = "pulse",    color = { 1.00, 0.86, 0.36 }, color2 = { 1.00, 0.48, 0.16 }, color3 = { 0.44, 0.86, 1.00 }, cursor = "reticle" },
+		{ id = "sword", both = true, name = "Flame Sword", nameTr = "Alevli Kılıç", side = "blizz_flameblade", sideAlt = "blizz_ember", crown = "blizz_top_redstar", crownAlt = "blizz_top_gale", glowStyle = "brackets", color = { 1.00, 0.46, 0.28 }, color2 = { 1.00, 0.86, 0.36 }, color3 = { 0.50, 0.88, 1.00 }, cursor = "halo" },
 	},
 	HUNTER = {
 		{ id = "mm",        name = "Marksman Set",  nameTr = "Marksman Set",  side = "blizz_nature",     sideAlt = "blizz_raging",     crown = "blizz_top_marksman",    crownAlt = "blizz_top_lockload",    glowStyle = "brackets", color = { 0.64, 0.94, 0.32 }, color2 = { 1.00, 0.26, 0.22 }, color3 = { 1.00, 0.82, 0.24 }, cursor = "reticle" },
 		{ id = "surv",      name = "Survival Set",  nameTr = "Survival Set",  side = "blizz_fire",       sideAlt = "blizz_nature",     crown = "blizz_top_lockload",    crownAlt = "blizz_top_marksman",    glowStyle = "ants",     color = { 1.00, 0.52, 0.16 }, color2 = { 0.38, 0.94, 0.44 }, color3 = { 1.00, 0.84, 0.24 }, cursor = "reticle" },
 		{ id = "bm",        name = "Beast Mastery", nameTr = "BM Set",        side = "blizz_feral",      sideAlt = "blizz_fire",       crown = "blizz_top_predatory",   crownAlt = "blizz_top_lockload",    glowStyle = "ants",     color = { 1.00, 0.72, 0.20 }, color2 = { 1.00, 0.28, 0.22 }, color3 = { 0.44, 0.94, 0.40 }, cursor = "crescent" },
+		{ id = "arrows", both = true, name = "Arrow Set", nameTr = "Ok Seti", side = "blizz_arrows", sideAlt = "blizz_paw", crown = "blizz_top_arrows", crownAlt = "blizz_top_redstar", glowStyle = "brackets", color = { 1.00, 0.88, 0.26 }, color2 = { 1.00, 0.34, 0.26 }, color3 = { 0.66, 0.46, 1.00 }, cursor = "reticle" },
 	},
 }
+
+-- Whether a set dresses this rule. The pictures of a build's set are of its school, so a proc of another one (`build`) keeps its own:
+-- Clearcasting under an ice picture reads as a Frost proc. A class set (`both`) and a rule without a `build` go with everything.
+function ns.setSuits(set, rule)
+	return set.both or not rule.build or rule.build == set.id or (set.builds ~= nil and set.builds[rule.build] == true)
+end
 
 ns.POSITIONS = {
 	{ id = "BOTH",   name = "Left + Right", nameTr = "Sol + Sağ" },
@@ -551,7 +706,7 @@ ns.RULES = {
 	-- ==================== MAGE (8 verified Forever / Era procs) ====================
 	{
 		id = "mage_hot_streak",
-		class = "MAGE", category = "proc", trigger = "buff",
+		class = "MAGE", build = "fire", category = "proc", trigger = "buff",
 		name = "Hot Streak", nameTr = "Hot Streak (Anında Pyroblast)",
 		desc = "Two Fire crits in a row grant an instant Pyroblast.",
 		descTr = "Üst üste iki Ateş kritiği anında Pyroblast verir.",
@@ -569,7 +724,7 @@ ns.RULES = {
 	},
 	{
 		id = "mage_fingers_of_frost",
-		class = "MAGE", category = "proc", trigger = "buff",
+		class = "MAGE", build = "frost", category = "proc", trigger = "buff",
 		name = "Fingers of Frost", nameTr = "Fingers of Frost (Buz Parmakları)",
 		desc = "Treats target as Frozen for Ice Lance and Shatter crits.",
 		descTr = "Hedefi donmuş sayar — Ice Lance ve Shatter için devasa hasar.",
@@ -587,7 +742,7 @@ ns.RULES = {
 	},
 	{
 		id = "mage_shatter_frozen",
-		class = "MAGE", category = "reactive", trigger = "target_debuff",
+		class = "MAGE", build = "frost", category = "reactive", trigger = "target_debuff",
 		name = "Frost Nova / Frostbite (Shatter)", nameTr = "Frost Nova / Frostbite (Donmuş Hedef)",
 		desc = "Target frozen by Frost Nova, Frostbite or Freeze — Shatter +50% crit & 3x Ice Lance!",
 		descTr = "Hedef Frost Nova / Frostbite ile dondu — Shatter +%50 kritik ve 3x Ice Lance!",
@@ -603,7 +758,7 @@ ns.RULES = {
 	},
 	{
 		id = "mage_missile_barrage",
-		class = "MAGE", category = "proc", trigger = "buff",
+		class = "MAGE", build = "arcane", category = "proc", trigger = "buff",
 		name = "Missile Barrage", nameTr = "Missile Barrage (Hızlı Arcane Missiles)",
 		desc = "Fast, empowered Arcane Missiles proc.",
 		descTr = "Hızlı ve güçlendirilmiş Arcane Missiles tetiklendi.",
@@ -620,7 +775,7 @@ ns.RULES = {
 	},
 	{
 		id = "mage_clearcasting",
-		class = "MAGE", category = "proc", trigger = "buff",
+		class = "MAGE", build = "arcane", category = "proc", trigger = "buff",
 		name = "Clearcasting", nameTr = "Clearcasting (Bedava Büyü)",
 		desc = "Arcane Concentration proc — next damage spell costs 0 mana.",
 		descTr = "Arcane Concentration açıldı — sıradaki hasar büyüsü 0 mana.",
@@ -630,13 +785,13 @@ ns.RULES = {
 		glowSpellNames = { "Arcane Missiles", "Frostfire Bolt", "Frostbolt", "Fireball" },
 		iconSpellId = 12536,
 		fallbackIcon = "Interface\\Icons\\Spell_Shadow_ManaBurn",
-		art = "blizz_top_generic", position = "TOP", color = { 0.78, 0.46, 1.00 },
+		art = "blizz_top_circle", position = "TOP", color = { 0.78, 0.46, 1.00 }, -- (violet: the generic arch has no color at all)
 		outerOffset = 0.48,
 		priority = 86, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "mage_wake_of_fire",
-		class = "MAGE", category = "proc", trigger = "buff",
+		class = "MAGE", build = "fire", category = "proc", trigger = "buff",
 		name = "Wake of Fire", nameTr = "Wake of Fire (Güçlü Fire Blast)",
 		desc = "WoW Forever Fire proc empowering Fire Blast.",
 		descTr = "WoW Forever Ateş proc'u — Fire Blast güçlendi!",
@@ -653,7 +808,7 @@ ns.RULES = {
 	},
 	{
 		id = "mage_presence_of_mind",
-		class = "MAGE", category = "proc", trigger = "buff",
+		class = "MAGE", build = "arcane", category = "proc", trigger = "buff",
 		name = "Presence of Mind", nameTr = "Presence of Mind (Anında Büyü)",
 		desc = "Your next Mage spell with a cast time is instant!",
 		descTr = "Sıradaki cast süreli Mage büyüsü anında atılır!",
@@ -663,14 +818,14 @@ ns.RULES = {
 		glowSpellNames = { "Pyroblast", "Frostfire Bolt", "Polymorph", "Flamestrike" },
 		iconSpellId = 12043,
 		fallbackIcon = "Interface\\Icons\\Spell_Nature_EnchantArmor",
-		art = "blizz_top_serendipity", position = "TOP", color = { 0.34, 0.96, 0.68 },
+		art = "blizz_top_void", position = "TOP", color = { 0.92, 0.56, 1.00 },
 		outerOffset = 0.48,
 		noTimer = true,
 		priority = 92, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "mage_wits_end",
-		class = "MAGE", category = "proc", trigger = "buff",
+		class = "MAGE", build = "arcane", category = "proc", trigger = "buff",
 		name = "Wit's End", nameTr = "Wit's End (WoW Forever Proc)",
 		desc = "WoW Forever Arcane mana-surge proc active.",
 		descTr = "WoW Forever Arcane mana patlaması proc'u aktif.",
@@ -680,7 +835,7 @@ ns.RULES = {
 		glowSpellNames = { "Arcane Missiles" },
 		iconSpellId = 1300140,
 		fallbackIcon = "Interface\\Icons\\Spell_Arcane_Arcane04",
-		art = "blizz_clearcast", position = "LEFT", color = { 0.80, 0.48, 1.00 },
+		art = "blizz_runes", position = "LEFT", color = { 0.80, 0.48, 1.00 },
 		outerOffset = 0.56,
 		priority = 84, sound = "none", defaultEnabled = true,
 	},
@@ -1241,6 +1396,33 @@ ns.RULES = {
 		art = "blizz_top_impact", position = "BOTTOM", color = { 1.00, 0.48, 0.16 },
 		priority = 84, sound = "none", defaultEnabled = true,
 	},
+	{
+		-- kept: a buff you keep up, not a proc. Its frame has the icon of whichever of the auras is on you; sets leave it
+		-- alone, and it is not in the proc strip, the cursor or the statistics.
+		id = "pal_seal",
+		class = "PALADIN", category = "proc", trigger = "buff", kept = true,
+		name = "Active Seal", nameTr = "Açık Mühür (Seal)",
+		desc = "Whichever Seal is on you: its icon in a frame, with the seconds that are left.",
+		descTr = "Üzerinde hangi mühür (Seal) varsa: çerçevede onun simgesi ve kalan süresi.",
+		spellIds = {
+			20154, 21084, 20287, 20288, 20289, 20290, 20291, 20292, 20293, -- Righteousness
+			21082, 20162, 20305, 20306, 20307, 20308, -- the Crusader
+			20375, 20915, 20918, 20919, 20920, -- Command
+			20163, 20419, 20421, 20422, 20423, 1311649, 1311656, -- Fury
+			20164, -- Justice
+			20165, 20347, 20348, 20349, -- Light
+			20166, 20356, 20357, -- Wisdom
+			407798, -- Martyrdom
+		},
+		auraNames = { "Seal of Righteousness", "Seal of the Crusader", "Seal of Command", "Seal of Fury", "Seal of Justice", "Seal of Light", "Seal of Wisdom", "Seal of Martyrdom" },
+		glowSpellIds = {},
+		glowSpellNames = {},
+		iconSpellId = 20154,
+		fallbackIcon = "Interface\\Icons\\Ability_ThunderBolt",
+		art = "icon_light", position = "BOTTOM", color = { 1.00, 0.86, 0.34 },
+		estDuration = 30,
+		priority = 20, sound = "none", defaultEnabled = false,
+	},
 
 	-- ==================== HUNTER (3 verified Forever / Era procs) ====================
 	{
@@ -1377,25 +1559,175 @@ ns.RULE_BY_ID = {}
 for _, r in ipairs(ns.RULES) do ns.RULE_BY_ID[r.id] = r end
 
 -- Default SavedVariables structure.
+-- The shield bar (Shield.lua). `on`: the classes that have it without asking; the others can switch it on.
+ns.SHIELD_BAR = { id = "shield", w = 84, h = 168, name = "Shield Bar", nameTr = "Kalkan Çubuğu", on = { MAGE = true, PRIEST = true },
+	icons = { MAGE = 13033, WARLOCK = 11740, ALL = 10901 } }
+-- Its picture for a class, until the player picks another
+ns.SHIELD_ART = { MAGE = "frost", WARLOCK = "blizz_violet", PALADIN = "blizz_sun", WARRIOR = "blizz_holy", ALL = "blizz_crusader" }
+-- The spells that put a shield on their caster: { class, lasts = seconds, ally = it can also go to someone else, spell IDs }.
+-- `main`: the shield its class goes by. One with `extra` on top of it does not change what 100% is.
+-- Not Mana Shield: WoW Forever does not count it among the absorbs, so there is no amount to show.
+ns.SHIELD_LIST = {
+	{ class = "MAGE", lasts = 60, main = true, 11426, 13031, 13032, 13033 }, -- Ice Barrier
+	{ class = "MAGE", lasts = 30, extra = true, 543, 8457, 8458, 10223, 10225 }, -- Fire Ward
+	{ class = "MAGE", lasts = 30, extra = true, 6143, 8461, 8462, 10177, 28609 }, -- Frost Ward
+	{ class = "PRIEST", lasts = 30, ally = true, 17, 592, 600, 3747, 6065, 6066, 10898, 10899, 10900, 10901 }, -- Power Word: Shield
+	{ class = "WARLOCK", lasts = 30, 6229, 11739, 11740, 28610 }, -- Shadow Ward
+	{ class = "WARLOCK", lasts = 30, 7812, 19438, 19440, 19441, 19442, 19443 }, -- Sacrifice (the Voidwalker casts it)
+	{ class = "PALADIN", lasts = 8, 1311015 }, -- Templar's Bulwark
+}
+ns.SHIELD_SPELLS = {} -- [spell ID] = its line
+for _, spell in ipairs(ns.SHIELD_LIST) do
+	for _, id in ipairs(spell) do ns.SHIELD_SPELLS[id] = spell end
+end
+
+-- Potions and items whose shield is in the total too
+ns.ITEM_ABSORBS = {} -- [spell ID] = the schools it absorbs, as the game adds them up: 1 physical, 2 Holy, 4 Fire, 8 Nature, 16 Frost, 32 Shadow, 64 Arcane
+for schools, list in pairs({
+	[2] = { 7245, 7246, 7247, 7248, 7249, 17545 }, -- Holy Protection
+	[4] = { 7230, 7231, 7232, 7233, 7234, 12561, 17543, 29432, 1220538 }, -- Fire
+	[8] = { 7250, 7251, 7252, 7253, 7254, 17546 }, -- Nature
+	[16] = { 7236, 7237, 7238, 7239, 7240, 17544 }, -- Frost
+	[32] = { 7235, 7241, 7242, 7243, 7244, 17548 }, -- Shadow
+	[64] = { 17549 }, -- Arcane
+	[127] = { 23506, 26467, 26470 }, -- Aura of Protection, Persistent Shield
+}) do
+	for _, id in ipairs(list) do ns.ITEM_ABSORBS[id] = schools end
+end
+ns.MANA_SHIELD = { [1463] = true, [8494] = true, [8495] = true, [10191] = true, [10192] = true, [10193] = true }
+
+-- The bars of single buffs (Bars.lua). They empty with the time (`lasts` seconds) or with the `charges`, or with the amount a
+-- ward still absorbs where the game tells it (`school`: the damage it takes, 4 Fire, 16 Frost).
+-- `uncounted`: it takes blows that hurt, and the game does not count it among the absorbs.
+-- `side` and `art`: until the player picks others. `art` is one that no proc and no other bar of the class has; `eraArt`:
+-- where our stand-in for it in Classic Era is taken, the one it has there. `on = false`: only when asked for. `forever`: not in Classic Era.
+ns.BARS = {
+	{
+		id = "bar_fire_ward", class = "MAGE", name = "Fire Ward", nameTr = "Fire Ward",
+		desc = "Absorbs Fire damage for 30 seconds.", descTr = "30 saniye boyunca ateş hasarını emer.",
+		spellIds = { 10225, 10223, 8458, 8457, 543 }, fallbackIcon = "Interface\\Icons\\Spell_Fire_FireArmor",
+		lasts = 30, school = 4, art = "blizz_phoenix", eraArt = "blade",
+	},
+	{
+		id = "bar_frost_ward", class = "MAGE", name = "Frost Ward", nameTr = "Frost Ward",
+		desc = "Absorbs Frost damage for 30 seconds.", descTr = "30 saniye boyunca buz hasarını emer.",
+		spellIds = { 28609, 10177, 8462, 8461, 6143 }, fallbackIcon = "Interface\\Icons\\Spell_Frost_FrostWard",
+		lasts = 30, school = 16, art = "blizz_icecrack", eraArt = "lightning",
+	},
+	{
+		id = "bar_mana_shield", class = "MAGE", name = "Mana Shield", nameTr = "Mana Shield",
+		desc = "Absorbs physical damage with your mana for 60 seconds.", descTr = "60 saniye boyunca fiziksel hasarı mananla emer.",
+		spellIds = { 10193, 10192, 10191, 8495, 8494, 1463 }, fallbackIcon = "Interface\\Icons\\Spell_Shadow_DetectLesserInvisibility",
+		lasts = 60, uncounted = true, art = "blizz_violet", side = "LEFT",
+	},
+	{
+		id = "bar_ice_block", class = "MAGE", name = "Ice Block", nameTr = "Ice Block",
+		desc = "You are in a block of ice for 10 seconds.", descTr = "10 saniye buz kütlesinin içindesin.",
+		spellIds = { 11958 }, fallbackIcon = "Interface\\Icons\\Spell_Frost_Frost",
+		lasts = 10, art = "blizz_moon",
+	},
+	{
+		id = "bar_inner_fire", class = "PRIEST", name = "Inner Fire", nameTr = "Inner Fire",
+		desc = "The charges that are left, of 20.", descTr = "20 yükten kaç tanesi kaldı.",
+		spellIds = { 10952, 10951, 1006, 602, 7128, 588 }, fallbackIcon = "Interface\\Icons\\Spell_Holy_InnerFire",
+		charges = 20, art = "blizz_sun", on = false,
+	},
+	{
+		id = "bar_holy_shield", class = "PALADIN", name = "Holy Shield", nameTr = "Holy Shield",
+		desc = "The blocks that are left, of 4.", descTr = "4 bloktan kaç tanesi kaldı.",
+		spellIds = { 20928, 20927, 20925, 1239570 }, fallbackIcon = "Interface\\Icons\\Spell_Holy_BlessingOfProtection",
+		charges = 4, lasts = 10, art = "blizz_crusader", eraArt = "lightning",
+	},
+	{
+		id = "bar_divine_shield", class = "PALADIN", name = "Divine Shield, Protection", nameTr = "Divine Shield, Protection",
+		desc = "Divine Shield, Divine Protection or Blessing of Protection on you.", descTr = "Üzerindeki Divine Shield, Divine Protection ya da Blessing of Protection.",
+		spellIds = { 642, 1020, 498, 5573, 1022, 5599, 10278 }, fallbackIcon = "Interface\\Icons\\Spell_Holy_DivineIntervention",
+		lasts = 12, art = "blizz_daybreak", eraArt = "solarlunar", side = "LEFT",
+	},
+	{
+		id = "bar_lightning_shield", class = "SHAMAN", name = "Lightning / Water Shield", nameTr = "Lightning / Water Shield",
+		desc = "The orbs that are left, of 3.", descTr = "3 küreden kaç tanesi kaldı.",
+		spellIds = { 10432, 10431, 8134, 945, 905, 325, 324, 408510 }, fallbackIcon = "Interface\\Icons\\Spell_Nature_LightningShield",
+		charges = 3, art = "blizz_stormvein", eraArt = "solarlunar",
+	},
+	{
+		id = "bar_earth_shield", class = "SHAMAN", name = "Earth Shield", nameTr = "Earth Shield",
+		desc = "The charges that are left on you, of 9.", descTr = "Üzerindeki 9 yükten kaç tanesi kaldı.",
+		spellIds = { 408514 }, fallbackIcon = "Interface\\Icons\\Spell_Nature_SkinofEarth",
+		charges = 9, art = "blizz_brew", side = "LEFT", forever = true,
+	},
+	{
+		id = "bar_shield_block", class = "WARRIOR", name = "Shield Block", nameTr = "Shield Block",
+		desc = "The time that is left of it.", descTr = "Ne kadar süresi kaldı.",
+		spellIds = { 2565 }, fallbackIcon = "Interface\\Icons\\Ability_Defend",
+		lasts = 7, art = "blizz_daybreak", eraArt = "lightning",
+	},
+	{
+		id = "bar_shield_wall", class = "WARRIOR", name = "Shield Wall", nameTr = "Shield Wall",
+		desc = "The time that is left of it.", descTr = "Ne kadar süresi kaldı.",
+		spellIds = { 871 }, fallbackIcon = "Interface\\Icons\\Ability_Warrior_ShieldWall",
+		lasts = 12, art = "blizz_crusader", side = "LEFT",
+	},
+	{
+		id = "bar_evasion", class = "ROGUE", name = "Evasion", nameTr = "Evasion",
+		desc = "The time that is left of it.", descTr = "Ne kadar süresi kaldı.",
+		spellIds = { 5277 }, fallbackIcon = "Interface\\Icons\\Spell_Shadow_ShadowWard",
+		lasts = 15, art = "blizz_whitetiger",
+	},
+	{
+		id = "bar_barkskin", class = "DRUID", name = "Barkskin", nameTr = "Barkskin",
+		desc = "The time that is left of it.", descTr = "Ne kadar süresi kaldı.",
+		spellIds = { 22812 }, fallbackIcon = "Interface\\Icons\\Spell_Nature_StoneClawTotem",
+		lasts = 15, art = "blizz_jade", eraArt = "felfire",
+	},
+	{
+		id = "bar_frenzied_regeneration", class = "DRUID", name = "Frenzied Regeneration", nameTr = "Frenzied Regeneration",
+		desc = "The time that is left of it.", descTr = "Ne kadar süresi kaldı.",
+		spellIds = { 22842 }, fallbackIcon = "Interface\\Icons\\Ability_BullRush",
+		lasts = 10, art = "blizz_claws", eraArt = "blade", side = "LEFT",
+	},
+	{
+		id = "bar_deterrence", class = "HUNTER", name = "Deterrence", nameTr = "Deterrence",
+		desc = "The time that is left of it.", descTr = "Ne kadar süresi kaldı.",
+		spellIds = { 19263 }, fallbackIcon = "Interface\\Icons\\Ability_Whirlwind",
+		lasts = 10, art = "blizz_whitetiger",
+	},
+}
+for _, bar in ipairs(ns.BARS) do
+	bar.ids = {}
+	for _, id in ipairs(bar.spellIds) do bar.ids[id] = true end
+end
+
 ns.DEFAULTS = {
 	enabled = true,
 	lang = "en",
 	realLetters = false,
 	combatOnly = false,
+	keptInFight = false,        -- the buffs you keep up (a paladin's Seal, rule.kept) show in a fight only
 	showBurst = true,
 	-- Overlay settings
 	overlayEnabled = true,
 	overlayDrain = true,        -- timed depleting energy arc effect as remaining duration shrinks!
-	hideBlizzardCdm = true,     -- cleanly fade Blizzard's duplicate Cooldown Manager proc icons when Spell Forever is active
 	overlayScale = 1.0,         -- the size of the whole group: pictures, gaps and countdowns (also Edit Mode's Size)
 	overlayScaleBase = 1.0,     -- the Scale that overlaySpread and timerSize were chosen at (Parser.overlaySize)
 	overlayAlpha = 0.90,
 	overlayOffsetX = 0,         -- the group's place from the middle of the screen, set in Edit Mode only
 	overlayOffsetY = 0,
-	overlayPlaces = {},         -- [Edit Mode layout name] = { x, y, strip, own }: the two offsets above, stripPos and ownPlaces there
-	ownPlaces = {},             -- [rule id] = { x, y }: where a frame with a buff's icon was put (Parser.ownPlace); nil: with the group
-	ownSizes = {},              -- [rule id] = its size; nil: the group's
+	overlayPlaces = {},         -- [Edit Mode layout name] = { x, y, strip, own, rows, side, barSides }: the two offsets above, stripPos, ownPlaces, barRows and the sides of the bars there
+	-- { x, y, strip, own, rows, side, barSides } also has `pictures` and `apart`: picturePlaces and sidesApart there
+	sidePictures = "BOTH",      -- the procs for both sides: "BOTH", or all of them only on the "LEFT" or the "RIGHT"
+	picturePlaces = {},         -- [LEFT, RIGHT, TOP or BOTTOM] = { x, y }: where its pictures were put, from the middle of the group at size 100% (Parser.picturePlace)
+	pictureSizes = {},          -- [the same] = their size; nil: the group's
+	sidesApart = false,         -- the left and the right pictures are moved one by one; else the other side mirrors the one that is moved
+	editLocked = false,         -- one box in Edit Mode for everything: pictures, bars and frames move together
+	ownPlaces = {},             -- [rule id, bar id or "shield"] = { x, y }: where a frame with a buff's icon was put (Parser.ownPlace); nil: with the group
+	ownSizes = {},              -- [rule id] = its size; nil: the group's. ["bars"]: of all bars in the row
 	overlaySpread = 128,
+	cameraFollow = true,        -- the pictures and bars grow outward as the camera comes near (Camera.lua)
+	cameraFrom = 9,             -- from this distance on (yards)
+	mountLift = 45,             -- so much higher on a mount, above its body (px at 100%)
+	cameraIndoors = true,       -- somewhat further out under a roof, where walls push the camera nearer
+	endEffect = "star",         -- how a frame with a buff's icon goes (ns.END_EFFECTS)
 	showTimer = true,
 	timerSize = 22,             -- bold countdown font size in px (14..40) across AuraEngine & Overlay
 	showStacks = true,
@@ -1405,11 +1737,23 @@ ns.DEFAULTS = {
 	glowEnabled = true,
 	glowStyle = "ants", -- "ants" | "sparkle" | "pulse" | "brackets" | "pixel" | "bar"
 	glowPips = true,    -- show distinct mini color gems when 2-3 procs stack on the same button
+	-- The icons of the procs that are up: "game" (its Cooldown Manager; without one: "own") | "own" (the strip below, the
+	-- game's are hidden) | "off" (neither)
+	procIcons = "game",
 	-- Floating Active Proc Strip (crisp pixel presets, no SetScale blur)
-	stripEnabled = true,
 	stripSize = "medium", -- "small" | "medium" | "large"
 	stripAlign = "CENTER", -- "LEFT" | "CENTER" | "RIGHT": where the icons stand in the strip (set in Edit Mode)
 	stripPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = -135 },
+	-- Shield bar (WoW Forever): [class] = on / off and [class] = picture; nil: ns.SHIELD_BAR.on and ns.SHIELD_ART
+	shieldClasses = {},
+	shieldArt = {},
+	shieldSide = "LEFT", -- "LEFT" | "RIGHT"
+	shieldText = true,   -- the amount under it, and the number under the other bars
+	bars = {},           -- [ns.BARS id] = { on, art, side }; what is nil is as ns.BARS says
+	barRows = {},        -- [LEFT or RIGHT] = { x, y }: where the first bar of that side was put, the others are behind it (Parser.barInRow);
+	-- nil: with the group. A bar with a place of its own in ownPlaces is not in the row.
+	barIcons = true,     -- the buff's icon under its bar, where the game does not show one (Bars.showsIcons)
+	barTime = false,     -- where it does: the seconds that are left, under the number
 	-- Sound settings (off by default so WoW's original spell proc sounds play untouched)
 	soundEnabled = false,
 	soundThrottle = 1.2,

@@ -14,6 +14,7 @@ local anchor
 local targetWrap
 local playerContainer
 local targetContainer
+local keptWrap, keptContainer -- the buffs you keep up (rule.kept) have a container of their own: it can wait for a fight, and stands still
 local initialized = false
 local active = false
 local paused = false
@@ -52,6 +53,7 @@ local function buttonsHeld()
 	end
 	return false
 end
+AuraEngine.buttonsHeld = buttonsHeld
 
 local function loadAuraContainerAddon()
 	local loader = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
@@ -71,8 +73,31 @@ local function createContainer(name, unit, parentFrame)
 	return c
 end
 
-local function ensureFormatter()
-	if durationFormatter then return durationFormatter end
+AuraEngine.createContainer = createContainer -- (Bars.lua has one of its own)
+
+-- The rule after the player's choices, on the side where its picture goes (Parser.sideOf)
+local function ruleNow(raw, settings)
+	local eff = P.effectiveRule(raw, settings and settings.rules and settings.rules[raw.id])
+	local position = settings and P.sideOf(settings, eff.position) or eff.position
+	if position == eff.position then return eff end
+	return setmetatable({ position = position }, { __index = eff })
+end
+
+-- The charges that are left of a buff with two: "2/2", "1/2" (the last one may come as 0)
+local chargeFormatter
+local function ensureChargeFormatter()
+	if chargeFormatter == nil then
+		chargeFormatter = false
+		if C_StringUtil and C_StringUtil.CreateNumericRuleFormatter then
+			local ok, f = pcall(C_StringUtil.CreateNumericRuleFormatter)
+			if ok and f and f.AddBreakpoint and pcall(f.AddBreakpoint, f, { threshold = 0, min = 1, format = "%.0f/2" }) then chargeFormatter = f end
+		end
+	end
+	return chargeFormatter
+end
+
+-- Seconds rounded up, as the game does beside its buffs
+local function newFormatter(format)
 	if C_StringUtil and C_StringUtil.CreateNumericRuleFormatter then
 		local ok, fmt = pcall(C_StringUtil.CreateNumericRuleFormatter)
 		if ok and fmt and fmt.AddBreakpoint then
@@ -80,12 +105,30 @@ local function ensureFormatter()
 				threshold = 0,
 				step = 1,
 				rounding = (Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Up) or 0,
-				format = "%.0fs",
+				format = format,
 			})
-			durationFormatter = fmt
+			return fmt
 		end
 	end
+end
+
+local function ensureFormatter()
+	durationFormatter = durationFormatter or newFormatter("%.0fs")
 	return durationFormatter
+end
+
+-- In an icon the number stands alone; there is no room for more than two or three digits
+local iconFormatter
+local function ensureIconFormatter()
+	if not iconFormatter then
+		iconFormatter = newFormatter("%.0f")
+		if iconFormatter then
+			pcall(iconFormatter.AddBreakpoint, iconFormatter, {
+				threshold = 100, format = "%.0fm", components = { { div = 60, step = 1, rounding = 0 } },
+			})
+		end
+	end
+	return iconFormatter
 end
 
 local function texForArt(art, side)
@@ -134,6 +177,43 @@ local function addAlphaPulse(region, fromA, toA, dur, startDelay)
 	end
 	pcall(ag.Play, ag)
 	return ag, a
+end
+
+-- The light of a frame with a buff's icon in it. Such a frame stands still: one that swells around an icon that does not
+-- looks as if it trembled. Its own picture is laid over it as light instead, which comes and goes slowly, and flares up
+-- once as the buff comes.
+local Shine = {}
+Shine.__index = Shine
+
+local function newShine(parent, region)
+	local s = setmetatable({}, Shine)
+	for _, part in ipairs({ "light", "flare" }) do
+		local tex = parent:CreateTexture(nil, "OVERLAY", nil, 5)
+		tex:SetAllPoints(region)
+		tex:SetBlendMode("ADD")
+		tex:SetAlpha(0)
+		s[part] = tex
+	end
+	s.breath = addAlphaPulse(s.light, 0, 0.50, 1.5)
+	local once, a = addAlphaPulse(s.flare, 1, 0, 0.7)
+	if once then
+		pcall(once.Stop, once)
+		pcall(once.SetLooping, once, "NONE")
+		if a and a.SetSmoothing then pcall(a.SetSmoothing, a, "OUT") end
+	end
+	s.once = once
+	return s
+end
+
+function Shine:dress(path, on)
+	for _, tex in ipairs({ self.light, self.flare }) do
+		tex:SetTexture(path)
+		tex:SetShown(on)
+	end
+end
+
+function Shine:flash()
+	if self.once then pcall(self.once.Stop, self.once) pcall(self.once.Play, self.once) end
 end
 
 -- Reusable out-of-combat scratch tables for priority-ordered multi-proc button slot assignment (zero combat GC).
@@ -481,6 +561,10 @@ local function hideEntryGlows(entry)
 end
 
 local function moveGlowFrame(gf, rect, strata, level)
+	if gf.SetIgnoreParentScale then -- (it is on an action button: it does not grow with the pictures, see Camera.lua)
+		gf:SetIgnoreParentScale(true)
+		gf:SetScale(UIParent:GetEffectiveScale())
+	end
 	gf:ClearAllPoints()
 	gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rect.px, rect.py)
 	gf:SetSize(rect.bw, rect.bh)
@@ -525,7 +609,7 @@ local function rebuildGlowSlotAssignments(settings)
 	for _, id in ipairs(entryOrder) do
 		local entry = entries[id]
 		if entry then
-			local eff = P.effectiveRule(entry.raw, cfg.rules and cfg.rules[entry.id])
+			local eff = ruleNow(entry.raw, cfg)
 			if computeWantGlow(eff, cfg) then
 				glowSortList[#glowSortList + 1] = {
 					id = entry.id,
@@ -655,6 +739,153 @@ local function wantTimerOnSecondary(eff, outer)
 	return eff.position == "BOTH" and (not eff.splitByStacks) and (outer > 0.25 and outer < 0.85)
 end
 
+-- What the two buttons of a rule show: { on, side, outer, apps = from so many charges on, ghost }. Of a buff with two charges
+-- each has one: left and right, or one behind the other where both are on one side.
+local function buttonsOf(entry, eff, wantOverlay)
+	local pos, outer, apps = eff.position, entry.autoOuter, eff.minStacks or 0
+	local behind = P.bothOnOneSide(eff, pos)
+	local split = behind or (pos == "BOTH" and eff.splitByStacks == true)
+	local a = { on = wantOverlay and pos ~= "NONE", side = (pos == "BOTH" or pos == "NONE") and "LEFT" or pos, outer = outer, apps = split and 0 or apps }
+	local b = { on = wantOverlay and (pos == "BOTH" or behind), side = "RIGHT", outer = outer, apps = split and 2 or apps, ghost = wantOverlay and split and not behind }
+	if behind then b.side, b.outer = pos, outer + (outer == 0 and 0.56 or 0.52) end
+	return a, b
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- A picture whose proc is over fades out. The game hides its button at once and tells no addon, but a frame of ours in
+-- the button's bar hears OnHide: then a copy of the picture outside the button fades out. While the proc is on, the copy
+-- learns how far the picture has drained (a frame on the drained bar's fill is as long as that), and a bar of ours keeps
+-- it when the button goes. Where the client refuses any of it, the picture goes at once as before.
+-- A frame with an icon goes with the effect the player chose (ns.END_EFFECTS).
+local copies = {} -- [button] = { frame, tex, back, icon, level, mask, probe, on, drain, horiz, masked, leaving, blind, upright, w, h }
+local copyDriver
+
+local function feed(c)
+	if c.horiz then c.level:SetValue(c.probe:GetWidth()) else c.level:SetValue(c.probe:GetHeight()) end
+end
+
+local function feedIcon(c) c.icon:SetTexture(c.live:GetTexture()) end -- (what the game wrote; it may be a secret)
+
+local function tickCopies()
+	local now = GetTime()
+	for _, c in pairs(copies) do
+		if c.leaving then
+			if not ns.drawEnd(c, now - c.leaving, latestSettings and latestSettings.endEffect) then
+				c.leaving = nil
+				ns.clearEnd(c)
+				c.frame:Hide()
+			end
+		else
+			if c.drain and not c.blind and not pcall(feed, c) then c.blind = true end
+			if c.live then pcall(feedIcon, c) end
+		end
+	end
+end
+
+local function fadeCopy(c)
+	if not c.on or c.leaving or (c.drain and c.blind) then return end
+	c.leaving = GetTime()
+	c.frame:SetAlpha(1)
+	c.frame:Show()
+end
+
+local function dropCopy(c) -- (its proc is back)
+	if c.leaving then ns.clearEnd(c) end
+	c.leaving = nil
+	c.frame:Hide()
+end
+
+local function copyOf(btn, appBar, parent)
+	local c = copies[btn]
+	if c or buttonsHeld() then return c end
+	local ok, sensor = pcall(CreateFrame, "Frame", nil, appBar)
+	if not (ok and sensor) then return nil end
+	local frame = CreateFrame("Frame", nil, parent)
+	frame:EnableMouse(false)
+	frame:Hide()
+	if not pcall(frame.SetAllPoints, frame, btn) then return nil end
+	c = { frame = frame }
+	c.back = frame:CreateTexture(nil, "BACKGROUND")
+	c.back:SetAllPoints(frame)
+	c.tex = frame:CreateTexture(nil, "ARTWORK")
+	c.tex:SetAllPoints(frame)
+	c.icon = frame:CreateTexture(nil, "BORDER") -- (behind the hole of its frame)
+	c.level = CreateFrame("StatusBar", nil, frame)
+	c.level:SetAllPoints(frame)
+	c.level:SetStatusBarTexture(WHITE8)
+	c.level:SetStatusBarColor(1, 1, 1, 0)
+	c.level:EnableMouse(false)
+	c.mask = frame:CreateMaskTexture()
+	c.mask:SetAllPoints(c.level:GetStatusBarTexture())
+	c.probe = CreateFrame("Frame", nil, frame)
+	local durBar = appBar.durationBar
+	local okFill, fill = pcall(function() return durBar:GetStatusBarTexture() end)
+	c.blind = not (okFill and fill and pcall(c.probe.SetAllPoints, c.probe, fill))
+	sensor:SetScript("OnHide", function() fadeCopy(c) end)
+	sensor:SetScript("OnShow", function()
+		dropCopy(c)
+		if btn._sfShine and c.on then btn._sfShine:flash() end
+	end)
+	copies[btn] = c
+	if not copyDriver then
+		copyDriver = CreateFrame("Frame")
+		copyDriver:SetScript("OnUpdate", tickCopies)
+	end
+	return c
+end
+
+local function mirrorPicture(c, o)
+	c.on, c.horiz, c.drain, c.live = o.shown, o.horiz, o.drain, o.live
+	c.upright, c.w, c.h = o.icon ~= nil, o.w, o.h
+	c.frame:SetFrameStrata(c.upright and ns.ICON_FRAME_STRATA or "MEDIUM")
+	c.tex:SetTexture(o.path)
+	c.tex:SetTexCoord(o.u0, o.u1, o.v0, o.v1)
+	c.tex:SetVertexColor(1, 1, 1, o.alpha)
+	c.back:SetTexture(o.path)
+	c.back:SetTexCoord(o.u0, o.u1, o.v0, o.v1)
+	c.back:SetVertexColor(1, 1, 1, o.alpha * 0.22)
+	c.back:SetShown(o.drain and not o.ghost)
+	if o.icon then
+		c.icon:SetTexture(o.icon)
+		ns.placeBuffIcon(c.icon, c.frame, o.w)
+		c.icon:SetAlpha(o.alpha)
+	end
+	c.icon:SetShown(o.icon ~= nil)
+	c.mask:SetTexture(o.horiz and ns.TEX.mask_h or ns.TEX.mask_v, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	c.level:SetOrientation(o.horiz and "HORIZONTAL" or "VERTICAL")
+	if c.level.SetFillStyle and Enum and Enum.StatusBarFillStyle then
+		pcall(c.level.SetFillStyle, c.level, o.horiz and (Enum.StatusBarFillStyle.Center or Enum.StatusBarFillStyle.Standard)
+			or Enum.StatusBarFillStyle.Standard)
+	end
+	c.level:SetMinMaxValues(0, o.horiz and o.w or o.h)
+	if c.masked ~= o.drain then
+		if o.drain then c.tex:AddMaskTexture(c.mask) else c.tex:RemoveMaskTexture(c.mask) end
+		c.masked = o.drain
+	end
+end
+
+AuraEngine.copies, AuraEngine.tickCopies = copies, tickCopies -- (for the tests)
+
+-- What lies over a buff's icon: the game's cooldown shadow, and above it the countdown. The countdown gets its new parent
+-- before the game takes it over; after that the game lets nobody change it.
+local function addIconParts(btn, appBar)
+	btn._sfIconParts = true
+	local dText = appBar.durationText
+	pcall(function()
+		local top = CreateFrame("Frame", nil, appBar)
+		top:EnableMouse(false)
+		top:SetAllPoints(appBar)
+		top:SetFrameLevel(appBar:GetFrameLevel() + 6)
+		dText:SetParent(top)
+	end)
+	if btn.SetDurationCooldown then
+		local ok, cd = pcall(ns.newIconSwipe, appBar)
+		if ok and cd then
+			if pcall(btn.SetDurationCooldown, btn, cd) then btn._sfSwipe = cd else cd:Hide() end
+		end
+	end
+end
+
 local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerOffset, settings, showTimerText, minApps, showSpentGhost, showOverlayVisual)
 	if not btn then return end
 	local pi = btn.pulsableItem
@@ -665,7 +896,12 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	-- A frame with the buff's icon in it has a place and a size of its own, and does not drain: it is a thing, not a glow
 	local upright = ns.isIconFrame(eff.art, side)
 	local ownX, ownY, ownSize
-	if upright then ownX, ownY, ownSize = P.ownPlace(settings, entry.id, side, ns.Core.ownRank(entry.id)) end
+	local put = false -- (the player put the pictures of this side there)
+	if upright then
+		ownX, ownY, ownSize = P.ownPlace(settings, entry.id, side, ns.Core.ownRank(entry.id))
+	else
+		ownX, ownY, ownSize, put = P.picturePlace(settings, side)
+	end
 	local scale, grow = P.overlaySize(settings, ownSize)
 	local alpha = settings.overlayAlpha or 0.92
 	-- Never drain untimed buffs (noTimer=true) or icon-frame overlays, otherwise an empty 0-height durationBar masks customTexture invisible!
@@ -683,8 +919,12 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		local parent = btn:GetParent() or anchor
 		btn:ClearAllPoints()
 		btn:SetSize(w, h)
+		if btn.SetFrameStrata then pcall(btn.SetFrameStrata, btn, upright and ns.ICON_FRAME_STRATA or "MEDIUM") end
 		if upright then
 			btn:SetPoint("CENTER", parent, "CENTER", ownX - (settings.overlayOffsetX or 0), ownY - (settings.overlayOffsetY or 0))
+		elseif put then
+			local out = (side == "LEFT" or side == "BOTTOM") and -outerPx or outerPx
+			btn:SetPoint("CENTER", parent, "CENTER", ownX + (isHoriz and 0 or out), ownY + (isHoriz and out or 0))
 		elseif side == "LEFT" then
 			btn:SetPoint("RIGHT", parent, "LEFT", -outerPx, 0)
 		elseif side == "RIGHT" then
@@ -711,14 +951,35 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		ctex:SetTexCoord(u0, u1, v0, v1)
 		ctex:SetVertexColor(1, 1, 1, visOverlay and alpha or 0)
 		ctex:SetShown(visOverlay)
+		if ctex.pulse then pcall(upright and ctex.pulse.Stop or ctex.pulse.Play, ctex.pulse) end
+	end
+	if upright and not btn._sfShine and not buttonsHeld() then
+		local made, shine = pcall(newShine, appBar, btn)
+		btn._sfShine = made and shine or nil
+	end
+	if btn._sfShine then btn._sfShine:dress(texPath, upright and visOverlay) end
+	if upright and not btn._sfIconParts and not buttonsHeld() then addIconParts(btn, appBar) end
+	if btn._sfSwipe then
+		-- (the game shows and hides it; it does not touch its alpha)
+		local on = upright and visOverlay and settings.overlayDrain ~= false and eff.noTimer ~= true
+		pcall(function()
+			if upright then ns.placeIconSwipe(btn._sfSwipe, appBar, w) end
+			btn._sfSwipe:SetAlpha(on and 1 or 0)
+			btn._sfSwipe:SetDrawSwipe(on)
+			btn._sfSwipe:SetDrawEdge(on)
+		end)
 	end
 	local buffIcon = appBar.buffIcon
 	if buffIcon then
-		if upright then
-			buffIcon:SetTexture(ns.Core.getRuleIcon(eff))
-			ns.placeBuffIcon(buffIcon, appBar, w)
-			buffIcon:SetAlpha(alpha)
+		-- One rule for several buffs: the game writes the icon of the one that is on, in a fight too
+		if eff.kept and not btn._sfIconBound and btn.SetIcon and not inLockdown() then
+			btn._sfIconBound = pcall(btn.SetIcon, btn, buffIcon)
 		end
+		if upright then
+			if not btn._sfIconBound then buffIcon:SetTexture(ns.Core.getRuleIcon(eff)) end
+			ns.placeBuffIcon(buffIcon, appBar, w)
+		end
+		buffIcon:SetAlpha(upright and visOverlay and alpha or 0) -- (the game may show it again)
 		buffIcon:SetShown(upright and visOverlay)
 	end
 	if sghost then
@@ -770,14 +1031,15 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 			btn._sfDurationBound = true
 		end
 		local dTextBind = appBar.durationText
-		if showTimer and dTextBind and (not btn._sfTimerBound) and btn.SetDurationText then
-			local fmt = ensureFormatter()
+		local timeKind = upright and "icon" or "beside"
+		if showTimer and dTextBind and btn._sfTimerBound ~= timeKind and btn.SetDurationText then
+			local fmt = upright and ensureIconFormatter() or ensureFormatter()
 			if fmt then
 				pcall(btn.SetDurationText, btn, dTextBind, { textFormatter = fmt })
 			else
 				pcall(btn.SetDurationText, btn, dTextBind)
 			end
-			btn._sfTimerBound = true
+			btn._sfTimerBound = timeKind
 		end
 		if apps >= 2 then
 			if appBar.SetFillStyle and Enum and Enum.StatusBarFillStyle and Enum.StatusBarFillStyle.StandardNoRangeFill then
@@ -838,13 +1100,15 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	local dBg = appBar.durationBg
 	if dText then
 		local tSize = math.max(14, math.min(40, math.floor((settings.timerSize or 22) + 0.5)))
-		tSize = math.max(5, math.floor(tSize * grow + 0.5))
+		tSize = upright and ns.iconTimeSize(settings, w) or math.max(5, math.floor(tSize * grow + 0.5))
 		if dText.SetFont then pcall(dText.SetFont, dText, "Fonts\\FRIZQT__.TTF", tSize, "THICKOUTLINE") end
 		if dText.SetTextColor then pcall(dText.SetTextColor, dText, 1, 0.96, 0.78, 1) end
 		if dText.SetShadowColor then pcall(dText.SetShadowColor, dText, 0, 0, 0, 1) end
 		if dText.SetShadowOffset then pcall(dText.SetShadowOffset, dText, 2, -2) end
 		dText:ClearAllPoints()
-		if side == "TOP" then
+		if upright then
+			dText:SetPoint("CENTER", btn, "CENTER", 2.5 * w / 256, -1.5 * w / 256)
+		elseif side == "TOP" then
 			dText:SetPoint("BOTTOM", btn, "TOP", 0, -15 * grow)
 		elseif side == "BOTTOM" then
 			dText:SetPoint("TOP", btn, "BOTTOM", 0, 15 * grow)
@@ -860,9 +1124,45 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		dBg:ClearAllPoints()
 		dBg:SetPoint("TOPLEFT", dText, "TOPLEFT", -10 * grow, 4 * grow)
 		dBg:SetPoint("BOTTOMRIGHT", dText, "BOTTOMRIGHT", 10 * grow, -4 * grow)
-		local showBg = showTimer and (eff.noTimer ~= true)
+		local showBg = showTimer and (eff.noTimer ~= true) and not upright
 		dBg:SetAlpha(showBg and 0.80 or 0)
 		dBg:SetShown(showBg)
+	end
+
+	-- The charges that are left, under the countdown. The game writes them, in a fight too.
+	local count, showCount = btn._sfCount, visOverlay and not isSecondary and eff.splitByStacks == true and settings.showStacks ~= false
+	if showCount and not count and btn.SetApplicationCount and not inLockdown() and ensureChargeFormatter() then
+		count = appBar:CreateFontString(nil, "OVERLAY")
+		count:SetFont("Fonts\\FRIZQT__.TTF", 14, "THICKOUTLINE")
+		if pcall(btn.SetApplicationCount, btn, count, { formatter = ensureChargeFormatter() }) then
+			btn._sfCount = count
+		else
+			count:Hide()
+			count = nil
+		end
+	end
+	if count then
+		local size = math.max(14, math.min(40, math.floor((settings.timerSize or 22) + 0.5)))
+		count:SetFont("Fonts\\FRIZQT__.TTF", math.max(5, math.floor(size * 0.85 * grow + 0.5)), "THICKOUTLINE")
+		count:SetTextColor(1, 0.96, 0.78, 1)
+		count:SetShadowColor(0, 0, 0, 1)
+		count:SetShadowOffset(2, -2)
+		count:ClearAllPoints()
+		if showTimer and dText and not upright then
+			count:SetPoint("TOP", dText, "BOTTOM", 0, -2 * grow)
+		else
+			count:SetPoint("TOP", btn, "BOTTOM", 0, 14 * grow)
+		end
+		count:SetAlpha(showCount and 1 or 0) -- (the game shows and hides it; it does not touch this)
+	end
+
+	local copy = copyOf(btn, appBar, entry.container == targetContainer and targetWrap or entry.container == keptContainer and keptWrap or anchor)
+	if copy then
+		mirrorPicture(copy, {
+			shown = visOverlay, horiz = isHoriz, drain = useDrain and btn._sfDurationBound == true, ghost = showSpentGhost,
+			path = texPath, u0 = u0, u1 = u1, v0 = v0, v1 = v1, alpha = alpha, w = w, h = h,
+			icon = upright and ns.Core.getRuleIcon(eff) or nil, live = upright and btn._sfIconBound and buffIcon or nil,
+		})
 	end
 end
 
@@ -920,20 +1220,16 @@ local function initSlotFrame(btn, entry, isSecondary)
 
 	-- Configure immediately in case Blizzard lazily initialized or recycled this pooled frame!
 	if entry.raw and latestSettings then
-		local eff = P.effectiveRule(entry.raw, latestSettings.rules and latestSettings.rules[entry.id])
+		local eff = ruleNow(entry.raw, latestSettings)
 		local wantOverlay = computeWantOverlay(eff, latestSettings)
 		local wantGlow = computeWantGlow(eff, latestSettings)
-		local outer = eff.outerOffset or entry.autoOuter or 0
-		local timerOnB = wantTimerOnSecondary(eff, outer) -- (the second button is made after the first one)
+		local a, b = buttonsOf(entry, eff, wantOverlay)
+		local timerOnB = wantTimerOnSecondary(eff, a.outer) -- (the second button is made after the first one)
 		if isSecondary then
-			local appsB = (eff.position == "BOTH" and eff.splitByStacks) and 2 or (eff.minStacks or 0)
-			local showGhost = wantOverlay and eff.position == "BOTH" and eff.splitByStacks == true
-			configureButtonVisuals(btn, entry, true, eff, "RIGHT", outer, latestSettings, timerOnB, appsB, showGhost, wantOverlay)
+			configureButtonVisuals(btn, entry, true, eff, b.side, b.outer, latestSettings, timerOnB, b.apps, b.ghost, wantOverlay)
 		else
-			local sideA = (eff.position == "BOTH" or eff.position == "NONE") and "LEFT" or eff.position
-			-- Primary slot A uses appsA = 0 for splitByStacks (1-charge or 0-application cast-flight aura stays lit!)
-			local appsA = (eff.position == "BOTH" and eff.splitByStacks) and 0 or (eff.minStacks or 0)
-			configureButtonVisuals(btn, entry, false, eff, sideA, outer, latestSettings, not timerOnB, appsA, false, wantOverlay)
+			-- Primary slot A has apps = 0 for splitByStacks (1-charge or 0-application cast-flight aura stays lit!)
+			configureButtonVisuals(btn, entry, false, eff, a.side, a.outer, latestSettings, not timerOnB, a.apps, false, wantOverlay)
 			-- Allow attaching our non-secure glow frame onto our own non-secure appBar even if Blizzard lazily instantiated
 			-- this slot mid-combat (e.g. first Frost Nova / Frostbite cast on a target after login/reload!).
 			syncEntryGlows(entry, eff, latestSettings, wantGlow, true, entry.cachedRects ~= nil)
@@ -952,6 +1248,8 @@ local function clientKnowsSpellId(id)
 	end
 	return true
 end
+
+AuraEngine.clientKnowsSpellId = clientKnowsSpellId
 
 local function buildIncludeSpellIDs(rule)
 	if type(rule.spellIds) ~= "table" or #rule.spellIds == 0 then return nil end
@@ -1004,22 +1302,61 @@ local function addSlot(container, slotKey, filter, includeIds, entry, isSecondar
 	return true
 end
 
+-- At once in a fight, and softly away after it. The game hands us no aura here, only the alpha of a frame of ours.
+local function fadeKept(self, elapsed)
+	local a = (self:GetAlpha() or 0) - elapsed / 0.4
+	if a <= 0 then
+		a = 0
+		self:SetScript("OnUpdate", nil)
+	end
+	self:SetAlpha(a)
+end
+
+local function updateKept(allowed)
+	if not keptWrap then return end
+	if not allowed then
+		keptWrap:SetScript("OnUpdate", nil)
+		keptWrap:SetAlpha(0)
+		return
+	end
+	local on = inCombatNow or not latestSettings.keptInFight
+	if on then keptWrap:SetAlpha(1) end
+	keptWrap:SetScript("OnUpdate", not on and keptWrap:GetAlpha() > 0 and fadeKept or nil)
+end
+
+-- It does not go with the camera (Camera.lua) as the procs around the character do: further out it would be on the
+-- game's own icons and bars. So it is no child of `anchor`, and has the same place only.
+local function placeKept()
+	keptWrap:ClearAllPoints()
+	keptWrap:SetPoint("CENTER", UIParent, "CENTER", latestSettings.overlayOffsetX or 0, latestSettings.overlayOffsetY or 0)
+end
+
+local function containerForKept()
+	if not keptContainer then
+		keptWrap = CreateFrame("Frame", "SpellForeverKeptAuraWrap", UIParent)
+		keptWrap:SetSize(184, 192)
+		placeKept()
+		keptWrap:EnableMouse(false)
+		keptWrap:SetAlpha(0)
+		keptContainer = createContainer("SpellForeverKeptAuraContainer", "player", keptWrap)
+	end
+	return keptContainer
+end
+
 local function updateContainerAlpha()
 	if not anchor then return end
-	if paused or latestSettings.enabled == false or (latestSettings.overlayEnabled == false and latestSettings.glowEnabled == false) then
-		anchor:SetAlpha(0)
-	elseif latestSettings.combatOnly and not inCombatNow then
-		anchor:SetAlpha(0)
-	else
-		anchor:SetAlpha(1)
-	end
+	local on = not (paused or latestSettings.enabled == false
+		or (latestSettings.overlayEnabled == false and latestSettings.glowEnabled == false)
+		or (latestSettings.combatOnly and not inCombatNow))
+	anchor:SetAlpha(on and 1 or 0)
 	if targetWrap then
 		targetWrap:SetAlpha(targetValidHostile and 1 or 0)
 	end
+	updateKept(on)
 end
 
 local function applyEntry(entry, settings, skipRectRefresh)
-	local eff = P.effectiveRule(entry.raw, settings.rules and settings.rules[entry.id])
+	local eff = ruleNow(entry.raw, settings)
 	local wantOverlay = computeWantOverlay(eff, settings)
 	local wantGlow = computeWantGlow(eff, settings)
 	-- Held buttons keep the looks they have. Their slots are switched all the same: that is asked of the container.
@@ -1032,44 +1369,22 @@ local function applyEntry(entry, settings, skipRectRefresh)
 	end
 
 	local c = entry.container
-	local pos = eff.position
-	local outer = eff.outerOffset or entry.autoOuter or 0
-	local baseApps = eff.minStacks or 0
+	local a, b = buttonsOf(entry, eff, wantOverlay)
+	-- Glow Only mode (or Show Overlays unchecked): keep slot A enabled for native action bar glows (also prevents lazy btnA deadlock)!
+	-- With no button for it on the bars too: a form change in a fight can bring one, and then a slot cannot be switched on.
+	if not wantOverlay and wantGlow then a.on = true end
 
-	local onA, sideA, appsA = false, "LEFT", baseApps
-	local onB, sideB, appsB = false, "RIGHT", baseApps
-
-	if wantOverlay then
-		if pos == "BOTH" then
-			onA, sideA = true, "LEFT"
-			onB, sideB = true, "RIGHT"
-			if eff.splitByStacks then
-				appsA = 0
-				appsB = 2
-			end
-		elseif pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM" then
-			onA, sideA = true, pos
-		end
-	elseif wantGlow then
-		-- Glow Only mode (or Show Overlays unchecked): keep slot A enabled for native action bar glows (also prevents lazy btnA deadlock)!
-		-- With no button for it on the bars too: a form change in a fight can bring one, and then a slot cannot be switched on.
-		onA = true
-		sideA = (pos == "LEFT" or pos == "RIGHT" or pos == "TOP" or pos == "BOTTOM") and pos or "LEFT"
-		if pos == "BOTH" and eff.splitByStacks then appsA = 0 end
-	end
-
-	local spentGhostB = (wantOverlay and pos == "BOTH" and eff.splitByStacks == true)
-	local timerOnB = (entry.btnB ~= nil) and wantTimerOnSecondary(eff, outer)
+	local timerOnB = (entry.btnB ~= nil) and wantTimerOnSecondary(eff, a.outer)
 	if entry.btnA and not held then
-		configureButtonVisuals(entry.btnA, entry, false, eff, sideA, outer, settings, not timerOnB, appsA, false, wantOverlay)
+		configureButtonVisuals(entry.btnA, entry, false, eff, a.side, a.outer, settings, not timerOnB, a.apps, false, wantOverlay)
 	end
 	if entry.btnB and not held then
-		configureButtonVisuals(entry.btnB, entry, true, eff, sideB, outer, settings, timerOnB, appsB, spentGhostB, wantOverlay)
+		configureButtonVisuals(entry.btnB, entry, true, eff, b.side, b.outer, settings, timerOnB, b.apps, b.ghost, wantOverlay)
 	end
 
 	if not inLockdown() and c and c.SetAuraSlotEnabled then
-		pcall(c.SetAuraSlotEnabled, c, entry.keyA, onA)
-		pcall(c.SetAuraSlotEnabled, c, entry.keyB, onB)
+		pcall(c.SetAuraSlotEnabled, c, entry.keyA, a.on)
+		pcall(c.SetAuraSlotEnabled, c, entry.keyB, b.on)
 	end
 end
 
@@ -1093,7 +1408,7 @@ function AuraEngine.init()
 
 	anchor = CreateFrame("Frame", "SpellForeverAuraRoot", UIParent)
 	anchor:SetSize(184, 192)
-	anchor:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+	anchor:SetPoint("CENTER", ns.Camera.view(), "CENTER", 0, 0)
 	anchor:SetFrameStrata("MEDIUM")
 	anchor:EnableMouse(false)
 
@@ -1114,6 +1429,7 @@ function AuraEngine.init()
 		return false
 	end
 
+	ns.Camera.add(anchor)
 	active = true
 	return true
 end
@@ -1159,7 +1475,7 @@ function AuraEngine.syncButtonGlows(settings, resolvedGlowMap)
 	for _, id in ipairs(entryOrder) do
 		local entry = entries[id]
 		if entry then
-			local eff = P.effectiveRule(entry.raw, latestSettings.rules and latestSettings.rules[entry.id])
+			local eff = ruleNow(entry.raw, latestSettings)
 			syncEntryGlows(entry, eff, latestSettings, computeWantGlow(eff, latestSettings), true, true)
 		end
 	end
@@ -1191,7 +1507,7 @@ function AuraEngine.registerRule(rule, settings, autoOuter)
 		return false
 	end
 
-	local container = (rule.trigger == "target_debuff") and targetContainer or playerContainer
+	local container = (rule.trigger == "target_debuff") and targetContainer or rule.kept and containerForKept() or playerContainer
 	local filter = (rule.trigger == "buff") and "HELPFUL" or "HARMFUL"
 	if rule.trigger == "target_debuff" and rule.mineOnly then
 		filter = "HARMFUL|PLAYER"
@@ -1206,18 +1522,15 @@ function AuraEngine.registerRule(rule, settings, autoOuter)
 		filter = filter,
 		keyA = keyA,
 		keyB = keyB,
-		autoOuter = autoOuter or 0,
+		autoOuter = autoOuter or rule.outerOffset or 0,
 		watchedSpellIds = includeIds,
 	}
 
 	local cfg = settings or latestSettings
-	local eff = P.effectiveRule(rule, cfg and cfg.rules and cfg.rules[rule.id])
-	local pos = eff.position
-	local sideA = (pos == "BOTH" or pos == "NONE") and "LEFT" or pos
-	local appsA = (pos == "BOTH" and eff.splitByStacks) and 0 or (eff.minStacks or 0)
-	local appsB = eff.splitByStacks and 2 or (eff.minStacks or 0)
-	local tplA = templateForSlot(sideA, appsA >= 2)
-	local tplB = templateForSlot("RIGHT", appsB >= 2)
+	local eff = ruleNow(rule, cfg)
+	local a, b = buttonsOf(entry, eff, true)
+	local tplA = templateForSlot(a.side, a.apps >= 2)
+	local tplB = templateForSlot("RIGHT", eff.splitByStacks == true or b.apps >= 2)
 
 	local okA = addSlot(container, keyA, filter, includeIds, entry, false, tplA)
 	if not okA then return false end
@@ -1233,14 +1546,20 @@ end
 -- How far out a rule's picture stands: the first one on the sides (and at the top or bottom) is next to the character,
 -- later ones further out. `counts`: how many are there already.
 local function nextOuter(r, eff, counts)
-	if r.outerOffset ~= nil then return r.outerOffset end
+	local behind = eff.enabled and P.bothOnOneSide(eff, eff.position) and eff.position
+	if r.outerOffset ~= nil then
+		local taken = eff.enabled and counts.behind == eff.position and r.outerOffset > 0.5 -- (by the second charge of another one)
+		counts.behind = behind or counts.behind
+		return r.outerOffset + (taken and 0.52 or 0)
+	end
 	if not eff.enabled or eff.position == "NONE" or ns.isIconFrame(eff.art, eff.position) then return 0 end
 	if eff.position == "TOP" or eff.position == "BOTTOM" then
 		counts.horiz = (counts.horiz or 0) + 1
 		return (counts.horiz == 1) and 0 or 0.48
 	end
-	counts.side = (counts.side or 0) + 1
-	return (counts.side == 1) and 0 or (counts.side == 2 and 0.56 or 1.08)
+	local nth = (counts.side or 0) + 1
+	counts.side = behind and nth + 1 or nth -- (its second picture is behind the first)
+	return (nth == 1) and 0 or (nth == 2 and 0.56 or 1.08)
 end
 
 function AuraEngine.registerClassRules(playerClass, customRules, settings)
@@ -1250,7 +1569,7 @@ function AuraEngine.registerClassRules(playerClass, customRules, settings)
 
 	local function registerOne(r)
 		if r.trigger ~= "buff" and r.trigger ~= "debuff" and r.trigger ~= "target_debuff" then return end
-		local eff = P.effectiveRule(r, latestSettings.rules and latestSettings.rules[r.id])
+		local eff = ruleNow(r, latestSettings)
 		AuraEngine.registerRule(r, latestSettings, nextOuter(r, eff, counts))
 	end
 
@@ -1306,8 +1625,10 @@ function AuraEngine.applySettings(settings)
 	local _, _, spread = P.overlaySize(latestSettings)
 
 	anchor:ClearAllPoints()
-	anchor:SetPoint("CENTER", UIParent, "CENTER", ox, oy)
-	anchor:SetSize(math.floor(spread * 1.44 + 0.5), math.floor(spread * 1.50 + 0.5))
+	anchor:SetPoint("CENTER", ns.Camera.view(), "CENTER", ox, oy)
+	if keptWrap then placeKept() end
+	-- (the pictures stand at its edges, as far out as Overlay.lua has them)
+	anchor:SetSize(math.floor(2 * P.sideDistance(latestSettings, latestSettings.barRows) + 0.5), math.floor(spread * 1.50 + 0.5))
 
 	-- Precompute priority-ordered multi-proc button slots & distinct colors across all rules
 	rebuildGlowSlotAssignments(latestSettings)
@@ -1317,7 +1638,7 @@ function AuraEngine.applySettings(settings)
 	for _, id in ipairs(entryOrder) do
 		local entry = entries[id]
 		if entry then
-			local eff = P.effectiveRule(entry.raw, latestSettings.rules and latestSettings.rules[id])
+			local eff = ruleNow(entry.raw, latestSettings)
 			entry.autoOuter = nextOuter(entry.raw, eff, counts)
 			applyEntry(entry, latestSettings, true)
 		end
@@ -1332,6 +1653,7 @@ function AuraEngine.applySettings(settings)
 			end
 			if playerContainer and playerContainer.UpdateAllAuras then pcall(playerContainer.UpdateAllAuras, playerContainer) end
 			if targetContainer and targetContainer.UpdateAllAuras then pcall(targetContainer.UpdateAllAuras, targetContainer) end
+			if keptContainer and keptContainer.UpdateAllAuras then pcall(keptContainer.UpdateAllAuras, keptContainer) end
 		end)
 	end
 end

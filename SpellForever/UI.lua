@@ -54,6 +54,10 @@ local cursorStyleCardPrev, cursorStyleCardName, cursorTrailCardPrev, cursorTrail
 local cursorColorBtns = {}
 local glowStyleBtns = {}
 local stripSizeBtns = {}
+local procIconBtns = {}
+local procIconHint
+local sidePicturesBtn
+local barRows = {}
 local cursorSizeBtns = {}
 local cursorModeBtns = {}
 local langTrBtn, langEnBtn
@@ -280,6 +284,7 @@ local function tabTitles()
 		L("Mouse HUD", "Mouse HUD"),
 		L("Özel / Yakala", "Custom"),
 		L("Görünüm", "Display"),
+		L("Çubuklar", "Bars"),
 		L("İstatistik", "Stats"),
 		L("Ayarlar", "Settings"),
 	}
@@ -378,8 +383,8 @@ local function tabsFallback(host, defs, parent)
 		end
 	end
 	for i, d in ipairs(defs) do
-		d.button = button(parent, d.title, 96, 22, function() choose(i) end)
-		d.button:SetPoint("BOTTOMLEFT", host, "TOPLEFT", 8 + (i - 1) * 100, 3)
+		d.button = button(parent, d.title, 90, 22, function() choose(i) end)
+		d.button:SetPoint("BOTTOMLEFT", host, "TOPLEFT", 8 + (i - 1) * 94, 3)
 	end
 	choose(1)
 	selectTab = choose
@@ -397,9 +402,9 @@ local PICKER_GROUPS = {
 	{ id = "custom_side", tr = "Özel Yan",     en = "Custom Side" },
 	{ id = "custom_top",  tr = "Özel Üst",     en = "Custom Top" },
 }
--- A tab shows all its pictures at once: 7 x 5 for the sides, 5 x 5 for the rest
+-- A tab shows all its pictures at once: 8 x 5 for the sides, 5 x 5 for the rest
 local CARD = {
-	side  = { cols = 7, stepX = 84,  w = 80,  h = 86, artW = 36,  artH = 72 },
+	side  = { cols = 8, stepX = 74,  w = 71,  h = 86, artW = 36,  artH = 72 },
 	crown = { cols = 5, stepX = 118, w = 114, h = 86, artW = 124, artH = 62 },
 }
 local CARD_TOP, CARD_STEP_Y = -80, 90
@@ -761,7 +766,10 @@ end
 local function rulesForSelectedClass()
 	local out = {}
 	for _, r in ipairs(ns.RULES) do
-		if r.class == selectedClass then out[#out + 1] = r end
+		if r.class == selectedClass and r.kept then out[#out + 1] = r end -- (first: it is no proc one would look for among them)
+	end
+	for _, r in ipairs(ns.RULES) do
+		if r.class == selectedClass and not r.kept then out[#out + 1] = r end
 	end
 	if selectedClass == "ALL" and db and type(db.customRules) == "table" then
 		for _, r in ipairs(db.customRules) do out[#out + 1] = r end
@@ -788,15 +796,14 @@ local function refreshSpellsPage()
 	local sets = ns.SPEC_SETS and ns.SPEC_SETS[selectedClass]
 	local activeSet = db.activeSpecSet and db.activeSpecSet[selectedClass]
 	if specSetLbl then specSetLbl:SetShown(sets ~= nil and #sets > 0) end
-	for i = 1, 4 do
-		local sb = specSetBtns[i]
+	for i, sb in ipairs(specSetBtns) do
 		local s = sets and sets[i]
-		if sb and s then
+		if s then
 			sb.specId = s.id
 			sb:SetText(ns.isTr() and s.nameTr or s.name)
 			setLockedHighlight(sb, activeSet == s.id)
 			sb:Show()
-		elseif sb then
+		else
 			sb.specId = nil
 			sb:Hide()
 		end
@@ -875,8 +882,8 @@ local function buildSpellsPage(p)
 
 	-- 1-Click Spec Set Theme Row (Art + Build Multi-Proc Colors + Build Glow Style for all 9 classes!)
 	specSetLbl = label(p, L("Build Seti:", "Build Set:"), 4, -84, F_GOLD)
-	for i = 1, 4 do
-		local sb = button(p, "", 132, 22, function(self)
+	for i = 1, 5 do
+		local sb = button(p, "", 111, 22, function(self)
 			if self.specId then
 				Core.applySpecSet(selectedClass, self.specId)
 				if Core.setTestMode(true, selectedClass) then
@@ -884,7 +891,7 @@ local function buildSpellsPage(p)
 				end
 			end
 		end)
-		at(sb, p, 82 + (i - 1) * 138, -81)
+		at(sb, p, 82 + (i - 1) * 115, -81)
 		sb:Hide()
 		specSetBtns[i] = sb
 	end
@@ -1729,7 +1736,24 @@ end
 local function refreshDisplayPage()
 	if not db then return end
 	for _, b in ipairs(glowStyleBtns) do setLockedHighlight(b, db.glowStyle == b.valId) end
-	for _, b in ipairs(stripSizeBtns) do setLockedHighlight(b, db.stripSize == b.valId) end
+	local icons = Core.procIcons()
+	for _, b in ipairs(procIconBtns) do setLockedHighlight(b, (C_CooldownViewer and db.procIcons or icons) == b.valId) end
+	for _, b in ipairs(stripSizeBtns) do
+		setLockedHighlight(b, db.stripSize == b.valId)
+		b:SetShown(icons == "own")
+	end
+	local hint = ""
+	if icons == "game" then
+		hint = L("Yerleri ve boyutları: Esc > Edit Mode, Cooldown Manager'ın takip edilen buff'ları.",
+			"Their place and size: Esc > Edit Mode, the tracked buffs of the Cooldown Manager.")
+	elseif icons == "own" then
+		hint = (C_CooldownViewer and db.procIcons == "game")
+			and L("Oyunun Cooldown Manager'ı kapalı: şimdilik bizim çubuk.", "The game's Cooldown Manager is off: our strip for now.")
+			or L("Çubuk boyutu", "Strip size")
+	end
+	procIconHint:SetText(hint)
+	sidePicturesBtn:SetText(db.sidePictures == "LEFT" and L("Yalnız solda", "Left only") or db.sidePictures == "RIGHT" and L("Yalnız sağda", "Right only")
+		or L("İki yanda", "Both sides"))
 end
 
 local function buildDisplayPage(p)
@@ -1753,8 +1777,15 @@ local function buildDisplayPage(p)
 	stepper(p, L("Süre Yazı Boyutu", "Timer Size"), 4, -104, "timerSize", 2, 14, 40, function(v)
 		return format("%dpx", math.floor(v + 0.5))
 	end, 140)
-	label(p, L("Görselleri ve proc çubuğunu taşımak için: Esc > Edit Mode, sonra Spell Forever kutusuna tıkla.",
-		"To move the pictures and the proc strip: Esc > Edit Mode, then click the Spell Forever box."), 4, -132, F_GOLD)
+	label(p, L("Yan Görseller", "Side Pictures"), 336, -108)
+	sidePicturesBtn = button(p, "", 106, 22, function()
+		db.sidePictures = db.sidePictures == "BOTH" and "LEFT" or db.sidePictures == "LEFT" and "RIGHT" or "BOTH"
+		Core.changed()
+	end)
+	at(sidePicturesBtn, p, 476, -104)
+	label(p, L("Taşımak için: Esc > Edit Mode. Her görselin ve çubuğun kutusu var.",
+		"To move them: Esc > Edit Mode, each picture and bar has a box."), 4, -132, F_GOLD)
+	check(p, L("Hepsini kilitle", "Lock together"), 472, -127, "editLocked")
 
 	label(p, L("Aksiyon Barı Parlama Stili (Sıfır-Taint)", "Action Bar Glow Style (Zero-Taint)"), 0, -156, F_HEAD)
 	check(p, L("Butonları Parlat (Tüm Barlar)", "Glow Action Buttons"), 0, -174, "glowEnabled")
@@ -1775,25 +1806,177 @@ local function buildDisplayPage(p)
 		glowStyleBtns[#glowStyleBtns + 1] = b
 	end
 
-	label(p, L("Aktif Proc Çubuğu", "Active Proc Strip"), 0, -260, F_HEAD)
-	check(p, L("Çubuğu Göster", "Show Proc Strip"), 0, -278, "stripEnabled")
+	label(p, L("Proc İkonları", "Proc Icons"), 0, -260, F_HEAD)
+	local choices = { { "own", L("Spell Forever çubuğu", "Spell Forever strip") }, { "off", L("Kapalı", "Off") } }
+	if C_CooldownViewer then table.insert(choices, 1, { "game", L("Oyunun kendi ikonları", "The game's own icons") }) end
+	for i, c in ipairs(choices) do
+		local b = button(p, c[2], 212, 22, function()
+			db.procIcons = c[1]
+			Core.changed()
+		end)
+		at(b, p, (i - 1) * 220, -278)
+		b.valId = c[1]
+		procIconBtns[i] = b
+	end
 
-	label(p, L("Çubuk boyutu", "Strip size"), 4, -309)
+	procIconHint = label(p, "", 4, -311)
 	for i, ss in ipairs(ns.STRIP_SIZES) do
 		local b = button(p, ns.isTr() and ss.nameTr or ss.name, 96, 22, function()
 			db.stripSize = ss.id
 			Core.changed()
 		end)
-		at(b, p, 144 + (i - 1) * 102, -306)
+		at(b, p, 344 + (i - 1) * 102, -306)
 		b.valId = ss.id
 		stripSizeBtns[#stripSizeBtns + 1] = b
 	end
-
-	check(p, L("Blizzard Cooldown Manager ikonlarını gizle (çift ikon önleme)", "Hide Blizzard Cooldown Manager icons (prevent duplicate icons)"), 0, -340, "hideBlizzardCdm")
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Page 5: Session Proc Analytics
+-- Page 5: Bars - the shield bar and the bars of single buffs of the player's own class
+
+-- What a row sets: { title, desc, icon, isOn, setOn, art, setArt (nil: the first one again), side, setSide }
+local function barItems()
+	local cls, list = Core.playerClass(), {}
+	if ns.Shield.supported() then
+		list[1] = {
+			title = L(ns.SHIELD_BAR.nameTr, ns.SHIELD_BAR.name),
+			desc = L("Üzerindeki kalkanlardan ne kadar kaldı.", "How much is left of the absorb shields on you."),
+			icon = Core.getRuleIcon({ iconSpellId = ns.SHIELD_BAR.icons[cls] or ns.SHIELD_BAR.icons.ALL }),
+			isOn = function() return ns.Shield.enabled(db, cls) end,
+			setOn = function(v) db.shieldClasses[cls] = v end,
+			art = function() return ns.Shield.art(db, cls) end,
+			setArt = function(art) db.shieldArt[cls] = art end,
+			side = function() return db.shieldSide end,
+			setSide = function(v) ns.Shield.setSide(db, v) end,
+		}
+	end
+	for _, bar in ipairs(ns.Bars.of(cls) or {}) do
+		list[#list + 1] = {
+			title = L(bar.nameTr, bar.name), desc = L(bar.descTr, bar.desc), icon = ns.Bars.icon(bar),
+			isOn = function() return ns.Bars.enabled(db, bar) end,
+			setOn = function(v) ns.Bars.set(db, bar, "on", v) end,
+			art = function() return ns.Bars.art(db, bar) end,
+			setArt = function(art) ns.Bars.set(db, bar, "art", art) end,
+			side = function() return ns.Bars.side(db, bar) end,
+			setSide = function(v) ns.Bars.set(db, bar, "side", v) end,
+		}
+	end
+	return list
+end
+
+local barIconsBox, barTimeBox
+local function refreshBarsPage()
+	if barIconsBox then -- (where the game shows the icons itself, there are only the seconds to choose)
+		barIconsBox:SetShown(Core.procIcons() ~= "game")
+		barTimeBox:SetShown(Core.procIcons() == "game")
+	end
+	if not db then return end
+	for _, r in ipairs(barRows) do
+		local item = r.item
+		local on = item.isOn() and true or false
+		r.chk:SetChecked(on)
+		r.icon:SetDesaturated(not on)
+		r.artBtn:SetText(catalogName(ns.ART_STYLES, item.art()))
+		r.sideBtn:SetText(item.side() == "RIGHT" and L("Sağda", "Right") or L("Solda", "Left"))
+		setEnabled(r.artBtn, on)
+		setEnabled(r.sideBtn, on)
+	end
+end
+
+local function pickBarArt(item)
+	local function use(artId)
+		item.setArt(artId)
+		Core.changed()
+		Core.setTestMode(true)
+	end
+	local c = { title = item.title, icon = item.icon, currentArt = item.art(), group = artGroupOf(item.art(), false), canReset = true }
+	c.onPick = function(artId, kind)
+		-- The bars are upright: for a picture of the top, its partner for the sides
+		if kind == "crown" then
+			local st = ns.ART_BY_ID[artId]
+			artId = ns.SIDE_FOR_CROWN[artId] or (st and st.pair) or artId
+			c.currentArt, c.group = artId, artGroupOf(artId, false)
+		end
+		use(artId)
+	end
+	c.onReset = function()
+		use(nil)
+		c.currentArt, c.group = item.art(), artGroupOf(item.art(), false)
+		refreshArtPicker()
+	end
+	openArtPickerWith(c)
+end
+
+local function buildBarsPage(p)
+	label(p, L("Karakterinin yanındaki çubuklar", "The bars next to your character"), 0, -2, F_HEAD)
+	check(p, L("Sayılar", "Numbers"), 0, -20, "shieldText")
+	barIconsBox = check(p, L("Süreli buff ikonları", "Buff icons with time"), 130, -20, "barIcons")
+	barTimeBox = check(p, L("Altında süre", "Time under them"), 130, -20, "barTime")
+	at(button(p, L("Karakterin iki yanına diz", "Line up on both sides"), 190, 22, function()
+		if InCombatLockdown() then return end
+		ns.Bars.lineUp(db, db.shieldSide)
+		Core.changed()
+	end), p, PAGE_W - 324, -20)
+	at(button(p, L("Canlı Önizle", "Live Preview"), 126, 22, function()
+		if Core.setTestMode(true) then UI.hideForPreview(L("Bitir / Panele Dön", "Stop / Back to Panel")) end
+	end), p, PAGE_W - 126, -20)
+
+	local items = barItems()
+	if #items == 0 then
+		label(p, L("Bu sınıf için bir çubuk yok.", "There is no bar for this class."), 4, -60)
+		return
+	end
+	label(p, L("Çubuk", "Bar"), 6, -50, F_SMALL)
+	label(p, L("Görsel", "Art"), 408, -50, F_SMALL)
+	label(p, L("Taraf", "Side"), 558, -50, F_SMALL)
+	for i, item in ipairs(items) do
+		local r = rowFrame(p, 0, -66 - (i - 1) * 42, PAGE_W, 38)
+		r.item = item
+		local chk = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+		chk:SetSize(22, 22)
+		chk:SetPoint("LEFT", r, "LEFT", 4, 0)
+		if chk.text then chk.text:SetText("") end
+		if chk.Text then chk.Text:SetText("") end
+		chk:SetScript("OnClick", function(self)
+			item.setOn(self:GetChecked() and true or false)
+			Core.changed()
+		end)
+		r.chk = chk
+
+		local icon = r:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(26, 26)
+		icon:SetPoint("LEFT", chk, "RIGHT", 6, 0)
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		icon:SetTexture(item.icon)
+		r.icon = icon
+
+		local title = text(r, F_WHITE)
+		title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 6, 1)
+		title:SetSize(330, 14)
+		title:SetText(item.title)
+		local desc = text(r, F_SMALL)
+		desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
+		desc:SetSize(330, 13)
+		if desc.SetWordWrap then desc:SetWordWrap(false) end
+		desc:SetText(item.desc)
+
+		r.artBtn = button(r, "", 142, 22, function() pickBarArt(item) end, true)
+		r.artBtn:SetPoint("LEFT", r, "LEFT", 404, 0)
+		r.sideBtn = button(r, "", 92, 22, function()
+			item.setSide(item.side() == "RIGHT" and "LEFT" or "RIGHT")
+			Core.changed()
+		end, true)
+		r.sideBtn:SetPoint("LEFT", r.artBtn, "RIGHT", 6, 0)
+		barRows[i] = r
+	end
+	label(p, L("Taşımak için: Esc > Edit Mode, sonra çubuğun kutusuna tıkla.", "To move them: Esc > Edit Mode, then click a bar's box."),
+		4, -72 - #items * 42, F_GOLD)
+	label(p, L("Bir çubuğu sürükleyince yanındakiler de gelir; Shift basılıyken yalnız o taşınır.",
+		"Drag a bar and the others of its side come along; with Shift held it is moved alone."), 4, -90 - #items * 42, F_SMALL)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Page 6: Session Proc Analytics
 
 local function refreshStatsPage()
 	local summary = P.summarizeStats(Core.sessionStats())
@@ -1845,7 +2028,7 @@ local function buildStatsPage(p)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Page 6: General Settings & Language (matches PortalForever Settings layout)
+-- Page 7: General Settings & Language (matches PortalForever Settings layout)
 
 local function buildSettingsPage(p)
 	label(p, L("Genel Ayarlar", "General Settings"), 0, -2, F_HEAD)
@@ -1942,8 +2125,9 @@ local function buildMainWindow()
 	buildMousePage(pages[2])
 	buildCustomPage(pages[3])
 	buildDisplayPage(pages[4])
-	buildStatsPage(pages[5])
-	buildSettingsPage(pages[6])
+	buildBarsPage(pages[5])
+	buildStatsPage(pages[6])
+	buildSettingsPage(pages[7])
 	main.pages = pages
 
 	local defs = {}
@@ -2102,12 +2286,13 @@ local function buildOptionsPanel()
 		{ L("Mouse HUD", "Mouse HUD"), 2 },
 		{ L("Özel / Yakala", "Custom"), 3 },
 		{ L("Görünüm", "Display"), 4 },
-		{ L("İstatistik", "Stats"), 5 },
-		{ L("Ayarlar", "Settings"), 6 },
+		{ L("Çubuklar", "Bars"), 5 },
+		{ L("İstatistik", "Stats"), 6 },
+		{ L("Ayarlar", "Settings"), 7 },
 	}
 	for i, t in ipairs(tabs) do
 		local b = button(panel, t[1], 120, 24, function() open(t[2]) end)
-		b:SetPoint("TOPLEFT", logo, "BOTTOMLEFT", (i - 1) % 3 * 130, -24 - math.floor((i - 1) / 3) * 32)
+		b:SetPoint("TOPLEFT", logo, "BOTTOMLEFT", (i - 1) % 4 * 130, -24 - math.floor((i - 1) / 4) * 32)
 	end
 
 	local help = text(panel, F_SMALL)
@@ -2168,8 +2353,9 @@ function UI.refresh()
 	elseif p[2]:IsShown() then refreshMousePage()
 	elseif p[3]:IsShown() then refreshCustomPage()
 	elseif p[4]:IsShown() then refreshDisplayPage()
-	elseif p[5]:IsShown() then refreshStatsPage()
-	elseif p[6]:IsShown() then
+	elseif p[5]:IsShown() then refreshBarsPage()
+	elseif p[6]:IsShown() then refreshStatsPage()
+	elseif p[7]:IsShown() then
 		setLockedHighlight(langTrBtn, db.lang == "tr")
 		setLockedHighlight(langEnBtn, db.lang ~= "tr")
 	end

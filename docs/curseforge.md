@@ -21,9 +21,10 @@ bar in the middle of a fight.
 - **Made for every class.** 49 procs, dodge and parry windows and finishers, from Hot Streak to Overpower.
 - **Works as soon as you log in.** It knows the procs of your class. There is no list to fill in.
 - **You see the time, not only the proc.** The picture drains, and a number counts the seconds.
+- **Your shield has a bar.** It empties with every hit, and so do bars for wards and other defensives.
 - **The right button glows,** on the game's own bars and on the well-known bar addons.
-- **It looks the way you like.** 107 pictures, a look for every spec, rings and comet trails for your mouse.
-- **You place it in the game's own Edit Mode,** all of it as one, like the rest of your screen.
+- **It looks the way you like.** 110 pictures, a look for every spec, rings and comet trails for your mouse.
+- **You place it in the game's own Edit Mode,** all of it as one or each part by itself.
 - **Free, open source, no ads.** In English and Turkish.
 
 ## It empties as the time runs out
@@ -33,8 +34,7 @@ bar in the middle of a fight.
 - **The picture is the clock.** Full means the proc has just come, almost empty means use it now.
 - **A number beside it** counts the seconds. You choose how big it is, or turn it off.
 - **Several procs at once** each get their own place: side by side, and above your character.
-- **A small row of icons** shows the same procs with their time and key. Put it where you like, or turn it off. In a fight
-  your clicks go through it.
+- **It ends softly.** When a proc is over, its picture fades out instead of vanishing at once.
 
 ## One charge spent, one side fades
 
@@ -42,6 +42,53 @@ bar in the middle of a fight.
 
 Fingers of Frost gives a mage two charges. Spend the first, and the right side turns pale. The left side stays bright
 until the second one is gone too, so you always know whether there is one more.
+
+## See how much of your shield is left
+
+![See how much of your shield is left](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/13_shield.jpg)
+
+A bar beside your character empties with every hit, and the number under it is the damage your shield still takes. In a
+fight too.
+
+- **Mage and priest:** on from the start, for Ice Barrier and Power Word: Shield.
+- **Every other class:** switch it on in the **Bars** tab, and it shows any shield on you, such as a priest's.
+- **WoW Forever only.** Classic Era does not tell addons how much a shield takes.
+
+## Wards and defensives have bars too
+
+![Wards and defensives have bars too](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/14_bars.jpg)
+
+Each of these bars shows what is left: the damage it still takes, its charges or its time.
+
+- **Mage:** Fire Ward, Frost Ward, Mana Shield, Ice Block. Fire damage goes off the Fire Ward and Frost off the Frost Ward,
+  everything else off the Ice Barrier, as in the game
+- **Priest:** Inner Fire (off at first)
+- **Paladin:** Holy Shield, Divine Shield, Divine Protection, Blessing of Protection
+- **Shaman:** Lightning Shield or Water Shield, Earth Shield
+- **Warrior:** Shield Block, Shield Wall
+- **Rogue:** Evasion
+- **Druid:** Barkskin, Frenzied Regeneration
+- **Hunter:** Deterrence
+
+The first one that comes up stands next to your character, the next one behind it. When one ends, the others close up. The
+**Bars** tab has a switch, a picture and a side for each. In Classic Era the two wards show their time.
+
+## Your Seal, always in sight
+
+![Your Seal, always in sight](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/15_seal.jpg)
+
+For paladins: one frame for all Seals. It shows the Seal that is on you and counts its seconds, in a fight too. Tick
+**Active Seal** on the **Spells** tab, then put the frame where you like in Edit Mode.
+
+When it ends, the frame goes with a star, a burst, by shrinking, by dropping or softly. You choose which, for every frame
+with a buff's icon in it.
+
+## Come closer, and it makes room
+
+![Come closer, and it makes room](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/16_camera.jpg)
+
+As the camera comes near, the pictures and bars grow with your character and move outward. Indoors they stand a little
+further out from the start, on a mount higher. You can set how much, or turn it off.
 
 ## Target frozen? You see it at once
 
@@ -82,13 +129,13 @@ You can also have it always on, or only while a proc is up.
 Pick a colour or the one of your class, one of four sizes and how long the tail is. The same ring follows you on all your
 characters.
 
-## 107 pictures, each shown live
+## 110 pictures, each shown live
 
-![107 pictures, each shown live](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/08_pictures.jpg)
+![110 pictures, each shown live](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/08_pictures.jpg)
 
 Every proc can have its own picture. Click one in the list and it lights up around your character at once:
 
-- **59 of the game's own proc pictures,** for the sides, the top and the bottom. They need WoW Forever.
+- **62 of the game's own proc pictures,** for the sides, the top and the bottom. They need WoW Forever.
 - **25 frames of the game with the buff's own icon in them,** above or below you. Classic Era has 18 of them.
 - **23 that come with the addon.**
 
@@ -96,8 +143,9 @@ Every proc can have its own picture. Click one in the list and it lights up arou
 
 ![The look of your spec, in one click](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/09_sets.jpg)
 
-One button changes the pictures and colours of all your procs together. Mages have four sets (Frost, Fire, Arcane and
-Frostfire), every other class has three.
+One button changes the pictures and colours of your procs together. Mages have four sets for their specs (Frost, Fire,
+Arcane and Frostfire), every other class has three. One more set is for the whole class: Rune for the mage, Blood for the
+warrior, Eclipse for the druid.
 
 ## All nine classes
 
@@ -136,12 +184,14 @@ You can change the picture and the place whenever you like, right in the list of
 You move and size it in the game's own Edit Mode, like the rest of your screen. Press **Esc**, choose **Edit Mode** and
 click the **Spell Forever** box.
 
-- **All as one:** left, right, above, below and the seconds move together, and grow or shrink together.
-- **Easy to line up:** the box snaps to the grid, the middle of the screen and the other frames. Examples show on every
-  side while you place it.
+- **All as one, or each by itself:** one box moves everything. The left, right, top and bottom pictures and every bar have
+  boxes of their own too, each with its size.
+- **Left and right go together,** and so do the bars of a side. Hold **Shift** while you drag to move one alone.
+- **Easy to line up:** boxes snap to the grid, the middle of the screen and each other. Examples show on every side while you
+  place them.
 - **A frame with a buff's icon** has a box of its own, with the buff's name on it. Put each one where you like, as big as you
   like.
-- **The row of icons** has one too: its place, its size, and whether the icons start left, right or in the middle.
+- **The addon's row of icons,** if you use it, has one too: its place, its size, and whether the icons start left, right or in the middle.
 - **Every layout keeps its own place.** Change the layout of the game, and Spell Forever goes along.
 
 Everything else is in its window, type `/sf`:
@@ -149,8 +199,8 @@ Everything else is in its window, type `/sf`:
 - **Each proc by itself:** on or off, left, right, both sides, above, below, or only the glow.
 - **All together:** strength, how far apart, and the size here too.
 - **Sounds:** you hear the game's own. If you like, give a spell an extra one.
-- **No double icons:** while the addon is on, the game's own Cooldown Manager proc icons are hidden. One box brings them
-  back.
+- **No double icons:** the game's own Cooldown Manager icons show your procs. Use the addon's strip instead if you like it
+  better, or neither.
 - **How well do you use them?** The **Stats** tab counts how many procs you used, how many ran out and how fast you were.
 
 ## Getting started
@@ -224,9 +274,10 @@ yok.
 - **Her sınıf için.** Hot Streak'ten Overpower'a 49 proc, dodge ve parry fırsatı, bitirici vuruş.
 - **Oyuna girer girmez çalışır.** Sınıfınızın proc'larını bilir. Doldurulacak bir liste yoktur.
 - **Yalnız proc'u değil, süresini de görürsünüz.** Görsel boşalır, bir sayı saniyeleri sayar.
+- **Kalkanınızın barı var.** Her darbede boşalır; koruma büyülerinin ve öteki savunmaların da kendi barları var.
 - **Doğru düğme ışıldar,** hem oyunun kendi barlarında hem bilinen bar eklentilerinde.
-- **Sizin beğendiğiniz gibi görünür.** 107 görsel, her spec'e bir görünüm, fareniz için halkalar ve kuyruklu yıldız izleri.
-- **Oyunun kendi Edit Mode'unda yerleştirirsiniz,** ekranınızın geri kalanı gibi, hepsini bir arada.
+- **Sizin beğendiğiniz gibi görünür.** 110 görsel, her spec'e bir görünüm, fareniz için halkalar ve kuyruklu yıldız izleri.
+- **Oyunun kendi Edit Mode'unda yerleştirirsiniz,** hepsini bir arada ya da her parçayı ayrı ayrı.
 - **Ücretsiz, açık kaynak, reklamsız.** Türkçe ve İngilizce.
 
 ### Süre azaldıkça boşalır
@@ -234,13 +285,51 @@ yok.
 - **Görselin kendisi saattir.** Doluysa proc yeni gelmiştir, boşalmak üzereyse şimdi kullanın.
 - **Yanındaki sayı** saniyeleri sayar. Boyutunu siz seçersiniz ya da kapatırsınız.
 - **Aynı anda birkaç proc** gelirse her birinin yeri ayrıdır: yan yana ve karakterinizin üstünde.
-- **Küçük bir simge sırası** aynı proc'ları süresi ve tuşuyla gösterir. İstediğiniz yere koyun ya da kapatın. Savaşta
-  tıklamalarınız içinden geçer.
+- **Yumuşak biter.** Proc bitince görseli bir anda kaybolmaz, solarak gider.
 
 ### Bir hak gidince bir taraf solar
 
 Fingers of Frost mage'e iki hak verir. İlkini kullanınca sağ taraf solar. Sol taraf ikincisi de gidene kadar parlak kalır;
 bir hakkınız daha var mı, hep bilirsiniz.
+
+### Kalkanınızın ne kadarı kaldı
+
+Karakterinizin yanındaki bar her darbede boşalır. Altındaki sayı, kalkanınızın daha ne kadar hasar emeceğidir. Savaşta da
+çalışır.
+
+- **Mage ve priest:** baştan açıktır, Ice Barrier ve Power Word: Shield için.
+- **Öteki sınıflar:** **Çubuklar** sekmesinden açarsınız; üzerinizdeki her kalkanı gösterir, örneğin bir priest'inkini.
+- **Yalnız WoW Forever'da.** Classic Era bir kalkanın ne kadar emdiğini eklentilere söylemez.
+
+### Koruma büyülerinin de barı var
+
+Her bar ne kadar kaldığını gösterir: emeceği hasar, yükleri ya da süresi.
+
+- **Mage:** Fire Ward, Frost Ward, Mana Shield, Ice Block. Ateş hasarı Fire Ward'dan, buz hasarı Frost Ward'dan, geri kalan
+  her şey Ice Barrier'dan düşer; oyunda olduğu gibi
+- **Priest:** Inner Fire (baştan kapalı)
+- **Paladin:** Holy Shield, Divine Shield, Divine Protection, Blessing of Protection
+- **Shaman:** Lightning Shield ya da Water Shield, Earth Shield
+- **Warrior:** Shield Block, Shield Wall
+- **Rogue:** Evasion
+- **Druid:** Barkskin, Frenzied Regeneration
+- **Hunter:** Deterrence
+
+İlk açılan karakterinizin yanında, sonraki onun arkasında durur. Biri bitince ötekiler yerine kayar. **Çubuklar** sekmesinde her
+birini açıp kapatır, görselini ve tarafını seçersiniz. Classic Era'da iki ward süresini gösterir.
+
+### Mührünüz hep gözünüzün önünde
+
+Paladin'ler için: bütün mühürlere tek çerçeve. Üzerinizdeki mührü gösterir ve saniyesini sayar, savaşta da. **Büyüler**
+sekmesinde **Açık Mühür (Seal)** kutusunu işaretleyin, sonra çerçeveyi Edit Mode'da istediğiniz yere koyun.
+
+Mühür bitince çerçeve yıldızla, patlayarak, küçülerek, düşerek ya da solarak gider. Hangisi olacağını, içinde buff ikonu olan
+her çerçeve için siz seçersiniz.
+
+### Kamera yaklaşınca yer açar
+
+Kamera yaklaştıkça görseller ve barlar karakterinizle birlikte büyür ve dışa kayar. Kapalı yerlerde baştan biraz daha
+dışarıda, binek üstünde daha yukarıda dururlar. Ne kadar olacağını ayarlayabilir ya da kapatabilirsiniz.
 
 ### Hedef dondu mu? Hemen görürsünüz
 
@@ -272,18 +361,19 @@ süreceğini sayar. Ice Lance, Cone of Cold, Deep Freeze ve Frostfire Bolt'tan h
 14 halka ayarı: on iki halka, sınıfınıza uyan ya da yalnız iz. 12 iz ayarı: on bir iz ya da hiçbiri. Bir renk ya da
 sınıfınızın rengini, dört boyuttan birini ve kuyruğun uzunluğunu seçin. Aynı halka bütün karakterlerinizde sizinledir.
 
-### 107 görsel, hepsi canlı
+### 110 görsel, hepsi canlı
 
 Her proc'un kendi görseli olabilir. Listeden birine tıklayın, karakterinizin çevresinde hemen parlar:
 
-- **Oyunun kendi 59 proc görseli,** yanlar, üst ve alt için. WoW Forever ister.
+- **Oyunun kendi 62 proc görseli,** yanlar, üst ve alt için. WoW Forever ister.
 - **Oyunun 25 çerçevesi, içinde buff'ın kendi ikonu,** üstünüzde ya da altınızda. 18'i Classic Era'da da vardır.
 - **Eklentiyle gelen 23 görsel.**
 
 ### Spec'inizin görünümü tek tıkla
 
-Tek düğme bütün proc'larınızın görsellerini ve renklerini birlikte değiştirir. Mage'in dört seti vardır (Frost, Fire, Arcane
-ve Frostfire), öteki sınıfların üçer.
+Tek düğme proc'larınızın görsellerini ve renklerini birlikte değiştirir. Mage'in spec'leri için dört seti vardır (Frost,
+Fire, Arcane ve Frostfire), öteki sınıfların üçer. Bir set de bütün sınıf içindir: mage'e Rün, warrior'a Kan, druid'e
+Tutulma.
 
 ### Dokuz sınıfın hepsi
 
@@ -315,12 +405,14 @@ Görselini ve yerini sonradan da, eklediğiniz buff'ların listesinden değişti
 Yerini ve boyutunu, ekranınızın geri kalanı gibi, oyunun kendi Edit Mode'unda ayarlarsınız. **Esc**'ye basın, **Edit
 Mode**'u seçin ve **Spell Forever** kutusuna tıklayın.
 
-- **Hepsi bir arada:** sol, sağ, üst, alt ve saniyeler birlikte hareket eder, birlikte büyür ya da küçülür.
-- **Hizalaması kolay:** kutu ızgaraya, ekranın ortasına ve diğer çerçevelere yapışır. Siz yerleştirirken her tarafta örnek
+- **Hepsi bir arada ya da ayrı ayrı:** tek kutu her şeyi taşır. Sol, sağ, üst ve alt görsellerin ve her barın da kendi
+  kutusu ve boyutu vardır.
+- **Sol ile sağ birlikte gider,** bir taraftaki barlar da öyle. Birini tek başına taşımak için sürüklerken **Shift**'e basın.
+- **Hizalaması kolay:** kutular ızgaraya, ekranın ortasına ve birbirine yapışır. Siz yerleştirirken her tarafta örnek
   görseller durur.
 - **Buff ikonlu her çerçevenin** kendi kutusu vardır, üstünde buff'ın adı yazar. Her birini istediğiniz yere, istediğiniz
   boyutta koyun.
-- **Simge sırasının** da kendi kutusu vardır: yeri, boyutu ve simgelerin soldan mı, ortadan mı, sağdan mı dizileceği.
+- **Eklentinin simge sırasını** kullanıyorsanız onun da kutusu vardır: yeri, boyutu ve simgelerin soldan mı, ortadan mı, sağdan mı dizileceği.
 - **Her düzenin kendi yeri vardır.** Oyunun düzenini değiştirirseniz Spell Forever da ona uyar.
 
 Geri kalan her şey kendi penceresinde, `/sf` yazın:
@@ -328,7 +420,8 @@ Geri kalan her şey kendi penceresinde, `/sf` yazın:
 - **Her proc ayrı ayrı:** açık ya da kapalı, solda, sağda, iki yanda, üstte, altta ya da yalnız parlama.
 - **Hepsi birden:** belirginlik, aralarındaki mesafe, boyut burada da var.
 - **Sesler:** oyunun kendi seslerini duyarsınız. İsterseniz bir büyüye ek ses verin.
-- **Çift simge yok:** eklenti açıkken oyunun Cooldown Manager'ındaki proc simgeleri gizlenir. Tek kutuyla geri gelir.
+- **Çift simge yok:** proclarınızı oyunun kendi Cooldown Manager simgeleri gösterir. İsterseniz yerine eklentinin çubuğunu
+  seçin ya da ikisini de kapatın.
 - **Ne kadar iyi kullanıyorsunuz?** **İstatistik** sekmesi kaç proc kullandığınızı, kaçının boşa gittiğini ve ne kadar
   hızlı olduğunuzu sayar.
 

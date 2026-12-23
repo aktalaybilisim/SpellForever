@@ -5,13 +5,15 @@ and other windows are covered with a piece of the same scene (cover). What a scr
 empties, the ring while casting, the glow styles) is drawn with the addon's own textures from SpellForever/Media, and
 the card says so. The game's own pictures are read out of the installed game (game_art.py).
 """
+import io
 import math
 import os
 import sys
 
 sys.dont_write_bytecode = True
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+import class_sets
 from gallery import ALL, DARK, LEFT, NOTE, ROOT, SHOTS, SRC, TOP, crop, page, render, scene
 
 MEDIA = os.path.join(ROOT, "SpellForever", "Media")
@@ -116,6 +118,25 @@ for n, (f, spell) in enumerate(FRAMES):
 
 solid("121626_084445", (1079, 245, 1766, 845), "win_picker", "shot_ui_picker_icon.png")  # the Buff Icon tab
 
+
+def count(name, box, text, *also):
+    """A number on a red button of a window's picture that has grown since the screenshot, in the game's own font."""
+    global CASC
+    import game_art
+    CASC = CASC or game_art.Casc("wowf")
+    to = os.path.join(SRC, name + ".png")
+    im = Image.open(to).convert("RGB")
+    face = im.crop((box[2] + 1, box[1], box[2] + 2, box[3])).resize((box[2] - box[0], box[3] - box[1]))
+    im.paste(face, box[:2])
+    ImageDraw.Draw(im).text(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), text, font=ImageFont.truetype(io.BytesIO(CASC.get("Fonts\\ARIALN.TTF")), 13), fill=(255, 209, 0), anchor="mm")
+    im.save(to)
+    for other in also:
+        im.save(os.path.join(ROOT, "media", other), optimize=True)
+
+
+count("win_picker", (36, 61, 113, 75), "WoW Side (37)", "shot_ui_picker_icon.png")
+
+
 FIGHT = "121526_012152"  # Fingers of Frost with one charge spent, a frozen target, the mouse ring: a real fight
 PATCHES = [  # other windows and names around it, covered with sand
     ((20, 150, 175, 225), 0, 75), ((170, 315, 580, 355), 0, 50), ((10, 540, 295, 600), 0, -110), ((10, 640, 330, 700), 0, -230),
@@ -145,11 +166,18 @@ SETS = [("121326_003009", "Frost mage", False), ("121326_003030", "Fire mage", T
 for n, (stamp, _, names) in enumerate(SETS):
     cover(stamp, SET, "set%d" % n, (), [(1110, 433, 1143, 453), (1168, 433, 1202, 453)] if names else [(898, 334, 946, 346)] if n == 3 else (),
           [(1140, 433, 1170, 453)] if names else ())
-EDIT = "121626_073108"  # the game's Edit Mode with the group's box chosen
-cover(EDIT, (672, 232, 1248, 842), "edit_box", (), [(664, 785, 703, 807), (1222, 788, 1256, 810)], size=(1152, 1220))  # (names)
+EDIT = "122226_172813"  # the game's Edit Mode with the group's box chosen
+cover(EDIT, (662, 325, 1212, 752), "edit_box", size=(1232, 956))
+
+WARDS = "122026_164230", "122026_162450"  # Ice Barrier and Fire Ward: both full, then the ward nearly used up by Fire
+for n, stamp in enumerate(WARDS):
+    cover(stamp, (800, 498, 1100, 702), "wards%d" % n, size=(1200, 816))
+cover("122026_162450", (815, 505, 995, 700), "barrier", size=(1080, 1170))
+cover("122426_020515", (815, 690, 1105, 890), "seal", size=(1305, 900))
+cover("122226_224956", (720, 432, 1080, 662), "indoors", size=(1440, 920))
 
 
-def dialog(stamp, box, name, keep):
+def dialog(stamp, box, name, keep, tracks=()):
     """A window the scene shows through (quest texts): the inside (box) is filled, and only its own parts stay."""
     to, path = os.path.join(SRC, name + ".png"), SHOTS % stamp
     if not os.path.exists(path):
@@ -171,26 +199,65 @@ def dialog(stamp, box, name, keep):
                 elif g > r * 1.15 or c > r * 1.3:
                     px[x, y] = dark
         out.paste(part, b[:2])
+    for x0, y, x1, knob in tracks:  # the line of a slider is see-through too: drawn again, up to its knob
+        for a, b in ((x0, knob - 9), (knob + 9, x1)):
+            out.paste(dark, (a, y - 9, b, y + 10))
+            out.paste((74, 62, 40), (a, y - 1, b, y + 1))
     out = out.crop(box)
     out.resize((out.width * 3, out.height * 3), Image.LANCZOS).filter(ImageFilter.UnsharpMask(2, 60, 2)).save(to)
 
 
-dialog(EDIT, (1270, 552, 1677, 804), "win_edit", [
-    ((1408, 555, 1530, 577), True), ((1276, 597, 1314, 615), True), ((1400, 595, 1616, 616), False), ((1620, 592, 1673, 618), False),
-    ((1276, 630, 1303, 656), False), ((1312, 633, 1487, 655), True), ((1278, 666, 1479, 695), False),
-    ((1286, 731, 1654, 760), False), ((1286, 765, 1654, 795), False)])
-crop("121326_003508", (1133, 284, 1443, 404), "win_overlay", (930, 360), True)
+dialog(EDIT, (1220, 298, 1630, 786), "win_edit", [
+    ((1363, 302, 1482, 322), True), ((1230, 344, 1268, 363), True), ((1350, 340, 1618, 364), False),
+    ((1230, 382, 1338, 402), True), ((1350, 374, 1574, 408), False),
+    ((1228, 417, 1258, 442), False), ((1265, 420, 1447, 439), True), ((1230, 450, 1334, 484), True), ((1350, 454, 1598, 480), False),
+    ((1228, 492, 1258, 518), False), ((1265, 497, 1424, 516), True), ((1230, 526, 1328, 561), True), ((1350, 530, 1608, 556), False),
+    ((1228, 569, 1258, 595), False), ((1265, 572, 1475, 592), True), ((1228, 607, 1258, 633), False), ((1265, 611, 1440, 630), True),
+    ((1232, 642, 1432, 672), False), ((1238, 707, 1609, 737), False), ((1238, 741, 1609, 771), False)],
+    [(1374, 352, 1548, 1436), (1374, 467, 1548, 1430), (1374, 543, 1548, 1428)])
 crop("121326_003457", (1133, 534, 1384, 590), "win_lang")
 
+
+# ---- the glows of Glow.lua, in the game's own pictures ---------------------------------------------------------------
+def glow(name, atlas, rgb, cell=None):
+    """An atlas (or a file) of the game, made grey and coloured as the addon does it -> src/<name>.png"""
+    global CASC, ATLAS
+    to = os.path.join(SRC, name + ".png")
+    if os.path.exists(to):
+        return
+    import game_art
+    CASC = CASC or game_art.Casc("wowf")
+    if "\\" in atlas:
+        im = game_art.picture(CASC.get(atlas))
+    else:
+        ATLAS = ATLAS or game_art.atlases(CASC)
+        f, *box = ATLAS[atlas.lower()]
+        im = game_art.picture(CASC.get(f)).crop(box)
+    if cell:
+        w, h = (cell[2], cell[2]) if len(cell) > 2 else (im.width / cell[0], im.height / cell[1])
+        im = im.crop((0, 0, round(w), round(h)))
+    r, g, b, a = im.split()
+    grey = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    Image.merge("RGBA", [grey.point(lambda v, k=k: int(v * k)) for k in rgb] + [a]).save(to)
+
+
+ATLAS = None
 CYAN, FIRE, VIOLET, GOLD = (.45, .85, 1), (1, .55, .2), (.75, .45, 1), (1, .82, .3)
 BLUE, GREEN, RED, PINK, PALE = (.4, .62, 1), (.3, .95, .5), (1, .28, .24), (1, .5, .85), (1, .95, .72)
 for tga, name, rgb in [
         ("Arc_Fire", "arc_fire", None), ("Arc_Holy", "arc_holy", None),
-        ("Glow_Ants", "ants_gold", GOLD), ("Glow_Ants", "ants_cyan", CYAN), ("Glow_Spark", "spark", (1, .96, .85)),
-        ("Glow_Spark", "spark_violet", (.9, .75, 1)),
         ("Cursor_CometStar", "ring", CYAN), ("Cursor_CometStar", "ring_fire", FIRE), ("Cursor_Halo", "halo_fire", FIRE),
         ("Cursor_Sweep", "sweep", CYAN)]:
     own(tga, name, rgb)
+own("Arc_Frost", "arc_frost")
+BAR = "UI-HUD-ActionBar-"
+GLOWS = [("WoW Proc Glow", BAR + "Proc-Loop-Flipbook", GOLD, (5, 6), 1.24), ("WoW Soft Aura", "bags-glow-white", CYAN, None, 1.04),
+         ("WoW Autocast", BAR + "PetAutoCast-Ants", VIOLET, None, 1.04), ("WoW Alt Proc", BAR + "PetAutoCast-Corners", FIRE, None, 1.04),
+         ("WoW Classic Ants", "Interface\\SpellActivationOverlay\\IconAlertAnts.blp", GOLD, (5, 5, 48), 1.14),
+         ("WoW Button Flash", BAR + "IconFrame-Mouseover", CYAN, None, 1.02)]
+for n, (_, atlas, rgb, cell, _) in enumerate(GLOWS):
+    glow("glow%d" % n, atlas, rgb, cell)
+glow("star4", "Interface\\Cooldown\\star4.blp", (.88, .75, 1))
 RINGS = [("CometStar", CYAN), ("NovaFlare", GOLD), ("RuneRing", VIOLET), ("Reticle", RED), ("Crescent", BLUE), ("Halo", FIRE),
          ("Minimal", PALE), ("FrostFlake", CYAN), ("PhoenixSun", FIRE), ("VoidVortex", VIOLET), ("HexSigil", BLUE), ("DragonOrb", GREEN)]
 TRAILS = [("Star", CYAN), ("Dust", GOLD), ("Star", None), ("Ember", FIRE), ("Crystal", CYAN), ("Orb", VIOLET),
@@ -268,36 +335,24 @@ C["04_frozen"] = page("bg_desert", LEFT, CSS + '''<div class=in><div style="widt
 <div class="lab abs" style="left:880px;top:886px;width:950px">The glow stays until the target is free again.</div>''')
 
 
-def spark(x, y, z, name="spark"):
-    return img(name, x - z / 2, y - z / 2, z, z, "filter:brightness(1.2)")
-
-
-def button(n, style, z=210):
-    """A button of the bar with one of the four glows, in the measures of Glow.lua (its button: 37 pixels)."""
-    k, e = z / 37.0, {"c": "#73d9ff", "v": "#bf73ff"}
-    out = '<div style="position:relative;width:%dpx;height:%dpx"><div class=fill style="background-image:url(key%d.png);border-radius:10px;box-shadow:0 0 0 5px #0a0705"></div>' % (z, z, n)
-    g = 6 * k
-    if style in ("ants", "pulse"):
-        name = "ants_gold" if style == "ants" else "ants_cyan"
-        out += img(name, -g, -g, z + 2 * g, z + 2 * g) + img(name, -g + 4 * k, -g + 4 * k, z + 2 * g - 8 * k, z + 2 * g - 8 * k, "opacity:.4")
-    if style in ("pixel", "sparkle"):
-        col, op = (e["c"], (1, .45, .75, .3)) if style == "pixel" else (e["v"], (.55,) * 4)
-        t = 2.2 * k
-        for (x, y, w, h), o in zip(((-t, -t, z + 2 * t, t), (z, -t, t, z + 2 * t), (-t, z, z + 2 * t, t), (-t, -t, t, z + 2 * t)), op):
-            out += '<div class=abs style="left:%.0fpx;top:%.0fpx;width:%.0fpx;height:%.0fpx;background:%s;opacity:%s;box-shadow:0 0 14px %s"></div>' % (x, y, w, h, col, o, col)
-    if style in ("ants", "sparkle"):
-        s, name = (12 * k, "spark") if style == "ants" else (14 * k, "spark_violet")
-        for x, y in ((.3, -.03), (1.03, .3), (.7, 1.03), (-.03, .7)):
-            out += spark(x * z, y * z, s, name)
+def button(n, z=186):
+    """A button of the bar with one of the six glows, in the measures of Glow.lua (its button: 37 pixels)."""
+    k = z / 37.0
+    out = '<div style="position:relative;width:%dpx;height:%dpx"><div class=fill style="background-image:url(key%d.png);border-radius:10px;box-shadow:0 0 0 4px #0a0705"></div>' % (z, z, n % 4)
+    s = z * GLOWS[n][4]
+    out += img("glow%d" % n, (z - s) / 2, (z - s) / 2, s, s)
+    if n == 2:
+        for x, y in ((.3, .04), (.96, .3), (.7, .96), (.04, .7)):
+            out += img("star4", x * z - 5 * k, y * z - 5 * k, 10 * k, 10 * k, "mix-blend-mode:screen")
     return out + '</div>'
 
 
 BARS = ["Blizzard", "ElvUI", "Bartender4", "Dominos", "Tukui", "NDui", "GW2 UI", "AzeriteUI"]
 C["05_buttons"] = page("bg_camp", ALL, CSS + '''<div class=in><h1>The right button glows</h1>
-<p class=s style="width:1640px">The spell to use now lights up on your action bar, even inside a macro. Four glows to pick from.</p></div>
+<p class=s style="width:1640px">The spell to use now lights up, even inside a macro. Six glows, all from the game's own art.</p></div>
 <div class="abs row" style="left:96px;top:400px;width:1728px;justify-content:space-between;align-items:flex-start">'''
-    + "".join('<div style="width:400px;display:grid;justify-items:center">%s<div class=h2 style="margin-top:52px">%s</div></div>' % (button(n, s), t)
-              for n, (s, t) in enumerate((("ants", "Blizzard Glow"), ("pixel", "Pixel Chase"), ("sparkle", "Autocast Sparkle"), ("pulse", "Soft Pulse"))))
+    + "".join('<div style="width:284px;display:grid;justify-items:center">%s<div class=h2 style="margin-top:52px;font-size:34px;white-space:nowrap">%s</div></div>' % (button(n), g[0][4:])
+              for n, g in enumerate(GLOWS))
     + '''</div><div class=abs style="left:96px;top:800px;width:1728px"><div class=h2 style="font-size:38px;margin-bottom:22px;text-align:center">Works with your bars</div>
 <div class=row style="gap:20px;justify-content:center">''' + "".join('<span class="plate lab" style="padding:12px 24px;font-size:33px;white-space:nowrap">%s</span>' % b for b in BARS) + '</div></div>' + NOTE)
 
@@ -344,19 +399,34 @@ C["07_looks"] = page("bg_desert", DARK, CSS + '''<div class=in><h1>Rings and com
 <div class="abs plate" style="left:968px;top:340px;width:856px;height:574px;padding:20px 24px;background:#07080ce8"><div class=h2 style="font-size:36px;text-align:center">11 trails, or none</div>
 <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px 20px;margin-top:8px">''' + "".join(trail(n, 182, 152) for n in range(len(TRAILS))) + '</div></div>' + NOTE)
 
-C["08_pictures"] = page("bg_forest", DARK, CSS + '''<div class=in><h1>107 pictures, each shown live</h1>
+C["08_pictures"] = page("bg_forest", DARK, CSS + '''<div class=in><h1>110 pictures, each shown live</h1>
 <p class=s style="width:1700px">Click one and it lights up around your character at once. Every proc can have its own.</p></div>
-<div class="h2 abs" style="left:96px;top:292px;width:800px;font-size:38px">59 of the game's own proc pictures</div>'''
+<div class="h2 abs" style="left:96px;top:292px;width:800px;font-size:38px">62 of the game's own proc pictures</div>'''
     + "".join(img("side%d" % n, 96 + 136 * (n % 6), 350 + 236 * (n // 6), 118, 236) for n in range(len(SIDES)))
     + '''<div class="h2 abs" style="left:96px;top:850px;width:800px;font-size:38px">25 frames with the buff's own icon in them</div>
 <div class="lab abs" style="left:96px;top:908px;width:800px">And 23 pictures of the addon's own. Classic Era has those and 18 of the frames.</div>
 <img class="shot abs" src=win_picker.png style="left:956px;top:284px;width:868px;height:758px">''')
 
+NEW = []  # the set of a whole class, in the game's pictures
+for cls, _, name, ids in class_sets.read_sets():
+    if cls in ("MAGE", "WARRIOR", "DRUID"):
+        art("new%d_side" % len(NEW), ids[0])
+        art("new%d_top" % len(NEW), ids[2])
+        NEW.append("%s, %s" % (name, cls.lower()))
+
+
+def set_tile(n):
+    side = "new%d_side" % n
+    return ('<div class="shot" style="position:relative;overflow:hidden;width:552px;height:300px"><div class=fill style="background:url(me.png) 46% 80%/122% auto"></div>'
+            + img(side, 96, 70, 108, 216) + img(side, 348, 70, 108, 216, "transform:scaleX(-1)") + img("new%d_top" % n, 158, 4, 236, 118) + '</div>')
+
+
 C["09_sets"] = page("bg_coast", ALL, CSS + '''<div class=in><h1>The look of your spec, in one click</h1>
-<p class=s style="width:1700px">One button changes all pictures and colours together. Four sets for mages, three for every other class.</p></div>
-<div class=abs style="left:96px;top:300px;width:1728px;display:grid;grid-template-columns:repeat(3,552px);justify-content:space-between;row-gap:22px">'''
-    + "".join('<div><img class=shot src=set%d.png style="width:552px;height:310px"><div class=lab style="margin-top:8px;text-align:center;font-size:33px">%s</div></div>' % (n, s[1]) for n, s in enumerate(SETS))
-    + '</div>')
+<p class=s style="width:1700px">One button changes pictures and colours together. A set for every spec, and one more for each class.</p></div>
+<div class=abs style="left:96px;top:300px;width:1728px;display:grid;grid-template-columns:repeat(3,552px);justify-content:space-between;row-gap:20px">'''
+    + "".join('<div><img class=shot src=set%d.png style="width:552px;height:300px;object-fit:cover"><div class=lab style="margin-top:8px;text-align:center;font-size:33px">%s</div></div>' % (n, SETS[n][1]) for n in (1, 2, 5))
+    + "".join('<div>%s<div class=lab style="margin-top:8px;text-align:center;font-size:33px">%s</div></div>' % (set_tile(n), t) for n, t in enumerate(NEW))
+    + '</div>' + NOTE)
 
 CLASSES = [
     ("Mage", "#69ccf0", 8, "Hot Streak, Fingers of Frost, frozen target, Missile Barrage, Clearcasting, Wake of Fire"),
@@ -394,12 +464,59 @@ def point(t, s):
 
 
 C["12_settings"] = page("bg_coast", ALL, CSS + '''<div class=in><h1>Make it yours in the game's Edit Mode</h1>
-<p class=s style="width:1700px">Drag the box, and all of it moves as one. Everything else is in its window: type /sf.</p></div>
-<img class="shot abs" src=edit_box.png style="left:96px;top:326px;width:616px;height:652px">
-<div class=abs style="left:752px;top:326px;width:470px"><img class=shot src=win_edit.png style="width:470px;height:291px">
-<img class=shot src=win_overlay.png style="width:470px;height:182px;margin-top:37px"><img class=shot src=win_lang.png style="width:470px;height:105px;margin-top:37px"></div>
-<div class=abs style="left:1276px;top:318px;width:560px">'''
-    + point("Where you want it", "One box for all the pictures. A buff's own frame has its own.") + point("As big as you want it", "Pictures, gaps and seconds grow together.")
-    + point("See it without a fight", "Edit Mode shows examples, and so does /sf test.") + point("Each proc by itself", "Left, right, above, below, or only a glow.") + '''</div>''')
+<p class=s style="width:1700px">Drag one box and all of it moves together. Or give every picture and every bar its own place.</p></div>
+<img class="shot abs" src=edit_box.png style="left:96px;top:330px;width:740px;height:574px">
+<img class="shot abs" src=win_edit.png style="left:876px;top:330px;width:482px;height:574px">
+<div class=abs style="left:1398px;top:322px;width:430px">'''
+    + point("Where you want it", "Left, right, above, below: each has a box.") + point("As big as you want it", "Drag the size, for all or for one.")
+    + point("Lines up by itself", "Bars snap beside each other, at one height.") + point("The rest", "Type /sf for its own window.") + '''</div>''')
+
+
+def stage(left, amount, t):
+    return ('<div style="width:236px;text-align:center"><div class=tile style="height:330px"><div class=fill style="background:radial-gradient(circle at 50%% 45%%,#232a3a,#0c0e14)"></div>%s%s</div>'
+            '<div class=lab style="margin-top:12px">%s</div></div>' % (arc("arc_frost", 168, 140, 50, 240, left).replace("#ff8a2a66", "#4ab8ff66"), timer(amount, 118, 268, 46), t))
+
+
+C["13_shield"] = page("bg_uc", LEFT, CSS + '''<div class=in><div style="width:860px"><h1>See how much of your shield is left</h1>
+<p class=s>The bar beside you empties with every hit. The number under it is the damage it still takes, in a fight too.</p>
+<p class=s style="font-size:36px">On for mages and priests, for Ice Barrier and Power Word: Shield. Every other class can switch it on. WoW Forever only.</p></div></div>
+<img class="shot abs" src=barrier.png style="left:1080px;top:90px;width:744px;height:806px">
+<div class="abs row" style="left:96px;top:626px;width:780px;justify-content:space-between;align-items:flex-start">'''
+    + stage(1, "850", "Full") + stage(.55, "470", "Hit") + stage(.2, "170", "Nearly gone") + '</div>' + NOTE)
+
+BARS = [("Fire Ward", 6160021), ("Frost Ward", 458740), ("Mana Shield", 592058), ("Holy Shield", 450925), ("Lightning Shield", 623952),
+        ("Evasion", 603339), ("Barkskin", 623951)]
+for n, (_, f) in enumerate(BARS):
+    art("bar%d" % n, f)
+C["14_bars"] = page("bg_uc", ALL, CSS + '''<div class=in><h1>Wards and defensives have bars too</h1>
+<p class=s style="width:1720px">Each shows what is left of it: the damage it still takes, its charges or its time.</p></div>
+<img class="shot abs" src=wards0.png style="left:96px;top:322px;width:600px;height:408px"><img class="shot abs" src=wards1.png style="left:736px;top:322px;width:600px;height:408px">
+<div class="lab abs" style="left:96px;top:746px;width:600px;text-align:center">Both are full</div><div class="lab abs" style="left:736px;top:746px;width:600px;text-align:center">After a few Fire spells</div>
+<div class=abs style="left:1380px;top:314px;width:450px">'''
+    + point("In a row", "The first one up stands next to you.") + point("Closes up", "One ends, the next takes its place.") + point("Your choice", "Picture, side and size of each bar.")
+    + '''</div><div class="abs row" style="left:96px;top:806px;width:1728px;justify-content:space-between;align-items:flex-start">'''
+    + "".join('<div style="width:236px;text-align:center"><img src=bar%d.png style="width:74px;height:148px"><div style="font-size:30px;line-height:1.1;white-space:nowrap;letter-spacing:-.5px">%s</div></div>' % (n, b[0]) for n, b in enumerate(BARS)) + '</div>')
+
+C["15_seal"] = page("bg_camp", LEFT, CSS + '''<div class=in><div style="width:700px"><h1>Your Seal, always in sight</h1>
+<p class=s>Paladins: one frame for all Seals. It shows the one that is on you and counts its seconds, in a fight too.</p>
+<p class=s>Seal gone? It goes out with an effect you choose: star, burst, shrink, drop or fade.</p>
+<p class=s style="font-size:36px">Tick Active Seal on the Spells tab. Place, size and one of 25 frames are up to you.</p></div></div>
+<img class="shot abs" src=seal.png style="left:880px;top:160px;width:944px;height:651px">
+<div class="lab abs" style="left:880px;top:832px;width:944px;text-align:center">It stands behind the game's buttons, so it covers none of them.</div>''')
+
+
+def camera(z, spread, h, y, t, s):
+    """The character as near as z, with the pictures as big and as far out as they are then"""
+    return ('<div style="width:544px"><div class=tile style="height:440px"><div class=abs style="inset:0;background:url(me.png) 50%% 62%%/%d%% auto"></div>%s%s</div>'
+            '<div class=h2 style="margin-top:28px">%s</div><div class=lab style="margin-top:8px">%s</div></div>'
+            % (z, arc("arc_fire", 272, y, spread, h, 1), arc("arc_fire", 272, y, spread, h, 1, True), t, s))
+
+
+C["16_camera"] = page("bg_desert", ALL, CSS + '''<div class=in><h1>Come closer, and it makes room</h1>
+<p class=s style="width:1700px">Pictures and bars grow with your character and move outward. On a mount they stand higher.</p></div>
+<div class=abs style="left:96px;top:350px;width:1728px;display:flex;justify-content:space-between">'''
+    + camera(112, 104, 210, 224, "From afar", "Small, right beside you.") + camera(210, 196, 370, 222, "Up close", "Bigger, and further out.")
+    + '''<div style="width:544px"><div class=tile style="height:440px"><div class=fill style="background-image:url(indoors.png)"></div></div>
+<div class=h2 style="margin-top:28px">Indoors</div><div class=lab style="margin-top:8px">A little further out from the start.</div></div></div>''' + NOTE)
 
 render(C)

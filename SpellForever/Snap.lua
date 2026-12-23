@@ -5,7 +5,8 @@
 -- This file only READS the game's Edit Mode. Setting anything there, or calling its magnets with our frame, would taint
 -- it. It knows nothing of this addon: the same file is in each of our addons.
 --
---   Snap.attach(lib, frame)   after lib:AddFrame(frame, ...): the box in Edit Mode snaps
+--   Snap.attach(lib, frame, dock)   after lib:AddFrame(frame, ...): the box in Edit Mode snaps. `dock(w, h)`, if any: what
+--                             it lines up with side by side, see Snap.dock; w, h: the screen
 --   Snap.add(frame)           a frame with a drag of its own (Alt + drag); then
 --   Snap.start(frame)         after frame:StartMoving()
 --   Snap.finish(frame)        after frame:StopMovingOrSizing(), before its place is read and saved
@@ -78,14 +79,51 @@ local function align(lo, hi, f, from, to, range)
 	return best, line
 end
 
--- `box`: { l, r, b, t }. `scene`: { w, h, step, boxes, range }.
+-- Frames of one kind that belong in a row: near one of them it lands beside it, with a gap between the two, and level
+-- with it. `dock`: { boxes, gap, inset = how much of the dragged frame is empty at its left and right }. Not where another
+-- one stands already. Returns the same as Snap.find; nil: none is near.
+function Snap.dock(box, dock, range)
+	local l, r, mid = box.l + (dock.inset or 0), box.r - (dock.inset or 0), (box.b + box.t) / 2
+	local best, up, x, y
+	local function free(d, dy)
+		for _, f in ipairs(dock.boxes) do
+			if l + d < f.r - 1 and r + d > f.l + 1 and box.b + dy < f.t - 1 and box.t + dy > f.b + 1 then return false end
+		end
+		return true
+	end
+	for _, f in ipairs(dock.boxes) do
+		local level = (f.b + f.t) / 2
+		if math.abs(level - mid) <= (f.t - f.b) / 3 then
+			for _, way in ipairs({ { f.r + dock.gap, l }, { f.l - dock.gap, r } }) do
+				local d = way[1] - way[2]
+				if math.abs(d) <= range * 3 and (not best or math.abs(d) < math.abs(best)) and free(d, level - mid) then
+					best, up, x, y = d, level - mid, way[1], level
+				end
+			end
+		end
+	end
+	return best, up, x, y
+end
+
+-- `box`: { l, r, b, t }. `scene`: { w, h, step, boxes, range, dock }.
 -- Returns how far to move it across and up (0: not at all) and the lines it lands on (nil: none).
 function Snap.find(box, scene)
 	local range = scene.range or RANGE
+	if scene.dock then
+		local dx, dy, x, y = Snap.dock(box, scene.dock, range)
+		if dx then return dx, dy, x, y end
+	end
 	local dx, x, byX = Snap.axis(box.l, box.r, scene.w, scene.step, walls(box, scene.boxes, "l", "r", "b", "t"), range)
 	local dy, y, byY = Snap.axis(box.b, box.t, scene.h, scene.step, walls(box, scene.boxes, "b", "t", "l", "r"), range)
 	if byY and not dx then dx, x = align(box.l, box.r, byY, "l", "r", range) end
 	if byX and not dy then dy, y = align(box.b, box.t, byX, "b", "t", range) end
+	if scene.dock then -- further away it still gets level with them
+		local near = range
+		for _, f in ipairs(scene.dock.boxes) do
+			local d = (f.b + f.t) / 2 - (box.b + box.t) / 2
+			if math.abs(d) <= near then near, dy, y = math.abs(d), d, (f.b + f.t) / 2 end
+		end
+	end
 	return dx or 0, dy or 0, x, y
 end
 
@@ -152,6 +190,7 @@ end
 
 -- The red lines
 local lines, active, scene
+local docks = setmetatable({}, { __mode = "k" }) -- [frame] = its `dock`
 
 local function showLines()
 	if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then return lines:Hide() end -- (let go: its end comes, or never did)
@@ -196,6 +235,7 @@ function Snap.start(frame)
 	if not Snap.enabled() then return end
 	if not lines then build() end
 	active, scene = frame, look(frame)
+	if docks[frame] then scene.dock = docks[frame](scene.w, scene.h) end
 	lines.fit()
 	showLines()
 	lines:Show()
@@ -222,8 +262,9 @@ function Snap.add(frame) ours[frame] = true end
 
 -- LibEditMode's box over the frame: its own drag goes on as it is, ours goes around it. The library reads the frame's
 -- place when the drag ends, so it has to be at the line before that.
-function Snap.attach(lib, frame)
+function Snap.attach(lib, frame, dock)
 	Snap.add(frame)
+	docks[frame] = dock
 	local box = lib and lib.frameSelections and lib.frameSelections[frame]
 	if not box then return false end
 	local start, stop = box:GetScript("OnDragStart"), box:GetScript("OnDragStop")

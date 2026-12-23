@@ -41,7 +41,7 @@ end
 
 local FIELDS = { Text = true, TabSystem = true, NineSlice = true, Bg = true, TitleText = true, CloseButton = true, Icon = true, Applications = true }
 local frameStub
-local function frameMethod(k)
+local function frameMethod(k, self)
 	if k == "SetScript" then return function(self, ev, fn) self["_" .. ev] = fn end end
 	if k == "GetScript" then return function(self, ev) return self["_" .. ev] end end
 	if k == "HookScript" then return function(self, ev, fn)
@@ -68,9 +68,20 @@ local function frameMethod(k)
 		if kind == "FlipBook" and rawget(self, "_target") then self._target._flip = anim._set end
 		return anim
 	end end
-	if k == "CreateTexture" or k == "CreateFontString" or k == "CreateMaskTexture" then return function() return frameStub() end end
+	if k == "CreateTexture" or k == "CreateMaskTexture" then return function() return frameStub() end end
+	if k == "CreateFontString" then return function(_, _, _, template)
+		local f = frameStub()
+		f._noFont = template == nil or nil
+		return f
+	end end
+	if (k == "SetText" or k == "SetFormattedText") and rawget(self, "_noFont") then -- (as the game does)
+		return function() error("FontString:" .. k .. "(): Font not set", 2) end
+	end
 	if k == "SetText" then return function(self, s) self._text = s end end
 	if k == "SetTexture" then return function(self, t) self._tex = t end end
+	if k == "SetMinMaxValues" then return function(self, low, high) self._low, self._high = low, high end end
+	if k == "SetValue" then return function(self, v, interp) self._value, self._interp = v, interp end end
+	if k == "SetFormattedText" then return function(self, ...) self._format = { ... } end end
 	if k == "SetTexCoord" then return function(self, ...) self._uv = { ... } end end
 	if k == "GetText" then return function(self) return self._text end end
 	if k == "SetAttribute" then return function(self, a, v) self["@" .. a] = v end end
@@ -105,8 +116,8 @@ local function frameMethod(k)
 	if k == "GetSize" then return function(self) return self._w or 36, self._h or 36 end end
 	if k == "GetScale" then return function() return 1 end end
 	if k == "SetScale" then return function(self, v) self._scale = v end end
-	if k == "SetFont" then return function(self, _, size) self._fontSize = size end end
-	if k == "SetFontObject" then return function(self, f) self._fontObj = f end end
+	if k == "SetFont" then return function(self, _, size) self._fontSize, self._noFont = size, nil end end
+	if k == "SetFontObject" then return function(self, f) self._fontObj, self._noFont = f, nil end end
 	if k == "SetFrameStrata" then return function(self, s) self._strata = s end end
 	if k == "GetFrameStrata" then return function(self) return self._strata or "MEDIUM" end end
 	if k == "SetFrameLevel" then return function(self, l) self._level = l end end
@@ -163,7 +174,7 @@ frameStub = function(name, parent)
 	local f = { _name = name, _parent = parent, _shown = true }
 	frames[#frames + 1] = f
 	return setmetatable(f, { __index = function(_, k)
-		local fn = frameMethod(k)
+		local fn = frameMethod(k, _)
 		if type(fn) ~= "function" or not GUARDED[k] then return fn end
 		return function(self, ...) guard(self, k) return fn(self, ...) end
 	end })
@@ -222,6 +233,18 @@ function strtrim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
 -- ---------------------------------------------------------------------------------------------
 -- WoW Game API Stubs
 GetTime = function() return clock end
+do -- the game has this library; Lua 5.1 and 5.3 by themselves have not
+	local function each(a, b, both)
+		local sum, n = 0, 1
+		while a > 0 or b > 0 do
+			local x, y = a % 2, b % 2
+			if both and x + y == 2 or not both and x + y > 0 then sum = sum + n end
+			a, b, n = (a - x) / 2, (b - y) / 2, n * 2
+		end
+		return sum
+	end
+	bit = { band = function(a, b) return each(a, b, true) end, bor = function(a, b) return each(a, b, false) end }
+end
 time, date = os.time, os.date
 UIParent, GameTooltip, Minimap = frameStub("UIParent"), frameStub("GameTooltip"), frameStub("Minimap")
 UIParent:SetSize(1920, 1080)
@@ -247,6 +270,7 @@ CreateFont = function() return frameStub() end
 UISpecialFrames, StaticPopupDialogs = {}, {}
 StaticPopup_Show = function() end
 InCombatLockdown = function() return inCombat end
+IsShiftKeyDown = function() return false end
 UnitAffectingCombat = function() return inCombat end
 BackdropTemplateMixin = {}
 C_Timer = {
@@ -312,7 +336,13 @@ local SECRET_TOKEN = setmetatable({}, {
 })
 local SECRET_STR = "__SECRET_AURA_NAME__"
 local SECRET_NUM = 987654321
-issecretvalue = function(v) return v == SECRET_TOKEN or v == SECRET_STR or v == SECRET_NUM end
+local secretNumbers = {} -- [secret] = what it is, for the tests only
+local function secretNumber(n)
+	local s = setmetatable({}, getmetatable(SECRET_TOKEN))
+	secretNumbers[s] = n
+	return s
+end
+issecretvalue = function(v) return v == SECRET_TOKEN or v == SECRET_STR or v == SECRET_NUM or (v ~= nil and secretNumbers[v] ~= nil) end
 
 C_UnitAuras = {
 	GetAuraDataByIndex = function(unit, idx, filter)
@@ -550,6 +580,9 @@ expectNoCombatViolations("ZERO combat-lockdown violations on protected Blizzard 
 -- Leave combat briefly to verify out-of-combat Blizzard CDM alpha fade & Edit Mode restore!
 inCombat = false
 fire("PLAYER_REGEN_ENABLED")
+expect(BuffIconCooldownViewer:GetAlpha() == 1 and ns.Core.procIcons() == "game", "the game's own proc icons are left alone by default")
+ns.Core.db().procIcons = "own"
+ns.Core.changed()
 expect(BuffIconCooldownViewer:GetAlpha() == 0, "Blizzard BuffIconCooldownViewer fades cleanly to alpha=0 once out of combat lockdown")
 EditModeManagerFrame:Show()
 ns.Core.syncBlizzardCdmVisibility()
@@ -599,11 +632,35 @@ inCombat = false
 fire("PLAYER_REGEN_ENABLED")
 expect(ns.Core.applySpecSet("MAGE", "fire") == true, "1-click Mage Fire Spec Set applies cleanly")
 expect(ns.Core.db().rules.mage_hot_streak.art == "blizz_fire", "Mage Fire Set assigns authentic WoW Hot Streak arc")
-expect(ns.Core.db().rules.mage_fingers_of_frost.art == "blizz_molten", "Mage Fire Set assigns distinct WoW Molten Core arc to 2nd side skill")
+expect(ns.Core.db().rules.mage_wake_of_fire.art == "blizz_molten", "Mage Fire Set assigns distinct WoW Molten Core arc to the 2nd Fire proc")
+expect(ns.Core.db().rules.mage_fingers_of_frost.art == "blizz_frost", "Mage Fire Set leaves a Frost proc its own ice picture")
 expect(ns.Core.db().rules.mage_missile_barrage.art == "blizz_arcane", "Mage Fire Set keeps 3rd side skill visually distinct")
-expect(ns.Core.db().rules.mage_shatter_frozen.art == "blizz_top_impact", "Mage Fire Set assigns authentic WoW Impact top arch to Frostbite")
+expect(ns.Core.db().rules.mage_shatter_frozen.art == "blizz_top_rime", "Mage Fire Set leaves Frostbite its own ice arch")
 expect(ns.Core.applySpecSet("MAGE", "frost") == true, "1-click Mage Frost Spec Set applies cleanly")
 expect(ns.Core.db().rules.mage_shatter_frozen.art == "blizz_top_rime", "Mage Frost Set assigns authentic WoW Rime frost top arch to Frostbite")
+do
+	local rules = ns.Core.db().rules
+	expect(ns.Core.applySpecSet("MAGE", "runes") and rules.mage_hot_streak.art == "blizz_runes" and rules.mage_fingers_of_frost.art == "blizz_runes"
+		and rules.mage_missile_barrage.art == "blizz_runes" and rules.mage_wits_end.art == "blizz_comet" and rules.mage_shatter_frozen.art == "blizz_top_circle"
+		and rules.mage_clearcasting.art == "blizz_top_tide", "A class set: its side picture for the main proc of every build, others for what comes beside it")
+	-- No proc of one school under the picture of another: Clearcasting must not look like a Frost proc
+	local school = { blizz_frost = "frost", blizz_top_rime = "frost", blizz_top_brainfreeze = "frost",
+		blizz_fire = "fire", blizz_molten = "fire", blizz_top_impact = "fire", blizz_top_lockload = "fire",
+		blizz_arcane = "arcane", blizz_runes = "arcane", blizz_top_stars = "arcane", blizz_top_circle = "arcane", blizz_top_void = "arcane",
+		blizz_clearcast = "no color", blizz_top_generic = "no color" }
+	for _, id in ipairs({ "fire", "arcane", "frostfire", "frost" }) do
+		ns.Core.applySpecSet("MAGE", id)
+		local bad = {}
+		for _, r in ipairs(ns.RULES) do
+			local art = r.class == "MAGE" and rules[r.id].art
+			if art and (not r.build or (school[art] or r.build) ~= r.build) then bad[#bad + 1] = r.id end
+		end
+		expect(#bad == 0, "The " .. id .. " set: no mage proc has a picture of another school " .. table.concat(bad, " "))
+	end
+	local arcane = ns.RULE_BY_ID.mage_missile_barrage.color
+	expect(rules.mage_clearcasting.art == "blizz_top_circle" and rules.mage_missile_barrage.color[1] == arcane[1] and rules.mage_missile_barrage.color[2] == arcane[2],
+		"The frost set: Clearcasting has the Arcane circle, and the glow of Missile Barrage stays violet")
+end
 
 -- Cross-class Visual Overlay Picker, as WoW Forever builds it: 5 tabs
 C_Secrets = { GetSpellAuraSecrecy = function() return 1 end }
@@ -720,7 +777,15 @@ do
 	ns.Core.setRuleOverrides(long.id, { art = "crown_fire", position = "TOP" })
 	screen._OnUpdate(screen, 0.1)
 	expect(slot.TOP_1:IsShown() and slot.TOP_1.ghostTex:IsShown() and not longFrame:IsShown(), "a glow drains as before")
+	-- a proc that is over fades out, and only then is gone
 	fakeBuffs = {}
+	fire("UNIT_AURA", "player")
+	local fading = slot.TOP_1:IsShown() and ns.Overlay.getVisibleSlotCount() == 0
+	advance(0.15) screen._OnUpdate(screen, 0.15)
+	local half = slot.TOP_1:GetAlpha()
+	advance(0.2) screen._OnUpdate(screen, 0.2)
+	expect(fading and half > 0.2 and half < 0.8 and not slot.TOP_1:IsShown() and slot.TOP_1:GetAlpha() == 1,
+		"a proc that is over fades out, then is gone (" .. tostring(half) .. ")")
 	ns.Core.removeCustomRule(long.id)
 	fire("UNIT_AURA", "player")
 	picker:Hide()
@@ -945,10 +1010,10 @@ do
 	-- Reload AuraEngine cleanly inside simulated Forever environment
 	local aeChunk = assert(loadfile(dir .. "/AuraEngine.lua"))
 	local aeNs = {
-		Parser = ns.Parser, Glow = ns.Glow, RULES = ns.RULES, TEX = ns.TEX,
+		Camera = ns.Camera, Parser = ns.Parser, Glow = ns.Glow, RULES = ns.RULES, TEX = ns.TEX,
 		CROWN_FOR_ART = ns.CROWN_FOR_ART, SIDE_FOR_CROWN = ns.SIDE_FOR_CROWN,
 		ART_BY_ID = ns.ART_BY_ID, hasNativeBlizzOverlays = ns.hasNativeBlizzOverlays,
-		resolveArtTexture = ns.resolveArtTexture, isIconFrame = ns.isIconFrame, placeBuffIcon = ns.placeBuffIcon, Core = ns.Core,
+		resolveArtTexture = ns.resolveArtTexture, isIconFrame = ns.isIconFrame, ICON_FRAME_STRATA = ns.ICON_FRAME_STRATA, placeBuffIcon = ns.placeBuffIcon, iconTimeSize = ns.iconTimeSize, newIconSwipe = ns.newIconSwipe, placeIconSwipe = ns.placeIconSwipe, drawEnd = ns.drawEnd, clearEnd = ns.clearEnd, Core = ns.Core,
 	}
 	aeChunk(ADDON, aeNs)
 	expect(aeNs.AuraEngine.init() == true, "Native AuraEngine activates cleanly on WoW Forever 1.60 / Midnight")
@@ -1014,7 +1079,7 @@ do
 		db.overlayOffsetX, db.overlayOffsetY = 33, -44
 		aeNs.AuraEngine.applySettings(db)
 		local p = place(fofA.btn)
-		expect(math.abs(p[1] + 410) < 0.01 and math.abs(p[2] - 222) < 0.01 and p[3] == 354 and bar.durationText._fontSize == 33,
+		expect(math.abs(p[1] + 410) < 0.01 and math.abs(p[2] - 222) < 0.01 and p[3] == 354 and bar.durationText._fontSize == ns.iconTimeSize(db, 354),
 			"moved in Edit Mode: there, in its own size, wherever the group is")
 		inCombat = true
 		db.ownPlaces.mage_fingers_of_frost = { x = 0, y = 0 }
@@ -1407,7 +1472,8 @@ do
 	expect(sel:GetFrameStrata() == "LOW", "the box lies under the other boxes, so they can still be clicked")
 	local first = snapshot()
 	local L1, R3, T2, B1 = first.LEFT_1, first.RIGHT_3, first.TOP_2, first["BOTTOM_1 countdown"]
-	expect(near(L1[1], -92.16 - 59) and L1[3] == 118 and L1[4] == 236 and near(R3[1], 92.16 + 152 + 71) and R3[3] == 142
+	local aside = 155 -- (a mage's two bars of a side have room before the side pictures; without bars it is 92.16)
+	expect(near(L1[1], -aside - 59) and L1[3] == 118 and L1[4] == 236 and near(R3[1], aside + 152 + 71) and R3[3] == 142
 		and near(T2[2], 96 + 74 + 66) and T2[3] == 264 and near(B1[2], -96 - 120 + 18 - 14) and db.overlayScaleBase == 1,
 		"at size 100% the pictures and countdowns are where they were before the group")
 	expect(shown() == "" and root._OnUpdate == nil, "no procs: nothing on the screen")
@@ -1541,7 +1607,7 @@ do
 	expect(shown() == "" and not sel:IsShown() and not group:IsShown() and root._OnUpdate == nil, "closed: no examples, no box, nothing running")
 	fakeBuffs = { { spellId = 48108, name = "Hot Streak", icon = "tex_hs", applications = 0, duration = 10, expirationTime = clock + 8 } }
 	fire("UNIT_AURA", "player")
-	expect(shown() == "LEFT_1 RIGHT_1" and near(place(pictures.LEFT_1)[1], -80 - 92.16 * 0.8 - 47), "a proc shows at the new place and size")
+	expect(shown() == "LEFT_1 RIGHT_1" and near(place(pictures.LEFT_1)[1], -80 - 155 * 0.8 - 47), "a proc shows at the new place and size")
 	fakeBuffs = {}
 	fire("UNIT_AURA", "player")
 
@@ -1656,10 +1722,10 @@ do
 		fire("PLAYER_REGEN_ENABLED")
 		expect(select(3, icons()) == 3, "after it the examples are back")
 
-		db.stripEnabled = false
+		db.procIcons = "off"
 		ns.Core.changed()
-		expect(not strip:IsShown(), "Show Proc Strip off: no strip and no box")
-		db.stripEnabled, db.overlayEnabled = true, false
+		expect(not strip:IsShown(), "Proc Icons off: no strip and no box")
+		db.procIcons, db.overlayEnabled = "own", false
 		ns.Core.changed()
 		expect(strip:IsShown() and select(3, icons()) == 3 and shown() == "", "Show Overlays off: the strip is still there to move")
 		db.overlayEnabled = true
@@ -1686,8 +1752,8 @@ do
 		expect(a and b and a:IsShown() and ka:IsShown() and ka.system:GetSystemName() == "Spell Forever: Warchief's Blessing",
 			"Edit Mode: a buff with its icon in a frame gets a box of its own, with its name")
 		local count = 0
-		for _, f in pairs(box) do if f:IsShown() then count = count + 1 end end
-		expect(count == 2, "a buff with wings stays in the group")
+		for id, f in pairs(box) do if f:IsShown() and id:sub(1, 4) ~= "bar_" and not f.side then count = count + 1 end end
+		expect(count == 2, "a buff with wings has none: it shows where the pictures of its sides are")
 		expect(pic[one.id]:IsShown() and pic[two.id]:IsShown() and shown() == "LEFT_1 RIGHT_1 TOP_1 BOTTOM_1", "its picture shows in it, beside the group's examples")
 		local function same(frame, picture)
 			local p, q = place(frame), place(picture)
@@ -1724,6 +1790,27 @@ do
 		size.set("Modern", 50)
 		expect(place(pic[one.id])[3] == 354 and place(pic[two.id])[3] == 118 and near(pic[one.id].badge._scale, 3), "the group's size changes those without one")
 		size.set("Modern", 100)
+
+		-- the countdown is in the icon, under it the game's shadow; the player chooses how such a frame goes
+		local f, ends = pic[one.id], lem.frameSettings[a][2]
+		expect(f.badge.timer._pt[1] == "CENTER" and f.badge.timer._pt[2] == f and (f.badge.timer:GetText() or ""):match("^%d+$") and not f.badge.timerBg:IsShown(),
+			"the seconds are in the icon, alone")
+		expect(f.swipe and f.swipe:IsShown(), "with the game's cooldown shadow")
+		expect(#ends.values == #ns.END_EFFECTS and ends.get() == "star", "the effects are in its settings")
+		for _, e in ipairs(ns.END_EFFECTS) do
+			ends.set("Modern", e.id)
+			f._parent._OnUpdate(f._parent, 0.01)
+			clock = clock + e.time * 0.5
+			f._parent._OnUpdate(f._parent, 0.01)
+			local half = f:GetAlpha()
+			ns.Core.changed()
+			local still = f.leaving
+			clock = clock + e.time * 0.6
+			f._parent._OnUpdate(f._parent, 0.01)
+			expect(db.endEffect == e.id and half > 0 and half < 1 and still and f:IsShown() and f:GetAlpha() == 1 and f.badge:IsShown() and not f.leaving
+				and near(f.buffIcon._w, f._w * 49 / 256), "chosen: the example shows " .. e.id .. " and is back")
+		end
+		ends.set("Modern", "star")
 
 		-- a place in every layout
 		use(2, { "Raid" })
@@ -1814,13 +1901,13 @@ do
 	local old = { overlayScale = 1.5, overlaySpread = 200, timerSize = 30, overlayOffsetX = 50, overlayOffsetY = -20 }
 	local n2, g2, p2 = login(old, true)
 	local l2, t2, f2 = place(p2.LEFT_2), place(p2.TOP_1), p2.LEFT_2.badge
-	expect(old.overlayScaleBase == 1.5 and l2[3] == math.floor(118 * 1.5 * 1.1 + 0.5) and near(l2[1], 50 - (144 + 114) - l2[3] / 2)
+	expect(old.overlayScaleBase == 1.5 and l2[3] == math.floor(118 * 1.5 * 1.1 + 0.5) and near(l2[1], 50 - (155 * 1.5 + 114) - l2[3] / 2)
 		and near(t2[2], -20 + 150 + 90) and near(f2._pt[4], -12) and near(f2._pt[5], 14) and p2.LEFT_2.badge.timer._fontObj._fontSize == 30,
 		"a profile with its own Scale from before: nothing on the screen changes")
 	expect(#chatErrors == 0 and old.overlaySpread == 200 and old.timerSize == 30, "nor do its settings")
 	old.overlayScale = 0.75
 	n2.Core.changed()
-	expect(near(place(p2.LEFT_1)[1], 50 - 72 - place(p2.LEFT_1)[3] / 2) and near(g2._pt[4], 50) and p2.LEFT_2.badge.timer._fontObj._fontSize == 15,
+	expect(near(place(p2.LEFT_1)[1], 50 - 155 * 0.75 - place(p2.LEFT_1)[3] / 2) and near(g2._pt[4], 50) and p2.LEFT_2.badge.timer._fontObj._fontSize == 15,
 		"made half as big from there: gaps and countdowns are half as big too")
 	local _, g3, p3 = login(old, true)
 	expect(old.overlayScaleBase == 1.5 and near(place(g3)[1], 50) and near(place(g3)[2], -20) and near(place(p3.LEFT_1)[3], 89),
@@ -1896,11 +1983,11 @@ do
 	end
 	local aeChunk = assert(loadfile(dir .. "/AuraEngine.lua"))
 	local aeNs = {
-		Parser = ns.Parser, Glow = ns.Glow, RULES = ns.RULES, TEX = ns.TEX,
+		Camera = ns.Camera, Parser = ns.Parser, Glow = ns.Glow, RULES = ns.RULES, TEX = ns.TEX,
 		CROWN_FOR_ART = ns.CROWN_FOR_ART, SIDE_FOR_CROWN = ns.SIDE_FOR_CROWN,
 		ART_BY_ID = ns.ART_BY_ID, hasNativeBlizzOverlays = ns.hasNativeBlizzOverlays,
 		resolveArtTexture = ns.resolveArtTexture, isIconFrame = ns.isIconFrame,
-		placeBuffIcon = ns.placeBuffIcon, Core = ns.Core, isSecret = ns.isSecret,
+		ICON_FRAME_STRATA = ns.ICON_FRAME_STRATA, placeBuffIcon = ns.placeBuffIcon, iconTimeSize = ns.iconTimeSize, newIconSwipe = ns.newIconSwipe, placeIconSwipe = ns.placeIconSwipe, drawEnd = ns.drawEnd, clearEnd = ns.clearEnd, Core = ns.Core, isSecret = ns.isSecret,
 		Glow = ns.Glow, GLOW_ASSETS = ns.GLOW_ASSETS,
 	}
 	aeChunk(ADDON, aeNs)
@@ -2293,7 +2380,7 @@ do
 		expect(b._OnUpdate == nil and tip == nil, name .. "hidden, it does no work and leaves no tooltip")
 		expect(#chat == 1 and chat[1]:find("/sf minimap", 1, true) and chat[1]:find("Settings", 1, true), name .. "one chat line says how to bring it back")
 
-		n.UI.openTab(6)
+		n.UI.openTab(7)
 		expect(main:IsShown() and box:GetChecked() == false, name .. "the box in the settings is off")
 		slash("minimap")
 		expect(b:IsShown() and db.minimapShown == true and box:GetChecked() and #chat == 1, name .. "/sf minimap brings it back, and the box follows")
@@ -2332,7 +2419,7 @@ do
 		"AuraContainerSortMethod", "AuraContainerSortDirection", "CreateFrame", "GetSpellInfo", "GetActionInfo", "LibStub", "UnitHealth", "GetComboPoints", "EnumerateFrames",
 		"C_CooldownViewer", "GetCVarBool", "BuffIconCooldownViewer", "SpellForeverArtPicker",
 		"SpellForeverMain", "SpellForeverMinimapButton", "SpellForeverPreviewBar", "SpellForeverOverlayGroup", "SpellForeverOverlayRoot",
-		"SpellForeverProcStrip" }
+		"SpellForeverView", "SpellForeverMiddle", "SpellForeverAuraRoot", "SpellForeverProcStrip", "SpellForeverShield", "SpellForeverBars", "UnitGetTotalAbsorbs", "UnitName", "EditModeManagerFrame", "GetBuildInfo" }
 	local keep, keepSlash, keepChat = {}, SlashCmdList["SPELLFOREVER"], DEFAULT_CHAT_FRAME.AddMessage
 	for _, k in ipairs(GLOBALS) do keep[k] = _G[k] end
 	local keepClass, keepToken, keepStance, keepKnown = playerClassName, playerClassToken, playerStance, knownSpells
@@ -2350,7 +2437,7 @@ do
 			StatusBarTimerDirection = { RemainingTime = 1 }, NumericRuleFormatRounding = { Up = 1 },
 		}
 		AuraContainerSortMethod, AuraContainerSortDirection = { ExpirationOnly = 1 }, { Reverse = 1 }
-		C_StringUtil = { CreateNumericRuleFormatter = function() return { AddBreakpoint = function() end } end }
+		C_StringUtil = { CreateNumericRuleFormatter = function() return { AddBreakpoint = function(self, b) self.format = b.format end } end }
 		CreateFrame = function(ftype, name, parent, template)
 			if ftype ~= "AuraContainer" then return keep.CreateFrame(ftype, name, parent, template) end
 			local c = frameStub(name, parent)
@@ -2364,7 +2451,10 @@ do
 				bar.durationBar.GetStatusBarTexture = function() return frameStub() end
 				bar._parent = b
 				b.pulsableItem = { applicationBar = bar, spentGhost = frameStub() }
-				b.SetApplicationBar, b.SetDurationBar, b.SetDurationText = function() end, function() end, function() end
+				for k, as in pairs({ SetApplicationBar = "_charges", SetApplicationCount = "_count", SetDurationBar = "_time", SetDurationText = "_timeText", SetDurationCooldown = "_swipe", SetIcon = "_icon" }) do
+					b[k] = function(self, region, o) self[as] = { region, o } end
+				end
+				b._ids = opts.candidateFilters.includeSpellIDs
 				b:Hide() -- (the game shows a slot while its aura is there)
 				self._slots[key] = b
 				opts.initializeFrame(b)
@@ -2389,7 +2479,7 @@ do
 		if o.native then auraContainers(s.containers) end
 		if o.before then o.before(s) end
 		SpellForeverDB = o.db or { lang = "en" }
-		for _, f in ipairs(files) do assert(loadfile(dir .. "/" .. f))(ADDON, s.ns) end
+		for _, f in ipairs(files) do if f ~= o.without then assert(loadfile(dir .. "/" .. f))(ADDON, s.ns) end end
 		function s.send(event, ...)
 			for i = s.from + 1, #frames do
 				local f = frames[i]
@@ -2526,6 +2616,233 @@ do
 		expect(s.lit() == "400", "12.1 LibActionButton pages by itself in a fight: the glow goes with the spell")
 		s.logout()
 		btn1.GetCenter, btn2.GetCenter = CENTER, nil
+	end
+
+	-- 12.1b A proc picture in the game's own button fades out when the game hides the button
+	do
+		local N = "12.1b "
+		local s = login({ class = "MAGE", native = true })
+		local fofA
+		for _, c in ipairs(s.containers) do fofA = fofA or c._slots.sf_mage_fingers_of_frost_A end
+		s.fight()
+		s.buff("mage_fingers_of_frost", aura(44544, "Fingers of Frost"))
+		local copy = fofA and s.ns.AuraEngine.copies[fofA]
+		local bar = fofA and fofA.pulsableItem.applicationBar
+		local sensor
+		for i = s.from + 1, #frames do if rawget(frames[i], "_parent") == bar and frames[i]._OnHide then sensor = frames[i] end end
+		expect(copy and sensor and fofA:IsShown() and not copy.frame:IsShown() and copy.on and not copy.blind, N .. "the proc is on: only the game's button shows it")
+		s.ns.AuraEngine.tickCopies()
+		s.buff("none")
+		sensor._OnHide(sensor) -- (the game fires it on the frames in the button it hides)
+		local first = copy.frame:IsShown() and copy.frame:GetAlpha()
+		advance(0.15) s.ns.AuraEngine.tickCopies()
+		local half = copy.frame:GetAlpha()
+		advance(0.2) s.ns.AuraEngine.tickCopies()
+		expect(first == 1 and half > 0.2 and half < 0.8 and not copy.frame:IsShown(), N .. "it is over: a copy of it fades out (" .. tostring(half) .. ")")
+		s.buff("mage_fingers_of_frost", aura(44544, "Fingers of Frost"))
+		sensor._OnHide(sensor) sensor._OnShow(sensor)
+		expect(not copy.frame:IsShown(), N .. "the proc is back at once: no copy over it")
+		expectNoCombatViolations(N .. "no protected call")
+		s.logout()
+	end
+
+	-- 12.1d A paladin's Seals: one rule, the frame has the icon of the one that is on
+	do
+		local N = "12.1d "
+		local s = login({ class = "PALADIN", native = true, db = { lang = "en", rules = { pal_seal = { enabled = true } } } })
+		local btn
+		for _, c in ipairs(s.containers) do btn = btn or c._slots.sf_pal_seal_A end
+		local icon = btn and btn.pulsableItem.applicationBar.buffIcon
+		expect(btn and btn._icon and btn._icon[1] == icon, N .. "the game writes the icon")
+		local all = true
+		for _, id in ipairs({ 20375, 20287, 21082, 1311656, 20164, 20165, 20166, 407798 }) do all = all and btn._ids[id] == true end
+		expect(all, N .. "every Seal is in it")
+		expect(btn._sfShine and btn._sfShine.light:IsShown(), N .. "its frame stands still and has a light over it")
+		local dText = btn.pulsableItem.applicationBar.durationText
+		expect(btn._timeText[1] == dText and btn._timeText[2].textFormatter.format:sub(1, 4) == "%.0f" and dText._pt[1] == "CENTER" and dText._pt[2] == btn
+			and not btn.pulsableItem.applicationBar.durationBg:IsShown(), N .. "the seconds are in the icon, not below the frame")
+		expect(btn._swipe and btn._swipe[1]:GetAlpha() == 1, N .. "with the game's cooldown shadow")
+		expect(btn._strata == "BACKGROUND" and s.ns.AuraEngine.copies[btn].frame._strata == "BACKGROUND", N .. "its frame is behind the game's own icons")
+		local written, given = "crusader", {}
+		icon.GetTexture = function() return written end
+		icon.SetTexture = function(_, t) given[#given + 1] = t end
+		s.ns.Core.applySpecSet("PALADIN", "ret")
+		local eff = s.ns.Core.db().rules.pal_seal
+		expect(eff.enabled == true and eff.art == nil and eff.color == nil, N .. "a set leaves it alone")
+		expect(#given == 0, N .. "we do not write over the game's icon")
+		local wrap = SpellForeverKeptAuraWrap
+		expect(btn._parent._parent == wrap and wrap:GetAlpha() == 1, N .. "it is shown outside a fight too")
+		s.ns.Core.db().keptInFight = true s.ns.Core.changed()
+		wrap._OnUpdate(wrap, 1)
+		expect(wrap:GetAlpha() == 0, N .. "in a fight only, if the player wants that")
+		s.fight()
+		expect(wrap:GetAlpha() == 1, N .. "a fight starts: it is there at once")
+		local camera, indoorsWas = GetCameraZoom, IsIndoors
+		GetCameraZoom, IsIndoors = function() return 20 end, function() return true end
+		for _ = 1, 100 do SpellForeverView._OnUpdate(SpellForeverView, 0.02) end
+		local still = true
+		do
+			local p = btn
+			while p do
+				still = still and (rawget(p, "_scale") or 1) == 1
+				p = rawget(p, "_parent")
+			end
+		end
+		expect(math.abs(SpellForeverAuraRoot._scale - 1.3) < 0.01 and still and wrap._pt[2] == UIParent and wrap._pt[4] == 0, N .. "under a roof the procs go further out, this one stands still")
+		GetCameraZoom, IsIndoors = camera, indoorsWas
+		for _ = 1, 100 do SpellForeverView._OnUpdate(SpellForeverView, 0.02) end
+		s.buff("pal_seal", aura(20375, "Seal of Command", { icon = 132347 }))
+		local copy = s.ns.AuraEngine.copies[btn]
+		local copied
+		copy.icon.SetTexture = function(_, t) copied = t end
+		s.ns.AuraEngine.tickCopies()
+		written = "command" s.ns.AuraEngine.tickCopies()
+		expect(copied == "command", N .. "another Seal: the fading copy has its icon too")
+		local db, bar, sensor = s.ns.Core.db(), btn.pulsableItem.applicationBar, nil
+		for i = s.from + 1, #frames do if rawget(frames[i], "_parent") == bar and frames[i]._OnHide then sensor = frames[i] end end
+		for _, e in ipairs(s.ns.END_EFFECTS) do
+			db.endEffect = e.id
+			local w = copy.w
+			sensor._OnHide(sensor)
+			advance(e.time * 0.5) s.ns.AuraEngine.tickCopies()
+			local half = copy.frame:IsShown() and copy.frame:GetAlpha()
+			advance(e.time * 0.6) s.ns.AuraEngine.tickCopies()
+			expect(half and half > 0 and half < 1 and not copy.frame:IsShown() and copy.frame:GetAlpha() == 1 and math.abs(copy.icon._w - w * 49 / 256) < 0.01
+				and not (copy.fx and copy.fx:IsShown()), N .. "it is over: the effect " .. e.id .. ", then nothing is left of it")
+			sensor._OnShow(sensor)
+		end
+		s.peace()
+		wrap._OnUpdate(wrap, 0.2)
+		local half = wrap:GetAlpha()
+		wrap._OnUpdate(wrap, 0.3)
+		expect(half > 0.2 and half < 0.8 and wrap:GetAlpha() == 0, N .. "the fight is over: it fades away")
+		db.keptInFight = false s.ns.Core.changed()
+		expect(wrap:GetAlpha() == 1, N .. "switched off: it shows outside a fight too")
+		db.keptInFight = true s.ns.Core.changed()
+		s.fight()
+		expectNoCombatViolations(N .. "no protected call")
+		s.logout()
+
+		s = login({ class = "PALADIN", db = { lang = "en", rules = { pal_seal = { enabled = true } } } })
+		s.buff("pal_seal", aura(20375, "Seal of Command", { icon = 132347 }))
+		expect(s.active("pal_seal"), N .. "Classic Era: it is shown outside a fight too")
+		s.ns.Core.db().keptInFight = true s.ns.Core.changed()
+		expect(not s.active("pal_seal"), N .. "Classic Era: in a fight only, if the player wants that")
+		s.fight()
+		s.buff("pal_seal", aura(20375, "Seal of Command", { icon = 132347 }))
+		local first = s.active("pal_seal")
+		s.buff("pal_seal", aura(20287, "Seal of Righteousness", { icon = 132325 }))
+		local second = s.active("pal_seal")
+		expect(first and first.icon == 132347 and second and second.icon == 132325, N .. "Classic Era: the icon of the Seal that is on")
+		local mixed = { { rule = {} }, first, { rule = {} } }
+		expect(#s.ns.Parser.procsOf(mixed) == 2 and #s.ns.Parser.procsOf({ first }) == 0, N .. "it is no proc: not in the strip, nor at the cursor")
+		s.logout()
+
+		s = login({ class = "PALADIN" })
+		s.buff("pal_seal", aura(20375, "Seal of Command"))
+		expect(not s.active("pal_seal"), N .. "off until it is ticked")
+		s.logout()
+	end
+
+	-- 12.1c The pictures and bars grow outward as the camera comes near
+	do
+		local N = "12.1c "
+		local zoom = 20
+		GetCameraZoom = function() return zoom end
+		local s = login({ class = "MAGE", native = true, db = { lang = "en", overlayOffsetX = 100, overlayOffsetY = -40 } })
+		local view, C = SpellForeverView, s.ns.Camera
+		local function look(yards)
+			zoom = yards
+			for _ = 1, 100 do view._OnUpdate(view, 0.02) end
+		end
+		local function at(k) -- every root in that size, and the middle of the group where it was
+			local x, y = view._pt[4] + 100 * k, view._pt[5] - 40 * k
+			for _, name in ipairs({ "SpellForeverOverlayRoot", "SpellForeverAuraRoot" }) do
+				if math.abs((rawget(_G[name], "_scale") or 1) - k) > 0.001 then return false end
+			end
+			return math.abs(x - 100) < 0.01 and math.abs(y + 40) < 0.01
+		end
+		look(20)
+		expect(at(1), N .. "far away: as Edit Mode has them")
+		s.fight()
+		zoom = 6
+		view._OnUpdate(view, 0.02)
+		local first = SpellForeverAuraRoot._scale
+		look(6)
+		expect(first > 1 and first < 1.5 and at(1.5), N .. "nearer, in a fight: they grow, not at once, around the middle of the group")
+		look(2)
+		expect(at(2.2), N .. "very near: only so big that they stay on the screen")
+		look(0)
+		expect(at(1), N .. "first person: no character to make room for")
+		look(6)
+		SpellForeverAuraRoot.IsProtected = function() return true end
+		look(20)
+		expect(at(1.5), N .. "a client that protects one of them: in a fight all stay as they are")
+		s.peace()
+		look(20)
+		expect(at(1), N .. "after the fight they follow again")
+		SpellForeverAuraRoot.IsProtected = nil
+		look(6)
+		s.ns.Core.setEditMode(true)
+		expect(at(1), N .. "Edit Mode: at once where their boxes are")
+		look(6)
+		expect(at(1), N .. "and they stay there")
+		s.ns.Core.setEditMode(false)
+		look(6)
+		expect(at(1.5), N .. "closed: with the camera again")
+		local indoorsWas, roof = IsIndoors, true
+		IsIndoors = function() return roof end
+		look(20)
+		expect(at(1.3), N .. "under a roof: somewhat further out, however far the camera is said to be")
+		look(6)
+		expect(at(1.5), N .. "and nearer there: as outside")
+		look(0)
+		expect(at(1), N .. "first person under a roof: as ever")
+		s.ns.Core.db().cameraIndoors = false
+		s.ns.Core.changed() look(20)
+		expect(at(1), N .. "that switched off: as outside")
+		s.ns.Core.db().cameraIndoors, roof = true, false
+		look(20)
+		expect(at(1), N .. "outside again")
+		IsIndoors = indoorsWas
+		s.ns.Core.db().cameraFrom = 12
+		s.ns.Core.changed() look(6)
+		expect(at(2), N .. "a greater distance: they grow sooner")
+		local mountedWas, riding = IsMounted, true
+		IsMounted = function() return riding end
+		local function high(up) return math.abs(view._pt[5] + 40 * (1 - (rawget(SpellForeverAuraRoot, "_scale") or 1)) - up) < 0.01 and math.abs(SpellForeverMiddle._pt[5] - up) < 0.01 end
+		look(20)
+		expect(high(45), N .. "on a mount: above its body")
+		s.ns.Core.setEditMode(true)
+		expect(high(0), N .. "Edit Mode on a mount: where the boxes are")
+		riding = false
+		s.ns.Core.db().mountLift = 60
+		s.ns.Camera.preview("mount") s.ns.Core.changed() look(20)
+		expect(high(60), N .. "a mount setting changed in Edit Mode: it shows, without a mount")
+		advance(5) look(20)
+		expect(high(0), N .. "and goes back to its box after a while")
+		s.ns.Camera.preview("indoors") s.ns.Core.changed() look(20)
+		expect(at(1.3), N .. "the indoor one: as under a roof")
+		s.ns.Camera.preview("camera") s.ns.Core.changed() look(6)
+		expect(at(2), N .. "the distance: as the camera is now")
+		s.ns.Overlay.follow("LEFT", CreateFrame("Frame"))
+		expect(at(1) and high(0), N .. "a box is dragged: back at once")
+		s.ns.Core.db().mountLift, riding = 45, true
+		s.ns.Core.setEditMode(false)
+		look(6)
+		expect(high(90), N .. "on a mount and near: as much higher as it is bigger")
+		s.ns.Core.db().mountLift = 0
+		s.ns.Core.changed() look(20)
+		expect(high(0), N .. "a lift of 0: it stays")
+		s.ns.Core.db().mountLift, riding = 45, false
+		look(20)
+		expect(high(0) and at(1), N .. "dismounted: back in its place")
+		IsMounted = mountedWas
+		s.ns.Core.db().cameraFollow = false
+		s.ns.Core.changed() look(6)
+		expect(at(1), N .. "switched off: always the same size")
+		s.logout()
+		GetCameraZoom = nil
 	end
 
 	-- 12.2 Execute rules where the game hides the target's health: by whether the spell can be cast now
@@ -2761,39 +3078,54 @@ do
 
 	-- [part7_11.lua
 
-	-- 12.7 One line in the chat the first time the game's own tracked buffs are hidden with something in them
+	-- 12.7 The icons of the procs: the game's own or our strip, never both
 	do
-		local icon, viewer
+		local viewer, on
 		local function cdm()
-			icon, viewer = frameStub("FakeTrackedBuff"), frameStub("BuffIconCooldownViewer")
-			icon.cooldownID, icon.isActive = 1, false
+			local icon = frameStub("FakeTrackedBuff")
+			viewer = frameStub("BuffIconCooldownViewer")
+			icon.cooldownID, icon.isActive = 1, true
 			viewer.itemFramePool = { EnumerateActive = function() local n = 0 return function() n = n + 1 return n == 1 and icon or nil end end }
-			BuffIconCooldownViewer, GetCVarBool = viewer, function() return true end
-			C_CooldownViewer = { GetCooldownViewerCooldownInfo = function() return { spellID = 999999 } end } -- (no rule knows it)
+			BuffIconCooldownViewer, GetCVarBool = viewer, function() return on end
+			C_CooldownViewer = { GetCooldownViewerCooldownInfo = function() return { spellID = 44544 } end }
 		end
-		local function lines()
-			local n = 0
-			for _, m in ipairs(chat) do if m:find("Cooldown Manager", 1, true) and m:find("Display", 1, true) then n = n + 1 end end
-			return n
+		local s
+		local function look() return viewer:GetAlpha(), SpellForeverProcStrip:IsShown(), #s.ns.Core.activeActivations() end
+		local function is(alpha, strip, what)
+			s.ns.Core.evaluate()
+			local a, shown, n = look()
+			expect(a == alpha and shown == strip and n == 1, "12.7 " .. what .. " (" .. tostring(a) .. ", " .. tostring(shown) .. ", " .. n .. ")")
 		end
-		local db = { lang = "en" }
-		chat = {}
-		local s = login({ class = "MAGE", db = db, before = cdm })
-		expect(viewer:GetAlpha() == 0 and lines() == 0, "12.7 the game's tracked buffs are hidden by default; nothing in them yet, so nothing is said")
-		icon.isActive = true
-		s.ns.Core.evaluate()
-		expect(lines() == 1, "12.7 a buff there that nobody can see now: one line says so, and where to switch it")
-		s.ns.Core.evaluate()
+		local function choose(v) s.ns.Core.db().procIcons = v s.ns.Core.changed() end
+		on = true
+		s = login({ class = "MAGE", db = { lang = "en", stripEnabled = true, hideBlizzardCdm = true, cdmNoticeShown = true }, before = cdm })
+		expect(s.ns.Core.db().procIcons == "game" and s.ns.Core.db().stripEnabled == nil and s.ns.Core.db().hideBlizzardCdm == nil, "12.7 the two old switches are one choice now")
+		is(1, false, "by default the game shows its own icons, and ours are not drawn again")
+		s.ns.UI.openTab(4)
+		local function said(words)
+			for i = #frames, 1, -1 do
+				local v = rawget(frames[i], "_text")
+				if type(v) == "string" and v:find(words, 1, true) then return true end
+			end
+			return false
+		end
+		expect(said("the tracked buffs of the Cooldown Manager"), "12.7 the Display tab says where the game's icons are moved")
+		choose("own")
+		is(0, true, "our strip: the game's icons are hidden")
+		choose("off")
+		is(0, false, "off: neither")
+		choose("game")
+		is(1, false, "the game's again: they are back")
+		on = false
+		s.ns.Core.changed()
+		expect(s.ns.Core.procIcons() == "own" and viewer:GetAlpha() == 1 and said("Cooldown Manager is off"), "12.7 the game's Cooldown Manager is off: our strip takes its place, and the Display tab says why")
 		s.logout()
-		s = login({ class = "MAGE", db = db, before = cdm })
-		icon.isActive = true
-		s.ns.Core.evaluate()
-		expect(lines() == 1, "12.7 it is said once, also after /reload")
+		on = true
+		s = login({ class = "MAGE", db = { lang = "en", stripEnabled = false, hideBlizzardCdm = true }, before = cdm })
+		is(0, false, "both were off before the update: they stay off")
 		s.logout()
-		s = login({ class = "MAGE", db = { lang = "en", hideBlizzardCdm = false }, before = cdm })
-		icon.isActive = true
-		s.ns.Core.evaluate()
-		expect(viewer:GetAlpha() == 1 and lines() == 1, "12.7 switched off: they stay, and there is nothing to say")
+		s = login({ class = "MAGE", db = { lang = "en" } })
+		expect(s.ns.Core.procIcons() == "own", "12.7 a client without a Cooldown Manager: our strip")
 		s.logout()
 	end
 
@@ -2887,9 +3219,9 @@ do
 	do
 		local db = { lang = "en", nativeBlizzDefaultV3 = true, glowStyle = "pulse", activeSpecSet = { MAGE = "frost", ROGUE = "assassination", PRIEST = "gone" }, rules = {} }
 		local s = login({ class = "MAGE", db = db })
-		local function top(class)
+		local function top(class) -- (of those the set dresses)
 			local best
-			for _, r in ipairs(s.ns.RULES) do if r.class == class and (not best or (r.priority or 0) > (best.priority or 0)) then best = r end end
+			for _, r in ipairs(s.ns.RULES) do if r.class == class and (not r.build or r.build == db.activeSpecSet[class]) and (not best or (r.priority or 0) > (best.priority or 0)) then best = r end end
 			return db.rules[best.id] and db.rules[best.id].color
 		end
 		local function set(class, id) for _, v in ipairs(s.ns.SPEC_SETS[class]) do if v.id == id then return v end end end
@@ -2898,6 +3230,31 @@ do
 			expect(c and c[1] == want[1] and c[2] == want[2] and c[3] == want[3], "12.14 the new colors of " .. class .. "'s build set are on")
 		end
 		expect(db.glowStyle == set("MAGE", "frost").glowStyle and db.cleanGlowV8 == true, "12.14 the glow is the one of the character that logs in")
+		s.logout()
+	end
+
+	-- 12.14b A mage whose Frost set had put ice on the Arcane procs: once, they get their own pictures back
+	do
+		local function saved(active)
+			return { lang = "en", nativeBlizzDefaultV3 = true, cleanGlowV8 = true, activeSpecSet = { MAGE = active }, rules = {
+				mage_hot_streak = { position = "TOP", art = "blizz_top_rime", sound = "proc", color = { 0.24, 0.88, 1 } },
+				mage_fingers_of_frost = { art = "blizz_frost" },
+				mage_shatter_frozen = { art = "blizz_top_brainfreeze" },
+				mage_clearcasting = { art = "blizz_top_brainfreeze", color = { 0.78, 0.46, 1 } },
+				mage_missile_barrage = { art = "blizz_clearcast", color = { 0.11, 0.22, 0.33 } },
+			} }
+		end
+		local db = saved("frost")
+		local s = login({ class = "MAGE", db = db })
+		local r = db.rules
+		expect(r.mage_clearcasting.art == "blizz_top_circle" and r.mage_missile_barrage.art == "blizz_arcane" and r.mage_shatter_frozen.art == "blizz_top_rime"
+			and r.mage_fingers_of_frost.art == "blizz_frost" and r.mage_hot_streak.art == "blizz_fire", "12.14b every proc has a picture of its own school again")
+		expect(r.mage_hot_streak.position == "TOP" and r.mage_hot_streak.sound == "proc" and r.mage_hot_streak.color[1] == 1 and r.mage_missile_barrage.color[1] == 0.11,
+			"12.14b place, sound and a color chosen by hand stay")
+		s.logout()
+		db = saved(nil)
+		s = login({ class = "MAGE", db = db })
+		expect(db.rules.mage_clearcasting.art == "blizz_top_brainfreeze" and db.rules.mage_hot_streak.art == "blizz_top_rime", "12.14b pictures chosen by hand stay")
 		s.logout()
 	end
 
@@ -3126,6 +3483,1281 @@ do
 		s.buff("mage_hot_streak", aura(48108, "Hot Streak", { expirationTime = clock + 12 }))
 		expect(timer._text == "12" and colour == 1, "12.11 a fresh proc in the same tile starts over")
 		s.logout()
+	end
+
+	-- 12.17 The shield bar: what is left of the absorbs on the player, which WoW Forever only hands on and never tells
+	do
+		local N = "12.17 "
+		local absorb, readable = 0, false
+		local function forever()
+			C_Secrets = { GetSpellAuraSecrecy = function() return 1 end, ShouldAurasBeSecret = function() return inCombat end }
+			UnitGetTotalAbsorbs = function() return readable and absorb or secretNumber(absorb) end
+			UnitName = function() return "Sabri" end
+		end
+		local function character(class, db)
+			absorb = 0
+			return login({ class = class, native = true, db = db, before = forever })
+		end
+		local function plain(v) return secretNumbers[v] or v end
+		-- What the player sees: "left/full" and the number under it, or "" for nothing
+		function shieldSeen()
+			booked()
+			local root = SpellForeverShield
+			if not root or not root:IsShown() or plain(root:GetAlpha()) == 0 then return "" end
+			local bar, text
+			for _, f in ipairs(frames) do
+				local p = rawget(f, "_parent")
+				if rawget(f, "_high") and p and rawget(p, "_parent") == root then bar = f end
+				if rawget(f, "_format") and rawget(f, "_fontObj") and f._fontObj._fontSize then text = f end
+			end
+			return ("%.0f/%.0f %.0f"):format(plain(bar._value), plain(bar._high), plain(text._format[2]))
+		end
+		-- Some frames go by, until the addon has booked all that happened (Bars.lua). With the game's part of it: the filled
+		-- part of a status bar is as wide as the number, and one inside that of another is as wide as the smaller one.
+		function booked(span)
+			local scale
+			for _, f in ipairs(frames) do if rawget(f, "most") and rawget(f, "part") then scale = f end end
+			if not scale then return end
+			local function part()
+				assert(plain(scale.from._high) == plain(scale.most._value) and scale.from._low == -1, "a pixel for each point")
+				return math.min(plain(scale.from._value), plain(scale.most._value))
+			end
+			scale.part.GetWidth = function() return secretNumber(part()) end
+			scale.left.GetWidth = function() return secretNumber(plain(scale.sum._value) - part()) end
+			local to = clock + (span or 5)
+			while scale._OnUpdate and clock < to do
+				clock = clock + 1 / 64
+				scale._OnUpdate(scale, 1 / 64)
+			end
+		end
+		local seen = shieldSeen
+		local function amount(s, n) absorb = n s.send("UNIT_ABSORB_AMOUNT_CHANGED", "player") end
+		local function cast(s, id, to)
+			s.send("UNIT_SPELLCAST_SENT", "player", to or "", "guid", id)
+			s.send("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", id)
+		end
+
+		local s = character("MAGE")
+		expect(SpellForeverShield and SpellForeverShield:IsShown() and seen() == "", N .. "a mage without a shield: there, and not to be seen")
+		s.fight()
+		cast(s, 13033)
+		amount(s, 818)
+		expect(seen() == "818/818 818", N .. "Ice Barrier in a fight, the amount comes after the cast: full")
+		advance(2) amount(s, 500)
+		expect(seen() == "500/818 500", N .. "hit: what is left of it")
+		advance(20) amount(s, 120)
+		expect(seen() == "120/818 120", N .. "and again")
+		amount(s, 1010) cast(s, 10177)
+		expect(seen() == "120/818 120", N .. "Frost Ward on top, the amount comes before the cast: only what the Ice Barrier has, and it is still the 100%")
+		advance(1) amount(s, 950) s.send("UNIT_COMBAT", "player", "WOUND", "ABSORB", secretNumber(0), 32)
+		expect(seen() == "60/818 60", N .. "Shadow: the Ice Barrier pays")
+		advance(1) amount(s, 409) s.send("UNIT_COMBAT", "player", "WOUND", "ABSORB", secretNumber(0), 16)
+		expect(seen() == "", N .. "more Frost than it has: it is used up, and the ward has the rest")
+		cast(s, 13033) amount(s, 1227)
+		expect(seen() == "818/818 818", N .. "a new Ice Barrier with the ward still up: whole (" .. seen() .. ")")
+		advance(3) amount(s, 0)
+		expect(seen() == "", N .. "used up: gone")
+		advance(10) amount(s, 900)
+		expect(seen() == "900/818 900", N .. "a priest's shield meanwhile: measured by the last one")
+		amount(s, 0)
+		advance(100) amount(s, 900)
+		advance(1) amount(s, 450)
+		expect(seen() == "450/900 450", N .. "long after it: a shield of its own")
+		for _ = 1, 4 do advance(20) amount(s, 300) end
+		expect(seen() == "300/900 300", N .. "a shield that is hit for a long time does not turn full again")
+		s.peace()
+		expect(seen() == "300/900 300", N .. "nor when the fight ends and the buffs can be read again")
+		fakeBuffs = { aura(10901, "Power Word: Shield") }
+		s.send("UNIT_AURA", "player")
+		amount(s, 942)
+		expect(seen() == "942/942 942", N .. "out of a fight a new shield buff counts, whoever cast it")
+		advance(2) amount(s, 400)
+		s.send("UNIT_AURA", "player")
+		advance(2) s.ns.Core.evaluate()
+		expect(seen() == "400/942 400", N .. "and only once")
+		expect(s.ns.Shield.state():find("failed=false", 1, true) and s.ns.Shield.state():find("secret=true", 1, true), N .. "/sf debug tells what the game allowed")
+
+		-- what happens right after a shield lands, and around its end
+		s.logout()
+		local function fighting()
+			local m = character("MAGE")
+			m.fight()
+			return m
+		end
+		local m = fighting()
+		cast(m, 13033) advance(0.05) amount(m, 818) advance(0.3) amount(m, 618)
+		expect(seen() == "618/818 618", N .. "hit a moment after it landed: not 100% again")
+		m.logout()
+		m = fighting()
+		amount(m, 818) cast(m, 13033) advance(0.3) amount(m, 618)
+		expect(seen() == "618/818 618", N .. "the same when the amount comes before the cast")
+		m.logout()
+		m = fighting()
+		cast(m, 13033) amount(m, 818) advance(50) cast(m, 13033) advance(20) amount(m, 618)
+		expect(seen() == "618/818 618", N .. "cast again while it was full, hit later: measured by the whole shield")
+		m.logout()
+		m = fighting()
+		cast(m, 13033) amount(m, 818) advance(5) cast(m, 10177) amount(m, 1738) advance(1) amount(m, 700) advance(34) amount(m, 500)
+		expect(seen() == "500/818 500", N .. "a shorter ward on top does not make the barrier be forgotten")
+		m.logout()
+		m = fighting()
+		cast(m, 10177) amount(m, 920) advance(2) amount(m, 460)
+		expect(seen() == "", N .. "only a ward: its own bar shows it, this one does not look like an Ice Barrier")
+		advance(60) cast(m, 13033) amount(m, 818) advance(2) amount(m, 400)
+		expect(seen() == "400/818 400", N .. "and the Ice Barrier after it has its own again")
+		m.logout()
+		m = character("MAGE")
+		fakeBuffs = { aura(13033, "Ice Barrier") }
+		m.send("UNIT_AURA", "player") amount(m, 818)
+		fakeBuffs = { aura(13033, "Ice Barrier"), aura(10177, "Frost Ward") }
+		advance(3) m.send("UNIT_AURA", "player") amount(m, 1738)
+		expect(seen() == "1738/818 1738", N .. "the same out of a fight, seen by the buffs")
+		fakeBuffs = { aura(10177, "Frost Ward") }
+		advance(3) m.send("UNIT_AURA", "player") amount(m, 920)
+		cast(m, 6143) advance(1)
+		expect(m.ns.Shield.state():find("full=true", 1, true) and seen() == "", N .. "the Ice Barrier is gone: what is left is the ward, which has its own bar")
+		cast(m, 13033) amount(m, 1738)
+		expect(seen() == "818/818 818", N .. "a new Ice Barrier: back again (" .. seen() .. ")")
+		m.logout()
+
+		-- only a ward, or not
+		for _, ward in ipairs({ 10177, 10225 }) do
+			m = fighting()
+			amount(m, 920) cast(m, ward)
+			expect(seen() == "", N .. ward .. " in a fight, its amount before the cast: not here")
+			advance(3) amount(m, 500)
+			expect(seen() == "", N .. "nor when it is hit")
+			m.logout()
+		end
+		m = character("MAGE")
+		fakeBuffs = { aura(10177, "Frost Ward", { duration = 30, expirationTime = clock + 30 }) }
+		amount(m, 920) m.send("UNIT_AURA", "player")
+		expect(seen() == "", N .. "Frost Ward before the fight: not here")
+		m.fight() m.send("UNIT_AURA", "player")
+		expect(seen() == "", N .. "nor when the fight hides the buffs")
+		advance(2) cast(m, 13033) amount(m, 1738)
+		expect(seen() == "1738/1738 1738", N .. "an Ice Barrier over it: here")
+		advance(2) amount(m, 900) m.send("UNIT_COMBAT", "player", "WOUND", "ABSORB", secretNumber(0), 1)
+		expect(seen() == "900/1738 900", N .. "as long as it may still be there")
+		amount(m, 700) m.send("UNIT_COMBAT", "player", "WOUND", "", secretNumber(0), 1)
+		expect(seen() == "", N .. "a blow gets through: the Ice Barrier is used up, only the ward is left")
+		advance(1) amount(m, 1642) advance(1.3) runTimers()
+		expect(seen():match("^1642/%d+ 1642$"), N .. "a priest's shield on top, which no cast and no blow explains: here")
+		m.logout()
+		m = fighting()
+		amount(m, 942) advance(3) cast(m, 10177) amount(m, 1862)
+		expect(seen():match(" 942$"), N .. "a ward over a priest's shield: that one is still there (" .. seen() .. ")")
+		m.logout()
+		m = fighting()
+		cast(m, 13033) amount(m, 818) advance(40) cast(m, 10177) amount(m, 1738) advance(1) amount(m, 920)
+		expect(seen() == "", N .. "what is left is as much as the ward has: the Ice Barrier is gone (" .. seen() .. ")")
+		m.logout()
+		m = fighting()
+		m.ns.Core.db().bars.bar_frost_ward = { on = false } m.ns.Core.changed()
+		cast(m, 10177) amount(m, 920)
+		expect(seen() == "", N .. "the ward's own bar switched off: still no Ice Barrier")
+		advance(2) amount(m, 1862) advance(1.3) runTimers()
+		expect(seen():match(" 942$"), N .. "and a priest's shield is noticed all the same (" .. seen() .. ")")
+		m.logout()
+		m = fighting()
+		amount(m, 818)
+		m.send("PLAYER_ENTERING_WORLD", false, true)
+		advance(1) cast(m, 10177) amount(m, 1738)
+		expect(seen():match(" 818$"), N .. "/reload in a fight: there may be an Ice Barrier that nobody has seen")
+		fakeBuffs = { aura(10177, "Frost Ward", { duration = 30, expirationTime = clock + 20 }) }
+		m.peace() m.send("UNIT_AURA", "player") m.ns.Core.evaluate()
+		expect(seen() == "", N .. "after it the buffs say that there is none")
+		fakeBuffs[2] = aura(17543, "Fire Protection", { duration = 120, expirationTime = clock + 120 })
+		amount(m, 3338) m.send("UNIT_AURA", "player")
+		expect(seen():match(" 3338$"), N .. "a potion's shield is not a ward")
+		m.logout()
+		m = fighting()
+		cast(m, 13033) amount(m, 818) advance(60.05) amount(m, 0) advance(15) amount(m, 300)
+		expect(seen() == "300/300 300", N .. "it ran out: the next one is measured by itself")
+		m.logout()
+		m = character("MAGE")
+		absorb, fakeBuffs = 500, { aura(13033, "Ice Barrier") }
+		m.send("PLAYER_ENTERING_WORLD", false, true)
+		expect(seen() == "500/500 500", N .. "/reload with a shield: it shows at once, what is left is 100%")
+		advance(1) amount(m, 200)
+		expect(seen() == "200/500 200", N .. "and a hit counts as one")
+		m.send("PLAYER_ENTERING_WORLD", false, false)
+		expect(seen() == "200/500 200", N .. "another loading screen changes nothing")
+		m.logout()
+		s = character("MAGE")
+		amount(s, 942) advance(2) amount(s, 400)
+
+		-- settings
+		local db = s.ns.Core.db()
+		local function picture()
+			for _, f in ipairs(frames) do if rawget(f, "_all") and rawget(f._all, "_parent") == SpellForeverShield and rawget(f, "_uv") then return f end end
+		end
+		expect(picture()._tex == s.ns.TEX.frost and picture()._uv[1] == 0 and place(SpellForeverShield)[1] < -50, N .. "the mage's picture, on the left of the character")
+		s.ns.UI.openTab(5)
+		local row, low = nil, 0
+		for _, f in ipairs(frames) do
+			if rawget(f, "item") and f:IsVisible() then
+				row = row or f
+				low = math.min(low, f._pt[5] - f._h)
+			end
+		end
+		local right, show, pic = row.sideBtn, row.chk, row.artBtn
+		expect(show:GetChecked() and right._text == "Left" and pic._text == "Frost Shards" and low >= -330, N .. "the Bars tab has its switch, side and picture, and all rows fit (" .. low .. ")")
+		right._OnClick(right)
+		expect(db.shieldSide == "RIGHT" and right._text == "Right" and picture()._uv[1] == 1 and place(SpellForeverShield)[1] > 50 and seen() == "400/942 400", N .. "Right: it stands there, mirrored, with the same shield")
+		pic._OnClick(pic)
+		local cards = {}
+		for _, c in ipairs(SpellForeverArtPicker.allCards) do cards[c.artId] = c end
+		cards.blizz_top_rime._OnClick(cards.blizz_top_rime)
+		expect(db.shieldArt.MAGE == "blizz_frost" and picture()._tex == 449489 and seen() == "650/1000 650", N .. "a picture for the top: its partner for the sides, shown at once with an example")
+		SpellForeverArtPicker.resetBtn._OnClick(SpellForeverArtPicker.resetBtn)
+		expect(db.shieldArt.MAGE == nil and picture()._tex == s.ns.TEX.frost, N .. "Default: the class's own again")
+		SpellForeverArtPicker:Hide()
+		expect(seen() == "400/942 400", N .. "the picker closed: the real shield")
+		show:SetChecked(false) show._OnClick(show)
+		expect(db.shieldClasses.MAGE == false and seen() == "", N .. "switched off")
+		amount(s, 300)
+		show:SetChecked(true) show._OnClick(show)
+		expect(seen() == "300/942 300", N .. "and on again: it kept count")
+		db.combatOnly = true s.ns.Core.changed()
+		expect(seen() == "", N .. "only in combat: hidden before the fight")
+		s.fight()
+		expect(seen() == "300/942 300", N .. "and there when it starts, with what is left")
+		s.peace()
+		db.combatOnly, db.enabled = false, false s.ns.Core.changed()
+		expect(seen() == "", N .. "Spell Forever off: hidden")
+		s.logout()
+
+		-- a priest's shields go to others too
+		s = character("PRIEST")
+		s.fight()
+		cast(s, 10901, "Sabri-Realm") amount(s, 942)
+		advance(5) amount(s, 300)
+		cast(s, 10901, "Tank") advance(0.1) amount(s, 250)
+		expect(seen() == "250/942 250", N .. "a priest shields the tank: their own does not turn full")
+		advance(15) cast(s, 10901, "Sabri") amount(s, 942)
+		expect(seen() == "942/942 942" and picture()._tex == 450925, N .. "their own again does")
+		s.logout()
+
+		-- the others can have it
+		s = character("WARRIOR")
+		amount(s, 942)
+		expect(seen() == "", N .. "a warrior does not get it unasked")
+		s.ns.Core.db().shieldClasses.WARRIOR = true
+		s.ns.Core.changed()
+		expect(seen() == "942/942 942" and picture()._tex == 450933, N .. "asked for: a priest's shield shows")
+		s.logout()
+
+		-- where the amount can be read, and where there is none
+		readable = true
+		s = character("MAGE")
+		amount(s, 400) amount(s, 100) amount(s, 700) amount(s, 350)
+		expect(seen() == "350/700 350", N .. "amounts that can be read: exact, without a cast")
+		amount(s, 0)
+		expect(seen() == "", N .. "and gone at 0")
+		s.logout()
+		s = login({ class = "MAGE", before = function() UnitGetTotalAbsorbs = function() return 0 end end })
+		expect(SpellForeverShield == keep.SpellForeverShield and not s.ns.Shield.supported(), N .. "Classic Era: no bar")
+		s.logout()
+		s = login({ class = "MAGE", before = function()
+			forever() -- (it has this part of the interface too by now)
+			GetBuildInfo = function() return "1.15.9", "71313", "Dec 1 2026", 11509 end
+		end })
+		expect(SpellForeverShield == keep.SpellForeverShield and not s.ns.Shield.supported() and s.ns.resolveArtTexture("blizz_frost", "LEFT") == s.ns.TEX.frost,
+			N .. "Classic Era with C_Secrets: no bar either, and our own pictures instead of the game's it lacks")
+		s.logout()
+		s = login({ class = "MAGE", native = true, before = forever, without = "Shield.lua" })
+		s.fight()
+		amount(s, 500) cast(s, 13033)
+		s.peace()
+		s.ns.UI.openTab(5)
+		SlashCmdList["SPELLFOREVER"]("debug")
+		expect(SpellForeverMain:IsShown() and #chatErrors == 0, N .. "updated while the game runs, then /reload: everything but the bar works")
+		s.logout()
+		readable = false
+
+		-- it comes and goes smoothly where the game moves a status bar's value smoothly
+		local enumWas = Enum
+		s = login({ class = "MAGE", native = true, before = function()
+			forever()
+			Enum = CopyTable(enumWas)
+			Enum.StatusBarInterpolation = { Immediate = 0, ExponentialEaseOut = 1 }
+		end })
+		local root = SpellForeverShield
+		local fader, eased
+		for _, f in ipairs(frames) do
+			if rawget(f, "_parent") == root and rawget(f, "_low") == -1 then fader = f end
+		end
+		local function frame() -- what the game does in one: half the way, and the opacity as wide as the filled part
+			local want = math.max(0, math.min(1, plain(fader._value)))
+			eased = (eased or 0) + (want - (eased or 0)) / 2
+			for _, f in ipairs(frames) do
+				local p = rawget(f, "_pt")
+				if p and p[2] == fader:GetStatusBarTexture() then f.GetWidth = function() return secretNumber(eased) end end
+			end
+			root._OnUpdate(root, 0.02)
+			return plain(root:GetAlpha())
+		end
+		s.fight()
+		cast(s, 13033) amount(s, 818)
+		local first = frame()
+		for _ = 1, 10 do frame() end
+		expect(fader and first > 0 and first < 1 and frame() > 0.99 and fader._interp == 1, N .. "a fight: it fades in (" .. first .. ")")
+		advance(2) amount(s, 0)
+		local half = frame()
+		expect(half > 0.1 and half < 0.9, N .. "used up: it fades out, not at once (" .. half .. ")")
+		for _ = 1, 20 do frame() end
+		expect(frame() < 0.01, N .. "and is gone")
+		s.peace()
+		local text
+		for _, f in ipairs(frames) do
+			local set = f.SetFormattedText
+			f.SetFormattedText = function(self, ...) text = { ... } return set(self, ...) end
+		end
+		UnitGetTotalAbsorbs = function() return 500 end
+		s.ns.Shield.onCast(13033) s.ns.Shield.onAbsorb()
+		local before = text and text[2]
+		UnitGetTotalAbsorbs = function() return 0 end
+		s.ns.Shield.onAbsorb()
+		expect(plain(fader._value) == 0 and text[2] == before, N .. "gone outside a fight: it fades out with its last amount, no 0 (" .. tostring(before) .. ")")
+		s.logout()
+		Enum = enumWas
+
+		-- a client that refuses the amount
+		s = login({ class = "MAGE", native = true, before = function()
+			forever()
+			local make = CreateFrame
+			CreateFrame = function(kind, ...)
+				local f = make(kind, ...)
+				if kind == "StatusBar" then f.SetMinMaxValues = function(_, _, high) if issecretvalue(high) then error("secret values are not allowed") end end end
+				return f
+			end
+		end })
+		amount(s, 500) amount(s, 400)
+		local said = 0
+		for _, line in ipairs(s.ns.Core.db().log) do if line:find("shield bar", 1, true) then said = said + 1 end end
+		expect(seen() == "" and said == 1 and not SpellForeverShield:IsShown(), N .. "a client that refuses it: no bar, one line in the log")
+		s.logout()
+
+		-- Edit Mode: a box of its own
+		local callbacks = EventRegistry._cb
+		EventRegistry._cb = {}
+		s = login({ class = "MAGE", native = true, before = function()
+			forever()
+			EditModeManagerFrame = frameStub("EditModeManagerFrame")
+			EditModeManagerFrame:Hide()
+			EditModeManagerFrame.IsSnapEnabled = function() return false end
+			EditModeManagerFrame.Grid = frameStub()
+			EditModeManagerFrame.Grid:Hide()
+		end })
+		local lem, db = s.ns.LibEditMode, s.ns.Core.db()
+		absorb = 0
+		EditModeManagerFrame:Show()
+		local box
+		for f in pairs(lem.frameSelections) do if rawget(f, "id") == "shield" then box = f end end
+		local function same()
+			local a, b = place(box), place(SpellForeverShield)
+			return math.abs(a[1] - b[1]) < 0.11 and math.abs(a[2] - b[2]) < 0.11 and math.abs(a[3] - b[3]) < 1 and math.abs(a[4] - b[4]) < 1
+		end
+		expect(box and box:IsShown() and same() and seen() == "650/1000 650", N .. "Edit Mode: an example in a box of its own")
+		for _, f in ipairs({ box, UIParent }) do
+			f.GetRect = function(self)
+				local p = place(self)
+				return p[1] - p[3] / 2 + UIParent._w / 2, p[2] - p[4] / 2 + UIParent._h / 2, p[3], p[4]
+			end
+			f.GetCenter = function(self) local l, b, w, h = self:GetRect() return l + w / 2, b + h / 2 end
+			f.GetLeft = function(self) return (self:GetRect()) end
+			f.GetBottom = function(self) return (select(2, self:GetRect())) end
+			f.GetRight = function(self) local l, _, w = self:GetRect() return l + w end
+			f.GetTop = function(self) local _, b, _, h = self:GetRect() return b + h end
+		end
+		local k = lem.frameSelections[box]
+		local function drag(x, y)
+			k._OnDragStart(k)
+			box._pt = { "CENTER", UIParent, "CENTER", x, y }
+		end
+		local shiftWas = IsShiftKeyDown
+		IsShiftKeyDown = function() return true end -- (alone; with the others of its side: 12.19)
+		drag(-240, 33)
+		expect(same(), N .. "the bar goes with the mouse")
+		k._OnDragStop(k)
+		expect(db.ownPlaces.shield.x == -240 and db.ownPlaces.shield.y == 33 and same(), N .. "let go: it stands there")
+		local side, size = lem.frameSettings[box][1], lem.frameSettings[box][2]
+		side.set("Modern", "RIGHT")
+		expect(db.ownPlaces.shield.x == 240 and same() and picture()._uv[1] == 1, N .. "Side: as far on the right")
+		drag(-50, 0) k._OnDragStop(k)
+		side.set("Modern", "LEFT")
+		expect(db.ownPlaces.shield.x == -50, N .. "one that was moved to that side already stays where it is")
+		size.set("Modern", 150)
+		expect(db.ownSizes.shield == 1.5 and place(SpellForeverShield)[3] == 126 and same(), N .. "its own size")
+		editLayouts = { active = 1, layouts = { "Raid" } }
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		editLayouts.active = 2
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		side.set("Raid", "RIGHT")
+		expect(db.ownPlaces.shield.x == 50 and db.shieldSide == "RIGHT", N .. "in another layout: on the right")
+		editLayouts.active = 1
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		expect(db.ownPlaces.shield.x == -50 and db.shieldSide == "LEFT" and picture()._uv[1] == 0, N .. "back in the first: its place and its side")
+		editLayouts = { active = 1, layouts = {} }
+		drag(300, 0)
+		EditModeManagerFrame:Hide()
+		expect(place(SpellForeverShield)[1] == -50 and not box:IsShown() and seen() == "", N .. "closed in the middle of a drag: back in its place, and no example")
+		s.ns.Core.resetPositions()
+		expect(db.ownPlaces.shield == nil and db.ownSizes.shield == nil and place(SpellForeverShield)[3] == 84, N .. "/sf reset: next to the character again")
+		IsShiftKeyDown = shiftWas
+		for _, k in ipairs({ "GetRect", "GetCenter", "GetLeft", "GetBottom", "GetRight", "GetTop" }) do UIParent[k] = nil end
+		s.logout()
+		EventRegistry._cb = callbacks
+		expectNoCombatViolations(N .. "no protected call")
+	end
+
+	-- 12.18 The bars of single buffs: the game's own buttons on WoW Forever, frames of our own everywhere else
+	do
+		local N = "12.18 "
+		local absorb = 0
+		local function plain(v) return secretNumbers[v] or v end
+		local function near(a, b) return math.abs(a - b) < 0.6 end
+		local function forever()
+			C_Secrets = { GetSpellAuraSecrecy = function() return 1 end, ShouldAurasBeSecret = function() return inCombat end }
+			UnitGetTotalAbsorbs = function() return secretNumber(absorb) end
+			UnitName = function() return "Sabri" end
+		end
+		local function slots(s) -- [bar id] = the game's button, and the container they are in
+			for _, c in ipairs(s.containers) do
+				if rawget(c, "_name") == "SpellForeverBarsContainer" then
+					local list = {}
+					for key, b in pairs(c._slots) do list[key:sub(4)] = b end
+					return list, c
+				end
+			end
+			return {}
+		end
+		-- Our own frames on the screen: { [picture] = "value/full number", with the seconds in its icon }
+		local s
+		local function mine() -- the frames of this login
+			local list = {}
+			for i = s.from + 1, #frames do list[#list + 1] = frames[i] end
+			return list
+		end
+		local function own()
+			local list = {}
+			for _, f in ipairs(mine()) do
+				local look = rawget(f, "look")
+				if look and f:IsVisible() then
+					list[look.tex._tex] = ("%g/%g %s"):format(look.bar._value, look.bar._high, tostring(look.number._text))
+						.. (look.time:IsShown() and " in " .. tostring(look.time._text) or "")
+				end
+			end
+			return list
+		end
+		local function count(list) local n = 0 for _ in pairs(list) do n = n + 1 end return n end
+		local function rows()
+			local list = {}
+			for _, f in ipairs(mine()) do if rawget(f, "item") and f:IsVisible() then list[#list + 1] = f end end
+			return list
+		end
+
+		-- WoW Forever
+		s = login({ class = "MAGE", native = true, before = forever })
+		local b, c = slots(s)
+		expect(count(b) == 6 and b.bar_fire_ward._ids[10225] and b.bar_fire_ward._ids[543] and not b.bar_fire_ward._ids[10177] and b.bar_frost_ward._ids[10177] and b.bar_mana_shield._ids[10193],
+			N .. "a mage: Fire Ward, Frost Ward, Mana Shield and Ice Block, each with its own spells")
+		local fire, look = b.bar_fire_ward, b.bar_fire_ward.pulsableItem.applicationBar
+		expect(fire._timeText[1] == look.durationText and not fire._time and not fire._charges and c._enabled.sf_bar_fire_ward,
+			N .. "Fire Ward: the game writes the time, the amount is ours")
+		local mana = b.bar_mana_shield
+		expect(mana._time[1] == mana.pulsableItem.applicationBar.durationBar and mana._timeText[1] == mana.pulsableItem.applicationBar.durationText,
+			N .. "Mana Shield, whose amount nobody tells: the game fills the bar with the time")
+		expect(look.customTexture._tex == 6160021 and near(look.customTexture._uv[1], 1.15) and near(look.customTexture._uv[2], 0.15) and b.bar_frost_ward.pulsableItem.applicationBar.customTexture._tex == 458740,
+			N .. "a picture of its own for each, not a proc's, turned to the right side; one that is not in the middle of its file is moved there")
+		local one, two, left = place(fire), place(b.bar_frost_ward), place(b.bar_mana_shield)
+		expect(near(one[1], 85) and near(two[1], 85) and near(left[1], -85) and near(one[2], -38) and one[3] == 84 and one[4] == 168,
+			N .. "the wards on the right, Mana Shield on the left: whichever comes up first stands next to the character (12.19)")
+		expect(SpellForeverBars:GetAlpha() == 1 and count(own()) == 0, N .. "only the game's buttons, none of ours")
+		local db = s.ns.Core.db()
+		db.combatOnly = true s.ns.Core.changed()
+		expect(SpellForeverBars:GetAlpha() == 0, N .. "only in combat: hidden before the fight")
+		local switched = c._switched
+		s.fight()
+		expect(SpellForeverBars:GetAlpha() == 1, N .. "and there when it starts")
+		s.ns.Bars.set(db, s.ns.BARS[1], "art", "blizz_flameblade")
+		s.ns.Bars.set(db, s.ns.BARS[2], "on", false)
+		s.ns.Core.changed()
+		expect(look.customTexture._tex == 6160021 and c._enabled.sf_bar_frost_ward and c._switched == switched, N .. "another picture chosen in the fight: the buttons are not touched")
+		s.peace()
+		expect(look.customTexture._tex == 1030393 and c._enabled.sf_bar_frost_ward == false, N .. "after it they are")
+		db.combatOnly = false s.ns.Core.changed()
+
+		-- the settings tab
+		s.ns.UI.openTab(5)
+		local r = rows()
+		expect(#r == 5 and r[1].artBtn._text == "Frost Shards" and r[2].artBtn._text == "WoW Flaming Sword" and r[2].chk:GetChecked() and not r[3].chk:GetChecked(),
+			N .. "the Bars tab: the shield bar and the four others, with what was chosen")
+		r[3].chk:SetChecked(true) r[3].chk._OnClick(r[3].chk)
+		expect(db.bars.bar_frost_ward.on == true and c._enabled.sf_bar_frost_ward, N .. "switched on there")
+		r[2].sideBtn._OnClick(r[2].sideBtn)
+		expect(db.bars.bar_fire_ward.side == "LEFT" and look.customTexture._uv[1] == 0 and near(place(fire)[1], -85) and near(place(b.bar_frost_ward)[1], 85),
+			N .. "Fire Ward to the left")
+		r[2].artBtn._OnClick(r[2].artBtn)
+		local cards = {}
+		for _, card in ipairs(SpellForeverArtPicker.allCards) do cards[card.artId] = card end
+		cards.blizz_top_impact._OnClick(cards.blizz_top_impact)
+		expect(db.bars.bar_fire_ward.art == "blizz_fire" or db.bars.bar_fire_ward.art == "blizz_ember", N .. "its picture is picked from the cards; one for the top gives its partner for the sides")
+		local o = own()
+		expect(count(o) == 4 and o[458740] == "520/800 520 in 21" and SpellForeverBars:GetAlpha() == 0, N .. "shown at once, as an example")
+		SpellForeverArtPicker.resetBtn._OnClick(SpellForeverArtPicker.resetBtn)
+		expect(db.bars.bar_fire_ward.art == nil and look.customTexture._tex == 6160021, N .. "Default: its first picture")
+		SpellForeverArtPicker:Hide()
+		expect(count(own()) == 0 and SpellForeverBars:GetAlpha() == 1, N .. "the picker closed: no example any more")
+		db.enabled = false s.ns.Core.changed()
+		expect(SpellForeverBars:GetAlpha() == 0, N .. "Spell Forever off: hidden")
+		s.logout()
+
+		-- how much a ward still absorbs
+		do
+			local FIRE, FROST, BARRIER = 10225, 10177, 13033
+			local function gauge(id)
+				for _, f in ipairs(mine()) do
+					local g = rawget(f, "gauge")
+					if g and g.def.id == id then return g end
+				end
+			end
+			-- "left/whole number" as the player sees it, "time left/lasts" when it goes by the time
+			local function ward(id)
+				booked()
+				local g = gauge(id or "bar_fire_ward")
+				if g.base._OnUpdate then g.base._OnUpdate(g.base, 1) end
+				local high, v = plain(g.bar._high), plain(g.bar._value)
+				if plain(g.label:GetAlpha()) == 0 then return ("time %d/%g"):format(math.ceil(v), high) end
+				return ("%g/%g "):format(math.min(v, high), high) .. string.format(g.number._format[1], plain(g.number._format[2]))
+			end
+			local function amount(n) absorb = n s.send("UNIT_ABSORB_AMOUNT_CHANGED", "player") end
+			local function cast(id) s.send("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", id) end
+			local function buffs(list) fakeBuffs = list s.send("UNIT_AURA", "player") runTimers() end
+			local function hit(flag, school) s.send("UNIT_COMBAT", "player", "WOUND", flag, secretNumber(0), school) end
+			local function buff(id, left, lasts, n) return aura(id, "Ward" .. id, { duration = lasts, expirationTime = clock + left, points = n and { n } or {} }) end
+			local function mage(db)
+				absorb = 0
+				s = login({ class = "MAGE", native = true, db = db, before = forever })
+			end
+
+			local both = function() return ward() .. " | " .. ward("bar_frost_ward") .. " | " .. shieldSeen() end
+
+			mage()
+			amount(799) buffs({ buff(FIRE, 30, 30, 799) })
+			expect(ward() == "799/799 799", N .. "Fire Ward before the fight: what the buff says")
+			amount(600) buffs({ buff(FIRE, 28, 30, 600) })
+			expect(ward() == "600/799 600", N .. "some of it used: of its whole amount")
+			s.fight()
+			s.send("UNIT_AURA", "player")
+			expect(ward() == "600/799 600", N .. "the fight starts and the buffs are hidden: it stays")
+			amount(250) hit("ABSORB", 4)
+			expect(ward() == "250/799 250", N .. "hit: what is left of it, from the total")
+			hit("ABSORB", 1)
+			expect(ward() == "250/799 250", N .. "a blow that a Mana Shield takes is not in the total: nothing changes")
+			s.peace() fakeBuffs = {} s.logout()
+
+			-- Ice Barrier and Fire Ward: every blow takes from the shield that absorbs its school
+			mage()
+			amount(1598) buffs({ buff(BARRIER, 50, 60, 799), buff(FIRE, 30, 30, 799) })
+			expect(ward() == "799/799 799" and shieldSeen() == "799/799 799", N .. "with an Ice Barrier: each only its own amount (" .. shieldSeen() .. ")")
+			s.fight() s.send("UNIT_AURA", "player")
+			advance(2) amount(1317) hit("ABSORB", 32)
+			expect(ward() == "799/799 799" and shieldSeen() == "518/799 518", N .. "a Shadow Bolt: the Ice Barrier has it, the Fire Ward is untouched (" .. both() .. ")")
+			advance(2) amount(1217) hit("ABSORB", 1)
+			advance(2) amount(1117) hit("ABSORB", 16)
+			expect(ward() == "799/799 799" and shieldSeen() == "318/799 318", N .. "a weapon, Frost: also (" .. both() .. ")")
+			advance(2) hit("ABSORB", 32) amount(1017)
+			expect(ward() == "799/799 799" and shieldSeen() == "218/799 218", N .. "the blow told of before the total changes: the same (" .. both() .. ")")
+			-- fast ones, each in the moment of its change, with no time to book them in between
+			advance(2)
+			amount(987) hit("ABSORB", 32) advance(0.02)
+			amount(967) hit("ABSORB", 1) advance(0.15)
+			amount(917) hit("ABSORB", 64) advance(0.05)
+			amount(907) hit("ABSORB", 8)
+			expect(ward() == "799/799 799" and shieldSeen() == "108/799 108", N .. "four in a fifth of a second (" .. both() .. ")")
+			advance(2) amount(700) hit("", 32)
+			expect(ward() == "700/799 700" and shieldSeen() == "", N .. "one gets through: the Ice Barrier is used up, what is left is the ward's (" .. both() .. ")")
+			advance(2) amount(500) hit("ABSORB", 4)
+			expect(ward() == "500/799 500" and shieldSeen() == "", N .. "Fire: the ward (" .. both() .. ")")
+			advance(1) amount(1299) cast(BARRIER)
+			expect(ward() == "500/799 500" and shieldSeen() == "799/799 799", N .. "a new Ice Barrier on top, its amount before the cast (" .. both() .. ")")
+			advance(1) hit("RESIST", 1)
+			expect(ward() == "500/799 500", N .. "a blow of which nobody knows where it went: as it was")
+			s.logout()
+
+			-- Fire with both up: the one that was there first goes first, as the game's table says
+			mage()
+			amount(1598) buffs({ buff(BARRIER, 50, 60, 799), buff(FIRE, 30, 30, 799) })
+			s.fight() s.send("UNIT_AURA", "player")
+			amount(1298) hit("ABSORB", 4)
+			expect(ward() == "799/799 799" and shieldSeen() == "499/799 499", N .. "Fire, the Ice Barrier was there first (" .. both() .. ")")
+			advance(1) amount(698) hit("ABSORB", 4)
+			expect(ward() == "698/799 698" and shieldSeen() == "", N .. "more of it than the Ice Barrier has: the ward has the rest of it (" .. both() .. ")")
+			s.peace() fakeBuffs = {} s.logout()
+			mage()
+			amount(1598) buffs({ buff(FIRE, 25, 30, 799), buff(BARRIER, 58, 60, 799) })
+			s.fight() s.send("UNIT_AURA", "player")
+			amount(1298) hit("ABSORB", 4)
+			expect(ward() == "499/799 499" and shieldSeen() == "799/799 799", N .. "Fire, the ward was there first (" .. both() .. ")")
+			advance(1) amount(700) hit("ABSORB", 4)
+			expect(ward() == "time 0/799" and shieldSeen() == "700/799 700",
+				N .. "more of it than the ward has: the Ice Barrier has the rest of it (" .. both() .. ")")
+			s.peace() fakeBuffs = {} s.logout()
+
+			-- ... and the game's own buffs tell after the fight whether it does
+			local function taught(left, rest)
+				mage()
+				amount(1598) buffs({ buff(BARRIER, 50, 60, 799), buff(FIRE, 30, 30, 799) })
+				s.fight() s.send("UNIT_AURA", "player")
+				amount(left + rest) hit("ABSORB", 4) advance(2)
+				fakeBuffs = { buff(BARRIER, 48, 60, rest), buff(FIRE, 28, 30, left) }
+				s.peace() buffs(fakeBuffs)
+				return s.ns.Core.db().wardsFirst
+			end
+			expect(taught(799, 499) == false, N .. "the ward was cast last and waited: so it is the first that goes first")
+			s.logout()
+			expect(taught(499, 799) == true, N .. "it was used all the same: the wards go first")
+			s.fight() s.send("UNIT_AURA", "player")
+			amount(998) hit("ABSORB", 4)
+			expect(ward() == "199/799 199" and shieldSeen() == "799/799 799", N .. "and from then on they do here (" .. both() .. ")")
+			s.peace() fakeBuffs = {} s.logout()
+
+			-- both wards and the Ice Barrier
+			mage()
+			amount(2300) buffs({ buff(BARRIER, 50, 60, 800), buff(FROST, 30, 30, 700), buff(FIRE, 30, 30, 800) })
+			s.ns.Core.db().wardsFirst = true
+			expect(both() == "800/800 800 | 700/700 700 | 800/800 800", N .. "two wards and an Ice Barrier: each has its own amount (" .. both() .. ")")
+			s.fight() s.send("UNIT_AURA", "player")
+			amount(2100) hit("ABSORB", 16)
+			expect(both() == "800/800 800 | 500/700 500 | 800/800 800", N .. "a Frostbolt: the Frost Ward (" .. both() .. ")")
+			advance(1) amount(1800) hit("ABSORB", 4)
+			expect(both() == "500/800 500 | 500/700 500 | 800/800 800", N .. "Fire: the Fire Ward (" .. both() .. ")")
+			advance(1) amount(1600) hit("ABSORB", 32)
+			expect(both() == "500/800 500 | 500/700 500 | 600/800 600", N .. "Shadow: the Ice Barrier (" .. both() .. ")")
+			advance(1)
+			amount(1500) hit("ABSORB", 16) advance(0.1) amount(1400) hit("ABSORB", 4) advance(0.1) amount(1300) hit("ABSORB", 1)
+			expect(both() == "400/800 400 | 400/700 400 | 500/800 500", N .. "all three in a row (" .. both() .. ")")
+			advance(1) amount(800) hit("CRITICAL", 64)
+			expect(ward() == "400/800 400" and ward("bar_frost_ward") == "400/700 400" and shieldSeen() == "", N .. "Arcane gets through: the Ice Barrier is gone, both wards are whole (" .. both() .. ")")
+			advance(1) amount(400) hit("", 4)
+			expect(ward("bar_frost_ward") == "400/700 400" and ward():match("^time"), N .. "Fire gets through: the Frost Ward is left (" .. both() .. ")")
+			s.peace() fakeBuffs = {} s.logout()
+
+			-- a Mana Shield comes last, is not in the total and takes only weapons
+			mage()
+			amount(1598) buffs({ buff(BARRIER, 50, 60, 799), buff(FROST, 30, 30, 799), aura(10193, "Mana Shield", { duration = 60, expirationTime = clock + 60 }) })
+			s.ns.Core.db().wardsFirst = true
+			s.fight() s.send("UNIT_AURA", "player")
+			amount(1298) advance(0.9) hit("ABSORB", 1)
+			expect(ward("bar_frost_ward") == "799/799 799" and shieldSeen() == "499/799 499", N .. "a weapon: the Ice Barrier first (" .. both() .. ")")
+			advance(2) amount(799) advance(0.9) hit("ABSORB", 1)
+			expect(ward("bar_frost_ward") == "799/799 799" and shieldSeen() == "", N .. "more than it has: the Mana Shield takes the rest (" .. both() .. ")")
+			advance(2) hit("ABSORB", 1)
+			advance(0.05) hit("ABSORB", 1) amount(599) hit("ABSORB", 16)
+			expect(ward("bar_frost_ward") == "599/799 599" and shieldSeen() == "", N .. "Frost among the blows that the Mana Shield takes: the Frost Ward (" .. both() .. ")")
+			s.peace() fakeBuffs = {} s.logout()
+
+			-- told of late, or not at all
+			mage()
+			amount(1598) buffs({ buff(FIRE, 25, 30, 799), buff(BARRIER, 58, 60, 799) })
+			s.fight() s.send("UNIT_AURA", "player")
+			amount(1398) advance(0.9) hit("ABSORB", 1)
+			expect(ward() == "799/799 799" and shieldSeen() == "599/799 599", N .. "a weapon is told of late: the Ice Barrier all the same (" .. both() .. ")")
+			advance(2) amount(1198) booked()
+			expect(ward() == "799/799 799" and shieldSeen() == "399/799 399", N .. "nothing is told: the Ice Barrier")
+			advance(0.3) hit("ABSORB", 4)
+			expect(ward() == "599/799 599" and shieldSeen() == "599/799 599", N .. "Fire is told of late: put right (" .. both() .. ")")
+			s.send("UNIT_COMBAT", "player", "WOUND", secretNumber(1), secretNumber(0), secretNumber(1))
+			expect(ward() == "599/799 599", N .. "a client that hides more of the hit: no error")
+			advance(3) amount(1541)
+			expect(ward() == "599/799 599" and shieldSeen():match(" 942$"), N .. "a priest's shield on top: not the ward's (" .. both() .. ")")
+			s.peace() fakeBuffs = {} s.logout()
+
+			mage()
+			amount(1588) buffs({ buff(BARRIER, 3, 60, 789), buff(FIRE, 30, 30, 799) })
+			s.fight() s.send("UNIT_AURA", "player")
+			advance(3) amount(799)
+			expect(ward() == "799/799 799" and shieldSeen() == "", N .. "the Ice Barrier runs out in the fight: the ward is untouched (" .. both() .. ")")
+			advance(2) amount(600) hit("ABSORB", 4)
+			expect(ward() == "600/799 600", N .. "and goes on")
+			s.peace() fakeBuffs = {} s.logout()
+			mage()
+			amount(1588) buffs({ buff(BARRIER, 30, 60, 789), buff(FIRE, 4, 30, 799) })
+			s.fight() s.send("UNIT_AURA", "player")
+			advance(4) amount(789)
+			expect(shieldSeen() == "789/789 789", N .. "the ward runs out: the Ice Barrier is untouched (" .. shieldSeen() .. ")")
+			s.peace() fakeBuffs = {} s.logout()
+
+			-- a potion takes its own school
+			mage()
+			amount(2399) buffs({ aura(17543, "Fire Protection", { duration = 120, expirationTime = clock + 100, points = { 1600 } }), buff(FROST, 30, 30, 799) })
+			expect(ward("bar_frost_ward") == "799/799 799", N .. "with a Fire Protection Potion: its own amount")
+			s.fight() s.send("UNIT_AURA", "player")
+			amount(2199) hit("ABSORB", 16)
+			expect(ward("bar_frost_ward") == "599/799 599", N .. "Frost: the ward, whoever came first (" .. both() .. ")")
+			s.peace() fakeBuffs = {} s.logout()
+
+			-- a blow right after it landed
+			mage()
+			s.fight()
+			amount(799) cast(FIRE)
+			advance(0.05)
+			hit("ABSORB", 4) amount(600)
+			expect(ward() == "600/799 600", N .. "a hit right after it landed is not taken for the landing (" .. ward() .. ")")
+			s.peace() s.logout()
+
+			-- bars that are off
+			mage({ lang = "en", bars = { bar_frost_ward = { on = false }, bar_fire_ward = { on = true } } })
+			amount(1500) buffs({ buff(BARRIER, 50, 60, 800), buff(FROST, 30, 30, 700) })
+			s.fight() s.send("UNIT_AURA", "player")
+			amount(1400) hit("ABSORB", 1)
+			expect(shieldSeen() == "700/800 700", N .. "a ward whose bar is off: the Ice Barrier still has only its own (" .. shieldSeen() .. ")")
+			amount(0) advance(20) cast(FROST) amount(700) booked()
+			expect(s.ns.Bars.state():find("refused=false", 1, true) and #chatErrors == 0, N .. "and no error, and nothing is refused")
+			s.peace() fakeBuffs = {} s.logout()
+
+			-- cast in the fight
+			mage()
+			amount(789) buffs({ buff(BARRIER, 60, 60, 789) })
+			s.fight()
+			s.send("UNIT_AURA", "player")
+			advance(2) cast(FIRE)
+			expect(ward() == "time 30/30" and shieldSeen() == "789/789 789", N .. "cast in the fight, not in the total yet: the time (" .. both() .. ")")
+			advance(0.1) cast(FIRE) amount(1588)
+			expect(ward() == "799/799 799" and shieldSeen() == "789/789 789", N .. "never seen before: its number at once, and the Ice Barrier has only its own (" .. both() .. ")")
+			advance(1) amount(1388) hit("ABSORB", 32)
+			expect(ward() == "799/799 799" and shieldSeen() == "589/789 589", N .. "Shadow takes from the Ice Barrier (" .. both() .. ")")
+			advance(1) amount(988) hit("ABSORB", 1) advance(1) amount(1388) cast(FIRE)
+			expect(shieldSeen() == "189/789 189", N .. "cast again: the Ice Barrier stays as it was (" .. both() .. ")")
+			s.logout()
+			mage()
+			s.fight()
+			amount(0) advance(1) cast(FIRE) amount(799) booked() advance(1) amount(400) hit("ABSORB", 4)
+			expect(ward() == "400/799 400", N .. "alone, and what is left after a hit")
+			advance(40)
+			expect(ward() == "time 1/1", N .. "over: nothing of it stays")
+			advance(1) amount(799) cast(FIRE) booked()
+			expect(s.ns.Bars.state():find("bar_fire_ward=secret", 1, true) and s.ns.Bars.state():find("spell told after", 1, true) and s.ns.Bars.state():find("refused=false", 1, true),
+				N .. "/sf debug says so (" .. s.ns.Bars.state() .. ")")
+
+			-- a client that does not take the amounts
+			local g = gauge("bar_fire_ward")
+			local good = g.bar.SetValue
+			g.bar.SetValue = function(self, v) if issecretvalue(v) then error("no secrets here") end good(self, v) end
+			amount(300) hit("ABSORB", 4)
+			expect(ward():match("^time %d+/30$") and s.ns.Bars.state():find("refused=true", 1, true), N .. "refused: the time, and no error (" .. ward() .. ")")
+			amount(200)
+			expect(ward():match("^time %d+/30$") and #chatErrors == 0, N .. "from then on")
+			s.peace() fakeBuffs = {} s.logout()
+			mage()
+			amount(1598) buffs({ buff(BARRIER, 50, 60, 799), buff(FIRE, 30, 30, 799) })
+			s.fight() s.send("UNIT_AURA", "player")
+			for _, f in ipairs(mine()) do
+				if rawget(f, "most") then f.sum.SetValue = function() error("no secrets here") end end
+			end
+			amount(1298) hit("ABSORB", 32)
+			expect(ward():match("^time") and shieldSeen():match(" 1298$") and #chatErrors == 0, N .. "refused where it is measured: the time, and the shield bar has all there is (" .. both() .. ")")
+			s.peace() fakeBuffs = {} s.logout()
+			mage()
+			buffs({})
+
+			-- the shields of the shield bar: their time
+			local b, c = slots(s)
+			local icon, other = b.shield_1, b.shield_others
+			expect(icon._ids[BARRIER] and not icon._ids[10901] and other._ids[10901] and not other._ids[FIRE] and not other._ids[BARRIER],
+				N .. "under the shield bar: the Ice Barrier, and beside it what others put on you")
+			local item = icon.pulsableItem.applicationBar
+			expect(icon._icon[1] == item.buffIcon and icon._timeText[1] == item.durationText and item.buffIcon:IsShown() and not item.customTexture:IsShown()
+				and c._enabled.sf_shield_1 and c._enabled.sf_shield_others, N .. "the game's icon with its seconds, and nothing else")
+			expect(near(place(icon)[1], -85) and place(other)[1] > place(icon)[1] + 20, N .. "in the middle under it, the other towards the character")
+			local db = s.ns.Core.db()
+			s.ns.Shield.setSide(db, "RIGHT") s.ns.Core.changed()
+			expect(near(place(icon)[1], 85) and place(other)[1] < place(icon)[1] - 20, N .. "on the right side the other way round")
+			-- how the seconds of a button are written and how far under the bar they are; alpha 0: not to be seen
+			local function seconds(btn)
+				local text = btn.pulsableItem.applicationBar.durationText
+				if text:GetAlpha() == 0 then return "" end
+				return ("%s %.0f"):format(tostring(btn._timeText[2].textFormatter.format), text._pt[5] + (text._pt[2] ~= btn and text._pt[2]._pt[5] or 0))
+			end
+			expect(b.bar_fire_ward._timeText[2].textFormatter.format == "%.0f", N .. "in the icon: the seconds alone")
+			amount(799) buffs({ buff(FIRE, 30, 30, 799) })
+			db.barIcons = false s.ns.Core.changed()
+			expect(c._enabled.sf_shield_1 == false and c._enabled.sf_bar_fire_ward and not b.bar_fire_ward.pulsableItem.applicationBar.buffIcon:IsShown()
+				and seconds(b.bar_fire_ward) == "", N .. "Buff icons off: neither, and no seconds (" .. seconds(b.bar_fire_ward) .. ")")
+			db.barIcons = true
+			local keep = { C_CooldownViewer, BuffIconCooldownViewer, GetCVarBool }
+			local gameShows = true
+			C_CooldownViewer, BuffIconCooldownViewer = { GetCooldownViewerCooldownInfo = function() end }, frameStub("BuffIconCooldownViewer")
+			GetCVarBool = function(k) return k == "cooldownViewerEnabled" and gameShows end
+			s.send("CVAR_UPDATE", "cooldownViewerEnabled", "1")
+			expect(c._enabled.sf_shield_1 == false and c._enabled.sf_shield_others == false and c._enabled.sf_bar_fire_ward
+				and not b.bar_fire_ward.pulsableItem.applicationBar.buffIcon:IsShown() and seconds(b.bar_fire_ward) == "",
+				N .. "the game shows the icons of these buffs itself: under the bars only the amount")
+			s.fight() s.send("UNIT_AURA", "player")
+			amount(0) advance(40) ward() cast(FIRE) ward()
+			expect(seconds(b.bar_fire_ward) == "", N .. "nor in a fight, cast and not in the total yet")
+			s.peace() buffs({ buff(FIRE, 30, 30, 799) })
+			expect(seconds(b.bar_fire_ward) == "", N .. "nor after it")
+			db.barTime = true s.ns.Core.changed()
+			expect(c._enabled.sf_shield_1 and not item.buffIcon:IsShown() and seconds(icon) == "%.0fs -23" and seconds(b.bar_fire_ward) == "%.0fs -23",
+				N .. "the time under them switched on: under the shield bar and the wards")
+			s.fight() s.send("UNIT_AURA", "player")
+			amount(0) advance(40) ward() cast(FIRE) ward()
+			expect(seconds(b.bar_fire_ward) == "%.0fs 0", N .. "in a fight, and nobody knows yet how much the ward has: the time is where the number was")
+			s.peace() buffs({ buff(FIRE, 30, 30, 799) })
+			expect(seconds(b.bar_fire_ward) == "%.0fs -23", N .. "the number is back, and the time under it")
+			db.barTime = false s.ns.Core.changed()
+			expect(c._enabled.sf_shield_1 == false and seconds(b.bar_fire_ward) == "", N .. "and off again")
+			amount(0) buffs({})
+			gameShows = false
+			s.send("CVAR_UPDATE", "cooldownViewerEnabled", "0")
+			expect(c._enabled.sf_shield_1 and b.bar_fire_ward.pulsableItem.applicationBar.buffIcon:IsShown(), N .. "its Cooldown Manager switched off: ours are back")
+			C_CooldownViewer, BuffIconCooldownViewer, GetCVarBool = keep[1], keep[2], keep[3]
+			db.shieldClasses.MAGE = false s.ns.Core.changed()
+			expect(c._enabled.sf_shield_1 == false and c._enabled.sf_bar_fire_ward, N .. "the shield bar off: its icons too")
+			s.logout()
+			s = login({ class = "WARLOCK", native = true, before = forever })
+			b = slots(s)
+			expect(b.shield_1._ids[11740] and b.shield_2._ids[19443] and b.shield_others._ids[10901], N .. "a warlock: Shadow Ward, Sacrifice, the others")
+			s.logout()
+			absorb = 0
+		end
+
+		-- charges
+		s = login({ class = "SHAMAN", native = true, before = forever })
+		b = slots(s)
+		local orbs = b.bar_lightning_shield
+		local bar = orbs.pulsableItem.applicationBar.durationBar
+		expect(orbs._charges[1] == bar and orbs._charges[2].maxApplications == 3 and orbs._charges[2].minApplications == 0 and orbs._count and orbs._count[2].formatter and not orbs._time,
+			N .. "a shaman: Lightning Shield empties with its orbs")
+		expect(b.bar_earth_shield._charges[2].maxApplications == 9, N .. "Earth Shield: of nine")
+		s.logout()
+		s = login({ class = "PRIEST", native = true, before = forever })
+		b, c = slots(s)
+		expect(c._enabled.sf_bar_inner_fire == false, N .. "a priest's Inner Fire is there when asked for")
+		s.logout()
+
+		-- logged in in the middle of a fight
+		s = login({ class = "MAGE", native = true, before = function() forever() inCombat = true end })
+		expect(count((slots(s))) == 0, N .. "a login in a fight: no button is made in it")
+		s.peace()
+		expect(count((slots(s))) == 6 and SpellForeverBars:GetAlpha() == 1, N .. "but after it")
+		s.logout()
+
+		-- Classic Era: what the buffs say
+		s = login({ class = "MAGE" })
+		fakeBuffs = { aura(10225, "Fire Ward", { duration = 30, expirationTime = clock + 30 }) }
+		s.send("UNIT_AURA", "player")
+		runTimers()
+		local FIRE = s.ns.TEX.blade -- (Hot Streak has the other one)
+		expect(own()[FIRE] == "30/30 30s" and count(own()) == 1, N .. "Classic Era: Fire Ward, full")
+		s.fight()
+		advance(12)
+		for _, f in ipairs(mine()) do if rawget(f, "look") and f:IsVisible() then f._OnUpdate(f) end end
+		expect(own()[FIRE] == "18/30 18s", N .. "it runs down in a fight")
+		fakeBuffs = {}
+		s.send("UNIT_AURA", "player")
+		runTimers()
+		expect(count(own()) == 0, N .. "used up: gone")
+		s.logout()
+		s = login({ class = "PALADIN" })
+		fakeBuffs = { aura(20928, "Holy Shield", { applications = 3, duration = 10, expirationTime = clock + 10 }) }
+		s.send("UNIT_AURA", "player")
+		runTimers()
+		expect(own()[s.ns.TEX.lightning] == "3/4 3 in 10", N .. "Holy Shield: 3 of 4 blocks, for 10 seconds")
+		s.ns.UI.openTab(5)
+		expect(#rows() == 2, N .. "its tab has no shield bar there")
+		s.logout()
+		s = login({ class = "SHAMAN" })
+		s.ns.UI.openTab(5)
+		expect(#rows() == 1, N .. "and no Earth Shield")
+		s.logout()
+		s = login({ class = "MAGE", native = true, before = forever, without = "Bars.lua" })
+		s.ns.UI.openTab(5)
+		SlashCmdList["SPELLFOREVER"]("debug")
+		s.ns.Core.setTestMode(true)
+		expect(#rows() == 1 and #chatErrors == 0 and SpellForeverShield:IsShown(), N .. "updated while the game runs, then /reload: the rest works, the live preview too")
+		s.logout()
+
+		-- Edit Mode: a box for each
+		local function measured(f)
+			f.GetRect = function(self)
+				local p = place(self)
+				return p[1] - p[3] / 2 + UIParent._w / 2, p[2] - p[4] / 2 + UIParent._h / 2, p[3], p[4]
+			end
+			f.GetLeft = function(self) return (self:GetRect()) end
+			f.GetBottom = function(self) return (select(2, self:GetRect())) end
+			f.GetRight = function(self) local l, _, w = self:GetRect() return l + w end
+			f.GetTop = function(self) local _, b, _, h = self:GetRect() return b + h end
+			f.GetCenter = function(self) local l, b, w, h = self:GetRect() return l + w / 2, b + h / 2 end
+		end
+		local callbacks = EventRegistry._cb
+		EventRegistry._cb = {}
+		s = login({ class = "MAGE", native = true, before = function()
+			forever()
+			EditModeManagerFrame = frameStub("EditModeManagerFrame")
+			EditModeManagerFrame:Hide()
+			EditModeManagerFrame.IsSnapEnabled = function() return false end
+			EditModeManagerFrame.Grid = frameStub()
+			EditModeManagerFrame.Grid:Hide()
+		end })
+		local lem = s.ns.LibEditMode
+		db = s.ns.Core.db()
+		local shift, shiftWas = true, IsShiftKeyDown -- (held: a bar is moved alone; the rows are in 12.19)
+		IsShiftKeyDown = function() return shift end
+		b = slots(s)
+		EditModeManagerFrame:Show()
+		local box, names = {}, 0
+		for f in pairs(lem.frameSelections) do
+			if rawget(f, "home") then
+				box[f.id], names = f, names + (rawget(f, "side") and 0 or 1)
+				measured(f)
+			end
+		end
+		measured(UIParent)
+		expect(names == 5 and box.bar_fire_ward:IsShown() and near(place(box.bar_fire_ward)[1], 85) and count(own()) == 4, N .. "Edit Mode: the shield bar and the four others, with examples")
+		local function frameOf(tex) for _, f in ipairs(mine()) do if rawget(f, "look") and f:IsVisible() and f.look.tex._tex == tex then return f end end end
+		local k = lem.frameSelections[box.bar_fire_ward]
+		k._OnDragStart(k)
+		box.bar_fire_ward._pt = { "CENTER", UIParent, "CENTER", 220, 40 }
+		expect(near(place(frameOf(6160021))[1], 220), N .. "the bar goes with the mouse")
+		k._OnDragStop(k)
+		expect(db.ownPlaces.bar_fire_ward.x == 220 and near(place(b.bar_fire_ward)[1], 220) and near(place(b.bar_fire_ward)[2], 40) and near(place(b.bar_frost_ward)[1], 85),
+			N .. "let go: the game's button stands there too, the others stay")
+		local side, size = lem.frameSettings[box.bar_fire_ward][1], lem.frameSettings[box.bar_fire_ward][2]
+		side.set("Modern", "LEFT")
+		expect(side.get() == "LEFT" and db.ownPlaces.bar_fire_ward.x == -220 and near(place(frameOf(6160021))[1], -220), N .. "Side: as far on the left")
+		size.set("Modern", 150)
+		expect(place(b.bar_fire_ward)[3] == 126 and place(b.bar_frost_ward)[3] == 84, N .. "its own size")
+		editLayouts = { active = 1, layouts = { "Raid" } }
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		editLayouts.active = 2
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		side.set("Raid", "RIGHT")
+		editLayouts.active = 1
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		expect(db.bars.bar_fire_ward.side == "LEFT" and db.ownPlaces.bar_fire_ward.x == -220 and near(place(b.bar_fire_ward)[1], -220), N .. "every layout keeps its place and its side")
+		editLayouts = { active = 1, layouts = {} }
+
+		-- the bars are magnets for each other
+		s.ns.Bars.set(db, s.ns.BARS[1], "side", nil)
+		s.ns.Core.resetPositions()
+		local function drop(id, x, y)
+			local sel = lem.frameSelections[box[id]]
+			sel._OnDragStart(sel)
+			box[id]._pt = { "CENTER", UIParent, "CENTER", x, y }
+			sel._OnDragStop(sel)
+			local at = place(box[id])
+			return at[1], at[2]
+		end
+		local function at(id, x, y, toX, toY, what)
+			local gotX, gotY = drop(id, x, y)
+			expect(near(gotX, toX) and near(gotY, toY), N .. what .. " (" .. gotX .. ", " .. gotY .. ")")
+		end
+		drop("bar_ice_block", -400, -200) -- (out of the way)
+		at("bar_fire_ward", 400, 100, 400, 100, "the game's Snap box is off: where it was dropped")
+		EditModeManagerFrame.IsSnapEnabled = function() return true end
+		at("bar_frost_ward", 449, 125, 458, 100, "near another bar: beside it with a gap, and level with it")
+		at("bar_mana_shield", 334, 80, 342, 100, "on its other side the same")
+		local x, y = drop("bar_ice_block", 454, 94)
+		expect(not near(x, 458) and near(y, 100), N .. "not on one that stands there already (" .. x .. ", " .. y .. ")")
+		at("bar_ice_block", 508, 60, 516, 100, "the next one in the row")
+		at("bar_fire_ward", 80, -20, 85, -38, "near the side picture: inside it")
+		expect(db.ownPlaces.bar_fire_ward == nil, N .. "that is where it stands at first: it goes with the group again")
+		at("bar_frost_ward", 245, -50, 235, -38, "or on its other side")
+		EditModeManagerFrame.IsSnapEnabled = function() return false end
+		drop("bar_fire_ward", 400, 330)
+		db.ownSizes.bar_fire_ward = 1.5 s.ns.Core.changed()
+		EditModeManagerFrame.IsSnapEnabled = function() return true end
+		at("bar_frost_ward", 480, 320, 470, 330, "a bigger one: the same gap, and their middles level")
+		at("bar_frost_ward", 520, 230, 520, 230, "too far down: it does not jump")
+
+		-- 12.19 the bars of a side are linked: drag one and they all go, the other side stays; with Shift it goes alone
+		N = "12.19 "
+		shift = false
+		s.ns.Core.resetPositions()
+		local function setting(id, name) for _, e in ipairs(lem.frameSettings[box[id]]) do if e.name:find(name) then return e end end end
+		local function stands(id) local p = place(box[id]) return ("%.0f %.0f"):format(p[1], p[2]) end
+		expect(setting("shield", "Linked").get() and next(db.barRows) == nil and stands("shield") == "-85 -38" and stands("bar_mana_shield") == "-143 -38" and stands("bar_fire_ward") == "85 -38"
+			and stands("bar_frost_ward") == "143 -38", N .. "never moved: beside the character, two on each side")
+		local function rings() return s.ns.Parser.sideDistance(db, db.barRows) end
+		expect(near(rings(), 155) and stands("bar_ice_block") == "379 -38", N .. "the proc pictures begin behind the two; a third one stands on their other side, not on them")
+		local sel = lem.frameSelections[box.shield]
+		sel._OnDragStart(sel)
+		expect(not ForeverSnapFrames[box.bar_mana_shield], N .. "what goes along is no magnet")
+		box.shield._pt = { "CENTER", UIParent, "CENTER", -90, -50 }
+		box.shield._OnUpdate(box.shield)
+		expect(stands("bar_mana_shield") == "-148 -50" and near(place(frameOf(592058))[1], -148) and stands("bar_fire_ward") == "85 -38",
+			N .. "the Ice Barrier is dragged: Mana Shield goes with the mouse too, the right side stays")
+		sel._OnDragStop(sel)
+		expect(stands("shield") == "-90 -50" and stands("bar_mana_shield") == "-148 -50" and stands("bar_fire_ward") == "85 -38" and box.shield._OnUpdate == nil
+			and near(place(b.bar_mana_shield)[1], -90), N .. "let go: so it stays (in the game the first one that comes up is in front)")
+		expect(near(rings(), 160) and place(SpellForeverAuraRoot)[3] == 320, N .. "and the proc pictures make room, the game's own buttons as well as ours")
+		drop("bar_frost_ward", 200, 20)
+		expect(stands("bar_frost_ward") == "200 20" and stands("bar_fire_ward") == "142 20" and stands("bar_ice_block") == "436 20" and stands("shield") == "-90 -50" and near(rings(), 212),
+			N .. "the right side by its second bar: the two stay side by side, and the pictures make room")
+		local R = frameOf(6160021)
+		sel = lem.frameSelections[box.shield]
+		sel._OnDragStart(sel)
+		box.shield._pt = { "CENTER", UIParent, "CENTER", -80, -50 }
+		box.shield._OnUpdate(box.shield)
+		expect(stands("bar_mana_shield") == "-138 -50" and near(place(R)[1], 142), N .. "the left side again, while the right one is elsewhere")
+		box.shield._pt = { "CENTER", UIParent, "CENTER", -90, -50 }
+		sel._OnDragStop(sel)
+		local buttons = lem.frameButtons[box.shield]
+		expect(buttons[1].text == "Line up on both sides", N .. "a button in the box of every bar")
+		buttons[1].click()
+		expect(stands("shield") == "-90 -50" and stands("bar_fire_ward") == "90 -50" and stands("bar_frost_ward") == "148 -50" and stands("bar_ice_block") == "384 -50" and near(rings(), 160),
+			N .. "both sides: the right one as far and as high as this one")
+
+		shift = true
+		drop("bar_fire_ward", 300, 100)
+		shift = false
+		expect(stands("bar_fire_ward") == "300 100" and stands("bar_frost_ward") == "90 -50" and stands("bar_ice_block") == "148 -50" and not setting("bar_fire_ward", "Linked").get(),
+			N .. "with Shift it leaves the others, and they close up")
+		drop("bar_fire_ward", 310, 110)
+		drop("bar_frost_ward", 95, -50)
+		expect(stands("bar_fire_ward") == "310 110" and stands("bar_ice_block") == "153 -50", N .. "from then on each is moved by itself")
+		setting("bar_fire_ward", "Size").set("Modern", 150)
+		setting("bar_ice_block", "Size").set("Modern", 120)
+		expect(place(b.bar_fire_ward)[3] == 126 and near(place(b.bar_frost_ward)[3], 100.8) and near(place(b.bar_ice_block)[3], 100.8), N .. "a size of its own, and one for those that are linked")
+		setting("bar_ice_block", "Size").set("Modern", 100, true)
+		setting("bar_fire_ward", "Linked").set("Modern", true)
+		expect(stands("bar_fire_ward") == "95 -50" and stands("bar_frost_ward") == "153 -50" and place(b.bar_fire_ward)[3] == 84, N .. "linked again: back in the row, as big as the others")
+		setting("bar_fire_ward", "Linked").set("Modern", false)
+		expect(stands("bar_fire_ward") == "95 -50" and db.ownPlaces.bar_fire_ward.x == 95 and stands("bar_frost_ward") == "95 -50", N .. "the box switched off: it stays where it is")
+		drop("bar_fire_ward", 300, 100)
+		expect(near(box.bar_fire_ward.home.x, 95), N .. "Reset Position of one that is alone ...")
+		drop("bar_fire_ward", box.bar_fire_ward.home.x, box.bar_fire_ward.home.y)
+		expect(setting("bar_fire_ward", "Linked").get() and stands("bar_frost_ward") == "153 -50", N .. "... is the row")
+		drop("bar_frost_ward", box.bar_frost_ward.home.x, box.bar_frost_ward.home.y)
+		expect(db.barRows.RIGHT == nil and stands("bar_fire_ward") == "85 -38" and stands("shield") == "-90 -50", N .. "and of one in the row: that side is where it was at first")
+
+		editLayouts = { active = 1, layouts = { "Raid" } }
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		editLayouts.active = 2
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		drop("shield", -120, 10)
+		editLayouts.active = 1
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		expect(stands("shield") == "-90 -50" and stands("bar_mana_shield") == "-148 -50", N .. "every layout keeps its rows")
+		editLayouts = { active = 1, layouts = {} }
+
+		-- 12.20 the proc pictures: a box for each side. Left and right go together, with Shift one alone; locked, all is one box
+		N = "12.20 "
+		s.ns.Core.resetPositions()
+		local lua, pictures, group = {}, nil, SpellForeverOverlayGroup
+		for _, f in ipairs(mine()) do if rawget(f, "slotKey") and not rawget(f, "own") then lua[f.slotKey] = f end end
+		for _, c in ipairs(s.containers) do if c._slots.sf_mage_fingers_of_frost_A then pictures = c._slots end end
+		local fofA, fofB = pictures.sf_mage_fingers_of_frost_A, pictures.sf_mage_fingers_of_frost_B
+		measured(group)
+		local function at20(f) local p = place(f) return ("%.0f %.0f"):format(p[1], p[2]) end
+		local function shows(key) return lua[key]:IsShown() end
+		expect(box.LEFT:IsShown() and box.RIGHT:IsShown() and box.TOP:IsShown() and box.BOTTOM:IsShown() and stands("LEFT") == "-214 0" and stands("TOP") == "0 156"
+			and stands("LEFT") == at20(lua.LEFT_1) and stands("BOTTOM") == at20(lua.BOTTOM_1), N .. "Edit Mode: a box over the pictures of each side")
+		expect(not ForeverSnapFrames[box.LEFT] and place(box.TOP)[3] == 240 and place(box.LEFT)[4] == 236, N .. "as big as they are, and no magnet for the group they go with")
+		EditModeManagerFrame.IsSnapEnabled = function() return false end
+		sel = lem.frameSelections[box.LEFT]
+		sel._OnDragStart(sel)
+		box.LEFT._pt = { "CENTER", UIParent, "CENTER", -300, 40 }
+		box.LEFT._OnUpdate(box.LEFT)
+		expect(at20(lua.LEFT_1) == "-300 40" and at20(lua.RIGHT_1) == "300 40" and stands("RIGHT") == "300 40" and at20(lua.TOP_1) == "0 156",
+			N .. "the left one is dragged: the right one goes with it on the other side, the rest stays")
+		sel._OnDragStop(sel)
+		expect(stands("LEFT") == "-300 40" and at20(lua.RIGHT_1) == "300 40" and db.picturePlaces.RIGHT.x == 300 and at20(fofA) == "-300 40" and at20(fofB) == "300 40",
+			N .. "let go: so it stays, the game's own buttons too")
+		expect(at20(lua.LEFT_2) == "-382 40" and box.LEFT._OnUpdate == nil, N .. "a second proc stands further out, as before")
+		expect(stands("bar_fire_ward") == "85 -38" and stands("bar_frost_ward") == "143 -38", N .. "the bars do not move for it")
+		drop("TOP", 30, 260)
+		expect(at20(lua.TOP_1) == "30 260" and at20(lua.BOTTOM_1) == "0 -156" and db.picturePlaces.BOTTOM == nil, N .. "top and bottom each by itself")
+		shift = true
+		drop("RIGHT", 200, -60)
+		shift = false
+		expect(at20(lua.RIGHT_1) == "200 -60" and at20(lua.LEFT_1) == "-300 40" and db.sidesApart and not setting("LEFT", "together").get(), N .. "with Shift only the right one")
+		drop("LEFT", -310, 0)
+		expect(at20(lua.RIGHT_1) == "200 -60" and at20(lua.LEFT_1) == "-310 0", N .. "from then on each is moved by itself")
+		setting("RIGHT", "Size").set("Modern", 60)
+		expect(place(lua.RIGHT_1)[4] == 142 and place(lua.LEFT_1)[4] == 236 and place(fofB)[4] == 142 and place(box.RIGHT)[3] == 118 * 0.6, N .. "each in its own size")
+		setting("RIGHT", "together").set("Modern", true)
+		expect(at20(lua.LEFT_1) == "-200 -60" and place(lua.LEFT_1)[4] == 142 and not db.sidesApart, N .. "together again: the other one stands opposite, as big")
+		setting("LEFT", "Size").set("Modern", 100, true)
+		expect(db.pictureSizes.LEFT == nil and db.pictureSizes.RIGHT == nil, N .. "the size of both, back to the group's")
+
+		-- the whole group
+		drop("bar_fire_ward", 100, -40)
+		shift = true drop("bar_ice_block", 350, 200) shift = false
+		local gsel = lem.frameSelections[group]
+		local function dragGroup(x, y)
+			gsel._OnDragStart(gsel)
+			group._pt = { "CENTER", UIParent, "CENTER", x, y }
+		end
+		dragGroup(50, 20)
+		expect(at20(lua.LEFT_1) == "-150 -40" and at20(lua.TOP_1) == "80 280", N .. "the big box: the pictures go along where they were put")
+		gsel._OnDragStop(gsel)
+		expect(stands("LEFT") == "-150 -40" and stands("bar_fire_ward") == "100 -40" and stands("bar_ice_block") == "350 200" and at20(fofA) == "-150 -40", N .. "not locked: bars that were moved stay")
+		setting("LEFT", "Lock").set("Modern", true)
+		runTimers()
+		expect(db.editLocked and group:IsShown() and not box.LEFT:IsShown() and not box.bar_fire_ward:IsShown() and not box.shield:IsShown() and shows("LEFT_1") and count(own()) == 4,
+			N .. "locked: one box only, and all pictures are still to be seen")
+		dragGroup(60, 10)
+		local blade = frameOf(6160021)
+		expect(near(place(blade)[1], 110) and near(place(blade)[2], -50) and at20(lua.LEFT_1) == "-140 -50", N .. "dragged: everything goes with the mouse")
+		gsel._OnDragStop(gsel)
+		expect(db.barRows.RIGHT.x == 110 and db.barRows.RIGHT.y == -50 and db.ownPlaces.bar_ice_block.x == 360 and db.ownPlaces.bar_ice_block.y == 190 and at20(fofA) == "-140 -50"
+			and stands("bar_fire_ward") == "110 -50" and near(place(b.bar_ice_block)[1], 360), N .. "let go: everything has moved as far")
+		expect(place(group)[3] >= 2 * (200 + 59), N .. "the one box is around all pictures")
+		for _, e in ipairs(lem.frameSettings[group]) do if e.name:find("Lock") then e.set("Modern", false) end end
+		expect(box.LEFT:IsShown() and box.bar_fire_ward:IsShown(), N .. "unlocked: each has its box again")
+
+		-- every layout has its own
+		editLayouts = { active = 1, layouts = { "Raid" } }
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		editLayouts.active = 2
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		shift = true drop("LEFT", -400, 0) shift = false
+		editLayouts.active = 1
+		EventRegistry:TriggerEvent("EDIT_MODE_LAYOUTS_UPDATED", C_EditMode.GetLayouts())
+		expect(stands("LEFT") == "-140 -50" and not db.sidesApart, N .. "every layout keeps the places of its pictures")
+		editLayouts = { active = 1, layouts = {} }
+		drop("LEFT", box.LEFT.home.x, box.LEFT.home.y)
+		expect(db.picturePlaces.LEFT == nil and db.picturePlaces.RIGHT == nil and db.picturePlaces.TOP ~= nil, N .. "Reset Position: both sides are where they were at first")
+
+		-- one side only: two charges are one behind the other there
+		s.ns.Core.resetPositions()
+		local function side(v) for _, e in ipairs(lem.frameSettings[group]) do if e.name == "Side pictures" then e.set("Modern", v) end end end
+		local slotsOn
+		for _, c in ipairs(s.containers) do if c._slots == pictures then slotsOn = c._enabled end end
+		expect(at20(fofA) == "-214 0" and at20(fofB) == "214 0" and fofB.pulsableItem.spentGhost:IsShown(), N .. "both sides: one charge left, one right")
+		side("RIGHT")
+		expect(shows("RIGHT_1") and not shows("LEFT_1") and not box.LEFT:IsShown() and box.RIGHT:IsShown(), N .. "right only: the example too")
+		expect(at20(fofA) == "214 0" and at20(fofB) == "280 0" and slotsOn.sf_mage_fingers_of_frost_A and slotsOn.sf_mage_fingers_of_frost_B
+			and fofB._charges[2].minApplications == 2 and not fofB.pulsableItem.spentGhost:IsShown(), N .. "the second charge behind the first; it goes when one is used")
+		expect(fofA._count and fofA._count[1]._alpha == 1 and fofB._count == nil, N .. "and how many are left is written under the first one")
+		expect(pictures.sf_mage_hot_streak_B and not slotsOn.sf_mage_hot_streak_B and slotsOn.sf_mage_hot_streak_A and at20(pictures.sf_mage_hot_streak_A) == "214 0",
+			N .. "a proc without charges has one picture there")
+		expect(at20(pictures.sf_mage_missile_barrage_A) == "341 0", N .. "one that stood second stands behind the second charge")
+		drop("RIGHT", 260, 30)
+		expect(at20(fofA) == "260 30" and at20(fofB) == "326 30", N .. "moved: both")
+		db.showStacks = false s.ns.Core.changed()
+		expect(fofA._count[1]._alpha == 0, N .. "Stacks off: no number")
+		db.showStacks = true
+		side("BOTH")
+		expect(at20(fofA) == "-260 30" and at20(fofB) == "260 30" and at20(pictures.sf_mage_missile_barrage_A) == "-326 30", N .. "both sides again")
+		-- our own pictures (Classic Era, and the previews): the same
+		local slotted = s.ns.Parser.assignSlots({ { id = "fof", at = "RIGHT", position = "BOTH", showOverlay = true, stacks = 2, rule = { splitByStacks = true } } })
+		expect(slotted.RIGHT_1 and slotted.RIGHT_2 == slotted.RIGHT_1 and not slotted.LEFT_1, N .. "our own: 2/2, two on the right")
+		slotted = s.ns.Parser.assignSlots({ { id = "fof", at = "RIGHT", position = "BOTH", showOverlay = true, stacks = 1, rule = { splitByStacks = true } } })
+		expect(slotted.RIGHT_1 and not slotted.RIGHT_2, N .. "1/2, one is left")
+		s.ns.Core.resetPositions()
+		IsShiftKeyDown = shiftWas
+		EditModeManagerFrame:Hide()
+		N = "12.19 "
+		expect(count(own()) == 0 and SpellForeverBars:GetAlpha() == 1 and not box.bar_fire_ward:IsShown(), N .. "closed: the game's buttons again")
+		for _, k in ipairs({ "GetRect", "GetCenter", "GetLeft", "GetBottom", "GetRight", "GetTop" }) do UIParent[k] = nil end
+		s.logout()
+		EventRegistry._cb = callbacks
+
+		-- who comes up first stands next to the character, in a fight too
+		local function cast(id) s.send("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", id) end
+		local function at19(id) return math.floor(place(id == "shield" and SpellForeverShield or b[id])[1] + 0.5) end
+		fakeBuffs, absorb = {}, 0
+		s = login({ class = "MAGE", native = true, before = forever })
+		db, b = s.ns.Core.db(), slots(s)
+		db.barRows = s.ns.Parser.rowsAround(db, 90, -50) s.ns.Core.changed()
+		expect(at19("bar_fire_ward") == 90 and at19("bar_frost_ward") == 90 and at19("bar_mana_shield") == -90 and at19("shield") == -90, N .. "nothing is up: each would be the first")
+		s.fight()
+		cast(10177)
+		expect(at19("bar_frost_ward") == 90 and at19("bar_fire_ward") == 148 and at19("shield") == -90, N .. "Frost Ward in a fight: next to the character")
+		advance(5) cast(10225)
+		expect(at19("bar_frost_ward") == 90 and at19("bar_fire_ward") == 148 and at19("bar_ice_block") == 384, N .. "Fire Ward after it: behind it")
+		advance(5) cast(10193) absorb = 818 cast(13033) s.send("UNIT_ABSORB_AMOUNT_CHANGED", "player")
+		expect(at19("bar_mana_shield") == -90 and at19("shield") == -148, N .. "on the other side the same: Mana Shield came before the Ice Barrier")
+		advance(10) cast(10177)
+		expect(at19("bar_frost_ward") == 90, N .. "cast again while it is up: it keeps its place")
+		advance(16) cast(11958)
+		expect(at19("bar_frost_ward") == 90 and at19("bar_ice_block") == 148, N .. "the second has ended: the first stays, and Ice Block takes the free place")
+		advance(16) cast(10225)
+		expect(at19("bar_fire_ward") == 90 and at19("bar_frost_ward") == 148, N .. "all ended: the next one is the first again")
+		fakeBuffs = { aura(10225, "Fire Ward", { duration = 30, expirationTime = clock + 29 }), aura(10177, "Frost Ward", { duration = 30, expirationTime = clock + 12 }) }
+		s.peace() s.send("UNIT_AURA", "player") s.ns.Core.evaluate()
+		expect(at19("bar_fire_ward") == 90 and at19("bar_frost_ward") == 148, N .. "after the fight the buffs say it, and nobody changes places")
+		s.logout()
+		local wards = fakeBuffs
+		s = login({ class = "MAGE", native = true, before = function() forever() fakeBuffs = wards end })
+		b = slots(s)
+		expect(at19("bar_frost_ward") == 85 and at19("bar_fire_ward") == 143, N .. "after a login: in the order they were cast")
+		s.logout()
+
+		-- one is gone: the one behind it closes up; it is back: so is its place
+		fakeBuffs, absorb = {}, 0
+		s = login({ class = "MAGE", native = true, before = forever })
+		db, b = s.ns.Core.db(), slots(s)
+		local function places() return at19("shield") .. " " .. at19("bar_mana_shield") end
+		local function buffs(...) fakeBuffs = { ... } s.send("UNIT_AURA", "player") runTimers() s.ns.Core.evaluate() end
+		local barrier = aura(13033, "Ice Barrier", { duration = 60, expirationTime = clock + 60 })
+		local manaShield = aura(10193, "Mana Shield", { duration = 60, expirationTime = clock + 60 })
+		absorb = 818 buffs(barrier, manaShield)
+		expect(places() == "-85 -143", N .. "Ice Barrier and Mana Shield: one behind the other")
+		absorb = 0 buffs(manaShield)
+		expect(places() == "-143 -85", N .. "the Ice Barrier is used up, no fight: Mana Shield takes its place")
+		barrier = aura(13033, "Ice Barrier", { duration = 60, expirationTime = clock + 61 })
+		absorb = 818 buffs(manaShield, barrier)
+		expect(places() == "-85 -143", N .. "cast again: both have their places back")
+		s.fight()
+		local function struck(flag, school) s.send("UNIT_COMBAT", "player", "WOUND", flag, secretNumber(0), school) runTimers() advance(1) end
+		advance(2) absorb = 400 s.send("UNIT_ABSORB_AMOUNT_CHANGED", "player") struck("ABSORB", 1)
+		expect(places() == "-85 -143", N .. "in a fight, a blow that took from the Ice Barrier: it is still there")
+		advance(2) absorb = 0 s.send("UNIT_ABSORB_AMOUNT_CHANGED", "player") advance(1) struck("ABSORB", 1)
+		expect(places() == "-85 -143", N .. "the game tells of a blow late: that one took from it too")
+		struck("ABSORB", 1)
+		expect(places() == "-143 -85", N .. "the next one was absorbed, but not by it: it is gone, and Mana Shield takes its place")
+		advance(5) cast(13033) absorb = 818 s.send("UNIT_ABSORB_AMOUNT_CHANGED", "player")
+		expect(places() == "-85 -143", N .. "cast again in the fight: both have their places back")
+		advance(2) absorb = 0 s.send("UNIT_ABSORB_AMOUNT_CHANGED", "player") struck("", 16)
+		expect(places() == "-143 -85", N .. "frost gets through: no Ice Barrier any more, but Mana Shield only takes blows that are not magic")
+		advance(5) cast(13033) absorb = 818 s.send("UNIT_ABSORB_AMOUNT_CHANGED", "player")
+		cast(10225) cast(10177)
+		expect(at19("bar_fire_ward") == 85 and at19("bar_frost_ward") == 143, N .. "the wards on the other side")
+		advance(2) struck("", 4)
+		expect(at19("bar_frost_ward") == 85 and at19("bar_fire_ward") == 143, N .. "fire gets through: Fire Ward is used up")
+		cast(10225)
+		expect(at19("bar_fire_ward") == 85 and at19("bar_frost_ward") == 143, N .. "it has its place back")
+		cast(13033) absorb = 900 s.send("UNIT_ABSORB_AMOUNT_CHANGED", "player") advance(2) struck("", 1)
+		barrier = aura(13033, "Ice Barrier", { duration = 60, expirationTime = clock + 57 })
+		s.peace() buffs(barrier)
+		expect(at19("shield") == -85, N .. "after the fight the buffs have the last word")
+		-- a profile from before there were rows
+		db = s.ns.Core.db()
+		db.ownPlaces = { shield = { x = -87.8, y = -50 }, bar_fire_ward = { x = 108, y = -40 }, custom_1 = { x = 0, y = 391 } }
+		db.overlayPlaces = { Raid = { x = 0, y = 0, own = { bar_fire_ward = { x = 100, y = 5 } } } }
+		db.barRowsV1 = nil
+		s.logout()
+		fakeBuffs = {}
+		s = login({ class = "MAGE", native = true, before = forever, db = db })
+		db = s.ns.Core.db()
+		expect(db.barRows.LEFT.x == -87.8 and db.barRows.RIGHT.x == 87.8 and db.barRows.RIGHT.y == -50 and db.ownPlaces.bar_fire_ward == nil and db.ownPlaces.custom_1.y == 391,
+			N .. "bars that each had a place: beside the character, where the shield bar was")
+		expect(db.overlayPlaces.Raid.rows.LEFT.x == -100 and db.overlayPlaces.Raid.own.bar_fire_ward == nil, N .. "in every layout")
+		s.logout()
+		s = login({ class = "MAGE" }) -- (Classic Era: frames of our own)
+		s.ns.Core.db().barRows = s.ns.Parser.rowsAround(s.ns.Core.db(), 90, -50) s.ns.Core.changed()
+		fakeBuffs = { aura(10177, "Frost Ward", { duration = 30, expirationTime = clock + 30 }) }
+		s.send("UNIT_AURA", "player") runTimers() s.ns.Core.evaluate()
+		advance(3)
+		fakeBuffs[2] = aura(10225, "Fire Ward", { duration = 30, expirationTime = clock + 30 })
+		s.send("UNIT_AURA", "player") runTimers() s.ns.Core.evaluate()
+		local era = {}
+		for _, f in ipairs(mine()) do if rawget(f, "look") and f:IsVisible() then era[f.look.tex._tex] = math.floor(place(f)[1] + 0.5) end end
+		expect(era[s.ns.TEX.lightning] == 90 and era[s.ns.TEX.blade] == 148, N .. "Classic Era the same")
+		fakeBuffs = { fakeBuffs[2] }
+		s.send("UNIT_AURA", "player") runTimers() s.ns.Core.evaluate()
+		for _, f in ipairs(mine()) do if rawget(f, "look") and f:IsVisible() then era[f.look.tex._tex] = math.floor(place(f)[1] + 0.5) end end
+		expect(era[s.ns.TEX.blade] == 90, N .. "and there too the second closes up")
+		s.logout()
+		fakeBuffs = {}
+		expectNoCombatViolations(N .. "no protected call")
 	end
 
 	-- part7_11.lua]

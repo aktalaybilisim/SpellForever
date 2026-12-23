@@ -6,7 +6,7 @@
 
 World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştirilmiş **Spell Activation Overlay**, overpower/reaktif büyü takipçisi, sıfır-taint aksiyon barı parlatma motoru ve **Kuyruklu Yıldız Mouse HUD** eklentisi.
 
-**Oyunun kendi Edit Mode'unda taşınır ve boyutlandırılır:** proc görselleri tek grup olarak, proc çubuğu kendi kutusunda (`Esc > Edit Mode`).
+**Oyunun kendi Edit Mode'unda taşınır ve boyutlandırılır:** proc görselleri tek grup olarak ya da her yan ayrı ayrı, proc çubuğu kendi kutusunda (`Esc > Edit Mode`).
 
 **Tek paketle her iki istemcide de çalışır:**
 
@@ -15,7 +15,7 @@ World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştiri
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Sürüm 0.1.9. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
+Sürüm 0.2.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
 
 ---
 
@@ -70,17 +70,31 @@ Sürüm 0.1.9. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 |---|---|
 | <p align="center"><img src="media/shot_ui_display.png" alt="Spell Forever Görünüm Ayarları"></p> | <p align="center"><img src="media/shot_ui_settings.png" alt="Spell Forever Genel Ayarlar"></p> |
 
-### Oyunun Edit Mode'unda Tek Grup
+### Oyunun Edit Mode'unda Tek Grup ya da Her Görsel Ayrı
 
 <p align="center"><img src="media/gallery/12_settings.jpg" alt="Spell Forever proc görselleri oyunun Edit Mode'unda tek kutu, Boyut ayarıyla"></p>
 
-### 107 Görsel: Oyunun Proc Görselleri, Buff'ın Kendi İkonu İçin Çerçeveler ve Bizimkiler
+### Kalkan Çubuğu, Barlar, Açık Mühür ve Kamera
+
+<p align="center"><img src="media/gallery/13_shield.jpg" alt="Kalkanınızın ne kadarı kaldı"></p>
+
+<p align="center"><img src="media/gallery/14_bars.jpg" alt="Koruma büyülerinin de barı var"></p>
+
+<p align="center"><img src="media/gallery/15_seal.jpg" alt="Açık mühür, çerçevede saniyesiyle"></p>
+
+<p align="center"><img src="media/gallery/16_camera.jpg" alt="Kamerayı izleyen görseller ve barlar"></p>
+
+### 110 Görsel: Oyunun Proc Görselleri, Buff'ın Kendi İkonu İçin Çerçeveler ve Bizimkiler
 
 <p align="center"><img src="media/gallery/08_pictures.jpg" alt="Spell Forever görselleri: oyunun kendi proc görselleri ve içinde buff ikonu olan çerçeveleri"></p>
 
 ### Tek Tıkla Sınıf & Spec Setleri (Mage Frost / Fire / Arcane / Frostfire + Tüm Sınıflar)
 
 <p align="center"><img src="media/spec_sets_gallery.png" alt="Spell Forever Sınıf ve Spec Setleri"></p>
+
+Her sınıfın, spec'i ne olursa olsun kullanabileceği bir seti daha var; hepsi oyunun kendi proc görsellerinden (WoW Forever):
+
+<p align="center"><img src="media/class_sets.jpg" alt="Spell Forever sınıf setleri: Rün, Kan, Gece, Kıyamet, Hiçlik, Tutulma, Element, Alevli Kılıç ve Ok"></p>
 
 ### Mouse HUD & Kuyruklu Yıldız Stüdyosu Önizlemeleri
 
@@ -90,9 +104,9 @@ Sürüm 0.1.9. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 ## Özellikler
 
-- **5 Sekmeli Görsel Seçici — Toplam 107 Görsel (Her Sınıf -> Her Büyü):**
+- **5 Sekmeli Görsel Seçici — Toplam 110 Görsel (Her Sınıf -> Her Büyü):**
   - **İçinde Buff'ın Kendi İkonu Olan 25 Oyun Çerçevesi** (üstte veya altta; 18'i Classic Era 1.15'te de var).
-  - **59 Organik Oyun İçi Blizzard Overlay'i** (35 Yan Yay + 24 Üst/Alt Kemer — WoW Forever 1.60'ta doğrudan istemcinin gömülü `FileDataID` dokularıyla sıfır yapaylık; Classic Era 1.15'te otomatik yerel `.tga` yedeği).
+  - **62 Organik Oyun İçi Blizzard Overlay'i** (37 Yan Yay + 25 Üst/Alt Kemer — WoW Forever 1.60'ta doğrudan istemcinin gömülü `FileDataID` dokularıyla sıfır yapaylık; Classic Era 1.15'te otomatik yerel `.tga` yedeği).
   - **23 Özel Spell Forever VFX** (13 Dikey Yan Yay + 10 Yaratıcı Üst/Alt VFX: *Buz Yıldız Patlaması*, *Anka Ateş Kanatları*, *Dalaran Usturlabı*, *Frostfire Girdabı*, *Kızıl Biçici Kılıç*, *Serafim Işık Halesi*, *Zümrüt Ruh Rüzgarı*, *Kozmik Void Gözü*, *Fırtına Şimşek Yayı* ve *Ejderha Boynuzu*).
   - Herhangi bir büyünün satırındaki **Görsel (Skill)** butonuna tıklayıp bütün kartları önizleyebilir, beğendiğinizi tek tıkla atayıp ekranda canlı görebilirsiniz; yatay/dikey oranlar otomatik korunur.
 - **Yerel WoW Forever 1.60 / Midnight `AuraContainer` Motoru:**
@@ -100,14 +114,19 @@ Sürüm 0.1.9. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
   - **Gerçek Zamanlı Eriyen Süre Maskesi (`Mask_V` / `Mask_H`):** Kalan süre azaldıkça efekt pürüzsüz biçimde erir.
   - **2 -> 1 Yükte Solgun Siluet:** *Fingers of Frost* gibi 2 yüklü proc'larda her iki taraf parlak yanar; ilk büyü atıldığında harcanan taraf aniden kaybolmak yerine **solgun bir siluete (`%34`)** dönüşür, kalan son yük parlak kalır.
   - **Gizli Değer Güvenli `Hot Streak` & `Maelstrom Weapon` Algılama:** Savaşta `Pyroblast`/`Fireball` cast süresi oranıyla *Hot Streak*'i ve anında/bedava büyü kontrolüyle 5 yük *Maelstrom Weapon*'ı yakalar.
-- **Blizzard Cooldown Manager İkonlarını Otomatik Gizleme:** Spell Forever aktifken Blizzard'ın kafa karıştıran `BuffIconCooldownViewer` / `BuffBarCooldownViewer` ikonlarını güvenli `SetAlpha(0)` ile gizler (Edit Mode açıldığında veya eklenti kapatıldığında anında geri gelir; **Görünüm** sekmesinden açıp kapatabilirsiniz).
+- **Çift Proc İkonu Yok:** WoW Forever'da procları oyunun kendi Cooldown Manager ikonları gösterir, Spell Forever aynısını bir daha çizmez. **Görünüm > Proc İkonları** ile Spell Forever çubuğuna geçebilir (o zaman oyunun ikonları gizlenir) ya da ikisini de kapatabilirsiniz. Classic Era'da Cooldown Manager yoktur, orada çubuk kullanılır.
 - **Mesafeli Çok Katmanlı Yerleşim, Net Geri Sayım Sayaçları & Tek Tıkla Spec Setleri:** Aynı anda birden fazla yan proc geldiğinde üst üste binmek yerine mesafeli yan yana katmanlarda (`LEFT_1..3` / `RIGHT_1..3`, `TOP_1..2` / `BOTTOM_1..2`) dizilir; 1. katman sayacı solda, 2. katman sayacı sağda açılarak sıfır çakışma sağlar. Yumuşak koyu kapsüllü kalın `FRIZQT__` sayaçlar ve **Görünüm** sekmesindeki canlı **Süre Yazı Boyutu** (`14px`–`40px`) ayarıyla her zemin üstünde rahatça okunur. Her sınıf için ayrı skill görsellerine sahip tek tıkla Spec Setleri hazırdır.
 - **Duruş Farkındalıklı Reaktif ve Execute Pencereleri:** Kısıtlı `COMBAT_LOG_EVENT_UNFILTERED` olmadan `UNIT_COMBAT` (`DODGE`, `PARRY`, `BLOCK`) ve `UNIT_SPELLCAST_SUCCEEDED` üzerinden *Overpower*, *Revenge*, *Riposte*, *Counterattack* ve *Mongoose Bite* için tam 5 sn pencere + *Battle Stance / Defensive Stance* ipucu verir.
 - **Hafif Evrensel Sıfır-Taint Aksiyon Barı Parlatma (Tüm Bar UI'ları + Savaş İçi Yerel `AuraContainer` Desteği):** **Blizzard**, **ElvUI**, **Bartender4**, **Dominos**, **FlareUI**, **DragonflightUI**, **Tukui**, **NDui**, **AzeriteUI**, **GW2_UI**, **ConsolePort**, **Neuron**, **Masque** kaplamalı barlar ve koşullu/rank'lı **Makro** (`[@mouseover,harm]`, `(Rank X)`, çoklu `;`, `/use 13`) butonları için oyunun kendi görsellerinden 6 animasyonlu parlama stili (`WoW Proc Parlaması`, `WoW Yumuşak Parlama`, `WoW Yıldız Parıltısı`, `WoW Rün Parlaması`, `WoW Klasik Karınca`, `WoW Buton Işığı`); aynı butonu birden çok proc isterse her biri için renkli küçük bir nokta çıkar. WoW Forever 1.60'ta doğrudan yerel `AuraContainer` motoruyla beslendiği için **Frost Nova / Frostbite** ile donan hedeflerde bile savaşın ilk anından itibaren *Ice Lance*, *Cone of Cold*, *Deep Freeze* ve *Frostfire Bolt* butonlarını anında parlatır (Sadece Parlat modunda da çalışır, sıfır FPS yükü).
-- **Oyunun Edit Mode'unda Yerleştirme:** `Esc > Edit Mode`, sonra **Spell Forever** kutusuna tıklayın. Tüm proc görselleri ve sayaçları tek grup olarak taşınır ve büyür; Aktif Proc Çubuğu'nun kendi kutusu vardır (yer, boyut, sol / orta / sağ), her Buff İkonu çerçevesinin de (yer, boyut). Hepsi ızgaraya, ekranın ortasına ve diğer çerçevelere yapışır, siz yerleştirirken örnek gösterir ve her Edit Mode düzeni için yerini ayrı hatırlar.
+- **Oyunun Edit Mode'unda Yerleştirme:** `Esc > Edit Mode`, sonra **Spell Forever** kutusuna tıklayın. Tüm proc görselleri ve sayaçları tek grup olarak taşınır ve büyür; sol, sağ, üst ve alt görselin ayrıca kendi kutusu vardır (yer, boyut): sol ve sağ birlikte gider, `Shift` ile sürüklenen tek başına. **Yan görseller** iki yanda çıkan procları tek yana alır; *Fingers of Frost*'un iki görseli de orada durur, altında `2/2`, sonra `1/2` yazar. **Hepsini kilitle** her şeyi birlikte taşıyan tek kutu bırakır. Açıksa Aktif Proc Çubuğu'nun kendi kutusu vardır (yer, boyut, sol / orta / sağ), Kalkan Çubuğu'nun ve diğer her çubuğun (yer, boyut, sol / sağ), her Buff İkonu çerçevesinin de (yer, boyut). Hepsi ızgaraya, ekranın ortasına ve diğer çerçevelere yapışır, bir tarafın çubukları birlikte taşınır (`Shift` ile sürüklenen tek başına), siz yerleştirirken örnek gösterir ve her Edit Mode düzeni için yerini ayrı hatırlar.
+- **Kamerayı İzler:** Kamera yaklaşınca görseller ve çubuklar karakterin üstüne binmez; onunla birlikte büyür ve dışarı açılır. Duvarların kamerayı yaklaştırdığı kapalı mekânlarda baştan biraz dışarıda dururlar. Binekteyken yukarı, bineğin gövdesinin üstüne çıkarlar. Ayarları, proc görsellerinin Edit Mode'daki kutusundadır.
+- **İkonlu Çerçeveler:** Geri sayım buff'ın ikonunun içindedir, üstünde oyunun cooldown gölgesi döner. Büyü bitince çerçeve yıldızla, parlayıp dağılarak, içine çekilerek, sönüp düşerek ya da yumuşakça kaybolur: **Edit Mode > Bitiş efekti**.
+- **Kalkan Çubuğu (WoW Forever):** Karakterinizin yanındaki görsel, kalkanınız harcandıkça yukarıdan aşağı boşalır; altında kalan miktar yazar. Savaşta da çalışır. Mage (%100 dolu bir *Ice Barrier*'dır, üstüne *Fire Ward* ya da *Frost Ward* atılsa da; tek başına bir ward yalnız kendi çubuğunda görünür) ve Priest (*Power Word: Shield*) için açık gelir; diğer sınıflar **Çubuklar** sekmesinden açıp üzerlerindeki her kalkanı görebilir. **Çubuklar** sekmesindeki **Altında süre** kutusu kalan saniyeyi de yazar; oyunun Cooldown Manager'ı kapalıysa orada saniyesiyle kalkanın ikonu durur. Bir ward da açıksa her çubuk yalnız kendi miktarını gösterir.
+- **Tek Buff Çubukları:** Sınıfınızın savunma büyüleri için aynı türden çubuklar: *Fire Ward*, *Frost Ward*, *Mana Shield* ve *Ice Block* (Mage), *Inner Fire* (Priest), *Holy Shield* ve *Divine Shield* (Paladin), *Lightning Shield* ve *Earth Shield* (Shaman), *Shield Block* ve *Shield Wall* (Warrior), *Evasion* (Rogue), *Barkskin* ve *Frenzied Regeneration* (Druid), *Deterrence* (Hunter). Kalan süreye ya da yüke göre boşalırlar. WoW Forever'da iki ward ne kadar hasar daha emeceğini savaşta da gösterir: *Fire Ward* yalnız ateş, *Frost Ward* yalnız buz hasarıyla azalır, geri kalan her şey *Ice Barrier*'dan düşer. Bir vuruşu ikisi de alabiliyorsa önce attığınız kalkan önce harcanır.
+- **Çubuklar Sekmesi:** Sınıfınızın her çubuğu için aç / kapat, görsel ve taraf seçimi. Sayılar kapatılabilir; oyunun Cooldown Manager'ı kapalıyken onun yerine çıkan ikonlar da. Bir tarafın çubukları sabit boşlukla tek sırada durur: ilk açılan karakterinizin yanında, sonraki onun arkasındadır. Biri bitince arkasındakiler öne kayar, yeniden açılınca yerine döner. Proc görselleri her iki yanda iki çubuğa yer bırakır. **Karakterin iki yanına diz** iki sırayı karakterinizden aynı uzaklığa koyar. Her çubuğun Edit Mode'da kendi kutusu vardır.
 - **Aktif Proc Çubuğu, Canlı Buff Yakalayıcı ve Oturum İstatistikleri:** Net piksel boyutlu Proc Çubuğu (`Küçük` / `Orta` / `Büyük`), tek tıkla özel proc/trinket ekleyen Canlı Buff Yakalayıcı (görseli ve yeri ekledikten sonra da değişir) ve tepki süresi / kullanım verimi analizi.
 - **Yumuşak & Yavaş Animasyonlar + %100 Sabit Önizleme (`/sf ss`):** Tüm yaylar, Mouse HUD, kuyruk izi ve buton parlamaları göz yormayan akıcı hızdadır; erime maskeleri (`Mask_V` / `Mask_H`) yumuşak kenarlıdır. Tüm önizlemeler (*Canlı Önizle*, *Spec Seti*, tekil *Test*, *Görsel Seçici*, `/sf test`, `/sf ss`) siz kapatana kadar %100 dolu ve sabit kalır.
-- **Forever Ailesi Arayüz & Türkçe / İngilizce Destek:** `PortalForever` çizgisinde Blizzard portre pencereli 6 sekmeli ayar ekranı (`Büyüler`, `Mouse HUD`, `Özel / Yakala`, `Görünüm`, `İstatistik`, `Ayarlar`), sürüklenebilir Minimap madalyonu (`Shift` + sol tık gizler, `/sf minimap` geri getirir), Addon Compartment, `Esc > Options > AddOns` sayfası ve oyun fontlarına uyumlu Türkçe harf desteği (`/sf harf`).
+- **Forever Ailesi Arayüz & Türkçe / İngilizce Destek:** `PortalForever` çizgisinde Blizzard portre pencereli 7 sekmeli ayar ekranı (`Büyüler`, `Mouse HUD`, `Özel / Yakala`, `Görünüm`, `Çubuklar`, `İstatistik`, `Ayarlar`), sürüklenebilir Minimap madalyonu (`Shift` + sol tık gizler, `/sf minimap` geri getirir), Addon Compartment, `Esc > Options > AddOns` sayfası ve oyun fontlarına uyumlu Türkçe harf desteği (`/sf harf`).
 
 ---
 
@@ -137,7 +156,7 @@ Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.1
 | **Priest (4)** | Searing Light / Holy Purpose (`1284536`), Inner Focus (`14751`), Blackout hedef sersemletme (`15269`), Focused Casting / Martyrdom (`27828`/`14743`) |
 | **Druid (4)** | Eclipse Starfire (`408255`), Clearcasting / Omen of Clarity (`16870`), Nature's Grace (`16886`), 5 Kombo Puanı Kedi (`22568`) |
 | **Shaman (6)** | Maelstrom Weapon 5 yük (`408505`), Stormstrike hedef debuff (+%20 Doğa, `17364`), Flame Shock -> Lava Burst (isteğe bağlı), Elemental Mastery / Nature's Swiftness (`16166`/`16188`), Elemental Focus Clearcasting (`16246`), Eye of the Storm (`29063`) |
-| **Paladin (5)** | Hammer of Wrath (`<%20`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3 yük Echo (`1311703`/`1311701`/`1311704`/`1311705`), Divine Favor (`20216`), Exorcism (Undead/Demon) |
+| **Paladin (5 + Seal)** | Hammer of Wrath (`<%20`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3 yük Echo (`1311703`/`1311701`/`1311704`/`1311705`), Divine Favor (`20216`), Exorcism (Undead/Demon). *Açık Mühür* (işaretleyene kadar kapalı): üzerinizde hangi Seal varsa çerçevede onun simgesi ve kalan süresi |
 | **Hunter (3)** | Counterattack (5 sn parry penceresi), Mongoose Bite (dodge / Expose Prey), Rapid Killing / Quick Shots (`415407`/`6150`) |
 | **Genel / Büyüler (5+)** | Elune's Light (`460001`), Revelation Silah Büyüsü (`1248808`+), Insight Silah Büyüsü (`1299796`), Bloodlust / Heroism (`2825`/`32182`), Holy Strength Crusader (`20007`) + sınırsız tek tıkla Canlı Buff Yakalayıcı & özel kurallar |
 
@@ -181,7 +200,7 @@ Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.1
 
 - Kısıtlı `COMBAT_LOG_EVENT_UNFILTERED` olayını asla kaydetmez, Blizzard'ın `ActionButton_ShowOverlayGlow` fonksiyonunu çağırmaz ve güvenli aksiyon butonlarına ebeveyn (parent) bağlamaz ya da alan yazmaz.
 - Aksiyon barı parlamaları `UIParent` altındaki güvenli olmayan çerçevelerde salt-okunur ekran koordinatlarıyla (`GetCenter` / `GetWidth` / `GetHeight`) konumlanır.
-- WoW Forever 1.60'ta savaş içi gizli auralar için Blizzard'ın resmi `Blizzard_AuraContainer` motorunu kullanır; Blizzard Cooldown Manager ikonlarını `:Hide()` yerine güvenli `SetAlpha(0)` ile gizler.
+- WoW Forever 1.60'ta savaş içi gizli auralar için Blizzard'ın resmi `Blizzard_AuraContainer` motorunu kullanır; Blizzard Cooldown Manager ikonlarına dokunmaz; yalnız Spell Forever çubuğunu ya da ikonsuz görünümü seçerseniz onları `:Hide()` yerine güvenli `SetAlpha(0)` ile gizler.
 - Tüm overlay, parlama ve Mouse HUD çerçeveleri tıklama geçirgendir (`EnableMouse(false)`), boştayken `OnUpdate` durdurulur (`0 CPU`), tüm değerler `issecretvalue` / `canaccessvalue` korumalıdır ve herhangi bir `ADDON_ACTION_BLOCKED` / `ADDON_ACTION_FORBIDDEN` olayı `/sf log` defterine kaydedilir.
 
 ---

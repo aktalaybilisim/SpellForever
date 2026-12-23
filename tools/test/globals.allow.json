@@ -38,6 +38,8 @@
   "UnitIsDeadOrGhost",
   "UnitHealth",
   "UnitHealthMax",
+  "UnitGetTotalAbsorbs",
+  "GetBuildInfo",
   "UnitCreatureType",
   "UnitPower",
   "UnitPowerMax",
@@ -61,5 +63,9 @@
   "AuraContainerSortMethod",
   "AuraContainerSortDirection",
   "EditModeManagerFrame",
-  "EditModeMagnetismManager"
+  "EditModeMagnetismManager",
+  "coroutine",
+  "GetCameraZoom",
+  "IsIndoors",
+  "IsMounted"
 ]

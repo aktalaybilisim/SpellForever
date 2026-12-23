@@ -132,7 +132,7 @@ for _, r in ipairs(ns.RULES) do
 	end
 end
 case(badArtCount, 0, "All built-in rules have canonical orientation-matched art")
-case(#ns.ART_STYLES, 107, "Catalog: 59 proc pictures of the game, 25 of its frames, 23 of our own")
+case(#ns.ART_STYLES, 110, "Catalog: 62 proc pictures of the game, 25 of its frames, 23 of our own")
 -- 4c. Every picture has its own id, a partner of the other kind, and something to show on Classic Era
 local seenId, seenFile, badArt, eraIcons = {}, {}, {}, 0
 for _, st in ipairs(ns.ART_STYLES) do
@@ -166,7 +166,7 @@ case(ns.resolveArtTexture("blizz_top_rime", "TOP"), 450930, "WoW Forever resolve
 C_Secrets = nil
 
 -- 4c. Verify trimmed Forever/Era catalog count and zero duplicate default art within ANY class
-case(#ns.RULES, 49, "Rule catalog holds 49 verified WoW Forever / Classic Era procs & synergies")
+case(#ns.RULES, 50, "Rule catalog holds 49 verified WoW Forever / Classic Era procs & synergies, and the paladin's seal")
 local classArts, classDups = {}, 0
 for _, r in ipairs(ns.RULES) do
 	classArts[r.class] = classArts[r.class] or {}
@@ -352,8 +352,86 @@ do
 	case((string.format("%g %g %g", P.ownPlace(s, "r", "TOP", 1))), "10 179.5 0.5", "... a smaller one as near to the group")
 	case((string.format("%g %g %g", P.ownPlace(s, "q", "TOP", 1))), "300 5 1.5", "Moved: where it was put, in its own size")
 	case(select(4, P.ownPlace(s, "q", "TOP", 1)), true, "... and it no longer goes with the group")
+	case((string.format("%g %g %g", P.ownPlace(s, "shield", "LEFT", 1))), "-75 -58 1", "The shield bar: beside the character, on its left")
+	case((string.format("%g %g %g", P.ownPlace(s, "shield", "RIGHT", 1))), "95 -58 1", "... or as far on the right")
+	case(string.format("%.2f", P.sideDistance(s)), "92.16", "No bars: the side pictures stand where the spread says")
+	P.barCount = { LEFT = 1, RIGHT = 2 }
+	case(string.format("%.2f", P.sideDistance(s)), "155.00", "Two bars on a side: they have room before the pictures")
+	case((string.format("%g %g", P.ownPlace(s, "shield", "RIGHT", 2))), "153 -58", "... side by side")
+	case((string.format("%.1f", (P.ownPlace(s, "shield", "RIGHT", 3)))), "389.4", "... and a third one behind the pictures")
+	case(string.format("%.2f", P.sideDistance(s, { RIGHT = { x = 400, y = 0 } })), "97.00", "Far out: the pictures do not follow")
+	case(string.format("%.2f", P.sideDistance(s, { RIGHT = { x = 100, y = 300 } })), "97.00", "High above: nor then")
+	local r = { overlayOffsetX = 0, overlayOffsetY = 0, overlayScale = 0.9, overlaySpread = 165, ownPlaces = {}, ownSizes = {} }
+	local function where(id, side, nth) return (string.format("%.1f %.1f", P.ownPlace(r, id, side, nth))) end
+	r.barRows = P.rowsAround(r, -87.8, -50)
+	case(where("shield", "LEFT", 1), "-87.8 -50.0", "Both sides: as far on the left")
+	case(where("bar_a", "RIGHT", 1), "87.8 -50.0", "... as on the right")
+	case(where("bar_b", "RIGHT", 2), "140.0 -50.0", "... the next one behind it, with a gap")
+	r.barRows.RIGHT = P.rowThrough(r, "RIGHT", 2, 200, 10)
+	case(where("bar_a", "RIGHT", 1) .. " " .. where("shield", "LEFT", 1), "147.8 10.0 -87.8 -50.0", "The second one is dragged: the first goes with it, the other side stays")
+	r.ownPlaces.bar_b = { x = 5, y = 6 }
+	case(where("bar_b", "RIGHT", 2), "5.0 6.0", "A place of its own: not in the row")
+	case(string.format("%.1f %.1f", P.rowsAround(r, 500, 400).RIGHT.x, P.rowsAround(r, 500, 400).RIGHT.y) == string.format("%.1f %.1f", P.ownHome(r, "RIGHT", 1, 0.9)), true,
+		"From far away: beside the character as at first")
 	local slots = P.assignSlots({ { id = "a", art = "frame", position = "TOP", showOverlay = true }, { id = "b", art = "fire", position = "TOP", showOverlay = true } }, isFrame)
 	case(slots.TOP_1.id, "b", "A frame with its own place takes no slot of the group")
+	P.barCount = { LEFT = 0, RIGHT = 0 }
+end
+
+do
+	local bad = {}
+	for id, spell in pairs(ns.SHIELD_SPELLS) do
+		if type(id) ~= "number" or not (spell.lasts and spell.lasts > 0) then bad[#bad + 1] = tostring(id) end
+	end
+	case(#bad == 0 and ns.SHIELD_SPELLS[17].ally == true and ns.SHIELD_SPELLS[13033].lasts == 60 and ns.SHIELD_SPELLS[1463] == nil, true,
+		"Shield spells: every rank knows how long it lasts; no Mana Shield")
+	for _, class in ipairs(ns.CLASSES) do
+		local st = ns.ART_BY_ID[ns.SHIELD_ART[class.id] or ns.SHIELD_ART.ALL]
+		if not st or st.kind ~= "side" then bad[#bad + 1] = class.id end
+	end
+	case(table.concat(bad, " "), "", "The shield bar has an upright picture for every class")
+end
+
+-- A bar that looks like a proc is taken for one
+do
+	local bad = {}
+	for _, class in ipairs(ns.CLASSES) do
+		local game, ours = {}, {} -- [picture] = whose it is
+		local function mine(art, eraArt, who, free)
+			local st = ns.ART_BY_ID[art]
+			if not st or st.kind ~= "side" then return end
+			local era = eraArt or st.fallback or art
+			if not free and (game[art] or ours[era]) then bad[#bad + 1] = who .. "=" .. (game[art] or ours[era]) end
+			game[art], ours[era] = who, who
+		end
+		for _, r in ipairs(ns.RULES) do
+			if r.class == class.id or r.class == "ALL" then mine(r.art, nil, r.id, true) end
+		end
+		for _, set in ipairs(ns.SPEC_SETS[class.id] or {}) do
+			mine(set.side, nil, "set " .. set.id, true)
+			mine(set.sideAlt, nil, "set " .. set.id, true)
+		end
+		for _, bar in ipairs(ns.BARS) do
+			if bar.class == class.id then mine(bar.art, bar.eraArt or bar.forever and bar.id, bar.id) end
+		end
+		mine(ns.SHIELD_ART[class.id] or ns.SHIELD_ART.ALL, "shield", "shield " .. class.id) -- (Classic Era has no shield bar)
+	end
+	case(table.concat(bad, " "), "", "No bar has the picture of a proc of its class, nor of another bar")
+end
+
+do
+	local bad, seen = {}, {}
+	for _, bar in ipairs(ns.BARS) do
+		local st = ns.ART_BY_ID[bar.art]
+		if seen[bar.id] or not ns.CLASS_BY_ID[bar.class] or #bar.spellIds == 0 or not (bar.lasts or bar.charges) or (bar.school and not bar.lasts)
+			or not st or st.kind ~= "side" or (bar.eraArt and not ns.TEX[bar.eraArt]) or not (bar.name and bar.nameTr and bar.desc and bar.descTr) then bad[#bad + 1] = bar.id end
+		seen[bar.id] = true
+		for id in pairs(bar.ids) do
+			if seen[id] then bad[#bad + 1] = bar.id .. " " .. id end
+			seen[id] = true
+		end
+	end
+	case(table.concat(bad, " "), "", "Bars: each with its own spells, an upright picture, both languages, and a time or charges")
 end
 
 -- 10. The order of the Live Buff Catcher
@@ -493,7 +571,22 @@ do
 			end
 		end
 	end
-	case(specCount == 28 and badSpec == 0, true, "All 28 class builds across 9 classes define a valid glowStyle + 3-color palette")
+	case(specCount == 37 and badSpec == 0, true, "All 28 class builds and 9 class sets define a valid glowStyle + 3-color palette")
+	for _, class in ipairs(ns.CLASSES) do
+		local sets = ns.SPEC_SETS[class.id]
+		local own = sets and sets[#sets]
+		if sets then
+			local fresh, kinds = #sets <= 5 and own.both == true, true -- (the Spells tab has five buttons)
+			for i = 1, #sets - 1 do
+				fresh = fresh and sets[i].id ~= own.id and sets[i].side ~= own.side and sets[i].crown ~= own.crown and not sets[i].both
+			end
+			for _, key in ipairs({ "side", "sideAlt", "crown", "crownAlt" }) do
+				local st = ns.ART_BY_ID[own[key]]
+				kinds = kinds and st and st.fileId and st.kind == (key:find("side") and "side" or "crown")
+			end
+			case(fresh and kinds and own.side ~= own.sideAlt and own.crown ~= own.crownAlt, true, "Class set " .. class.id .. ": four pictures of the game, none its builds' main ones")
+		end
+	end
 
 	local cyan = { 0.36, 0.88, 1.00 }
 	local slot1 = P.distinctGlowColor(cyan, {})
