@@ -72,13 +72,13 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 
 ### One Group, or Each Picture by Itself, in the Game's Edit Mode
 
-<p align="center"><img src="media/gallery/12_settings.jpg" alt="Spell Forever proc pictures as one box in the game's Edit Mode, with the Size setting"></p>
+<p align="center"><img src="media/gallery/12_settings.gif" alt="Spell Forever proc pictures as one box in the game's Edit Mode: open it, drag the box, save"></p>
 
 ### Shield Bar, Bars, Active Seal and Camera
 
 <p align="center"><img src="media/gallery/13_shield.jpg" alt="See how much of your shield is left"></p>
 
-<p align="center"><img src="media/gallery/14_bars.jpg" alt="Wards and defensives have bars too"></p>
+<p align="center"><img src="media/gallery/14_bars.gif" alt="Wards and defensives have bars too"></p>
 
 <p align="center"><img src="media/gallery/15_seal.jpg" alt="The active Seal in a frame with its seconds"></p>
 

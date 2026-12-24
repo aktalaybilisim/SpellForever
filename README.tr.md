@@ -72,13 +72,13 @@ Sürüm 0.2.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 ### Oyunun Edit Mode'unda Tek Grup ya da Her Görsel Ayrı
 
-<p align="center"><img src="media/gallery/12_settings.jpg" alt="Spell Forever proc görselleri oyunun Edit Mode'unda tek kutu, Boyut ayarıyla"></p>
+<p align="center"><img src="media/gallery/12_settings.gif" alt="Spell Forever proc görselleri oyunun Edit Mode'unda tek kutu: aç, sürükle, kaydet"></p>
 
 ### Kalkan Çubuğu, Barlar, Açık Mühür ve Kamera
 
 <p align="center"><img src="media/gallery/13_shield.jpg" alt="Kalkanınızın ne kadarı kaldı"></p>
 
-<p align="center"><img src="media/gallery/14_bars.jpg" alt="Koruma büyülerinin de barı var"></p>
+<p align="center"><img src="media/gallery/14_bars.gif" alt="Koruma büyülerinin de barı var"></p>
 
 <p align="center"><img src="media/gallery/15_seal.jpg" alt="Açık mühür, çerçevede saniyesiyle"></p>
 

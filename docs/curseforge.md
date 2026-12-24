@@ -29,7 +29,7 @@ bar in the middle of a fight.
 
 ## It empties as the time runs out
 
-![It empties as the time runs out](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/02_timer.jpg)
+![It empties as the time runs out](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/02_timer.gif)
 
 - **The picture is the clock.** Full means the proc has just come, almost empty means use it now.
 - **A number beside it** counts the seconds. You choose how big it is, or turn it off.
@@ -56,7 +56,7 @@ fight too.
 
 ## Wards and defensives have bars too
 
-![Wards and defensives have bars too](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/14_bars.jpg)
+![Wards and defensives have bars too](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/14_bars.gif)
 
 Each of these bars shows what is left: the damage it still takes, its charges or its time.
 
@@ -170,7 +170,7 @@ Some of these spells exist only in WoW Forever. In Classic Era those simply neve
 
 ## Any buff can light up like a proc
 
-![Any buff can light up like a proc](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/11_custom.jpg)
+![Any buff can light up like a proc](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/11_custom.gif)
 
 A world buff, a trinket, a friend's spell: the **Custom** tab lists the buffs you have and those it has just seen. Click
 **+ Add**. Or type the name yourself and choose the picture, the place and the button that should glow with it.
@@ -179,7 +179,7 @@ You can change the picture and the place whenever you like, right in the list of
 
 ## Make it yours in the game's Edit Mode
 
-![Make it yours in the game's Edit Mode](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/12_settings.jpg)
+![Make it yours in the game's Edit Mode](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/12_settings.gif)
 
 You move and size it in the game's own Edit Mode, like the rest of your screen. Press **Esc**, choose **Edit Mode** and
 click the **Spell Forever** box.
