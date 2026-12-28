@@ -82,7 +82,7 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 
 <p align="center"><img src="media/gallery/15_seal.jpg" alt="The active Seal in a frame with its seconds"></p>
 
-<p align="center"><img src="media/gallery/17_mana.gif" alt="Save your mana: the Seal's button counts down, its key casts nothing until the last seconds, then it lights up"></p>
+<p align="center"><img src="media/gallery/17_mana.gif" alt="Paladins, save your mana: the Seal's button counts down, its key casts nothing until the last seconds, then it lights up"></p>
 
 <p align="center"><img src="media/gallery/18_seals.jpg" alt="Works with every Seal: its settings on the Spells tab"></p>
 

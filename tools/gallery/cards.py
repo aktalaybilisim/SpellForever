@@ -536,8 +536,8 @@ def mana(t):
     x += ('<div class=abs style="left:%dpx;top:430px;width:300px;height:24px;border:2px solid #000;border-radius:3px;background:#0a1024"><div style="width:%.1f%%;height:100%%;background:url(mana.png) 0/296px 100%%"></div></div>'
           % (CX - 150, full * 100))
     say = "Cast once" if t < 1.7 and t >= cast else "Pressed again: no mana lost" if runs and t < 4.6 else "" if runs else "Now it lights up: press"
-    return card("Save your mana", "Your Seal's button counts down. Until the last seconds its key casts nothing.",
-                "Paladin, WoW Forever. Tick the lock and give the Seal a key: a mouse click always casts.",
+    return card("Paladins: save your mana", "Your Seal's button counts down. Until the last seconds its key casts nothing.",
+                "WoW Forever. Tick the lock and give the Seal a key: a mouse click always casts.",
                 scene="bg_forest.jpg", light=.8, art=x + '<div class="abs lab" style="left:%dpx;top:366px;width:520px;text-align:center;font-size:31px">%s</div>' % (CX - 260, say), note=NOTE)
 
 

@@ -83,11 +83,11 @@ For paladins: one frame for all Seals. It shows the Seal that is on you and coun
 When it ends, the frame goes with a star, a burst, by shrinking, by dropping or softly. You choose which, for every frame
 with a buff's icon in it.
 
-## Save your mana
+## Paladins: save your mana
 
-![Save your mana](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/17_mana.gif)
+![Paladins: save your mana](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/17_mana.gif)
 
-For paladins: a Seal cast again while it is still on costs its mana for nothing. So the Seal's button counts down, like a
+A Seal cast again while it is still on costs its mana for nothing. So the Seal's button counts down, like a
 spell on cooldown, and lights up when it is time to press again: 3, 5 or 10 seconds before the end, as you choose. In a
 fight too.
 
@@ -350,9 +350,9 @@ sekmesinde **Açık Mühür (Seal)** kutusunu işaretleyin, sonra çerçeveyi Ed
 Mühür bitince çerçeve yıldızla, patlayarak, küçülerek, düşerek ya da solarak gider. Hangisi olacağını, içinde buff ikonu olan
 her çerçeve için siz seçersiniz.
 
-### Mananız boşa gitmesin
+### Paladin'ler: mananız boşa gitmesin
 
-Paladin'ler için: mühür (Seal) hâlâ açıkken yeniden atılırsa manası boşa gider. Bu yüzden mührün düğmesi, bekleme süresindeki
+Mühür (Seal) hâlâ açıkken yeniden atılırsa manası boşa gider. Bu yüzden mührün düğmesi, bekleme süresindeki
 bir büyü gibi geriye sayar ve yeniden basma zamanı gelince parlar: bitimine 3, 5 ya da 10 saniye kala, siz seçersiniz. Savaşta da.
 
 - **Bütün mühürlerde ve bütün rütbelerde çalışır:** Righteousness, Crusader, Command, Fury, Justice, Light ve Wisdom.

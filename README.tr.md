@@ -82,7 +82,7 @@ Sürüm 0.3.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 <p align="center"><img src="media/gallery/15_seal.jpg" alt="Açık mühür, çerçevede saniyesiyle"></p>
 
-<p align="center"><img src="media/gallery/17_mana.gif" alt="Mananız boşa gitmesin: mührün düğmesi geriye sayar, son saniyelere kadar tuşu bir şey atmaz, sonra parlar"></p>
+<p align="center"><img src="media/gallery/17_mana.gif" alt="Paladin'ler, mananız boşa gitmesin: mührün düğmesi geriye sayar, son saniyelere kadar tuşu bir şey atmaz, sonra parlar"></p>
 
 <p align="center"><img src="media/gallery/18_seals.jpg" alt="Bütün mühürlerde çalışır: Büyüler sekmesindeki ayarları"></p>
 
