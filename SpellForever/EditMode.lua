@@ -325,6 +325,36 @@ local function endEffect(lib)
 	}
 end
 
+-- Which of the game's frames is around the icon, for this buff alone
+local function frameArt(lib, box)
+	local raw, values = ns.RULE_BY_ID[box.id], {}
+	for _, rule in ipairs(raw and {} or ns.Core.db().customRules or {}) do
+		if rule.id == box.id then raw = rule end
+	end
+	local home = raw and ns.ART_BY_ID[raw.art] and ns.ART_BY_ID[raw.art].icon and raw.art or "icon_light"
+	for _, st in ipairs(ns.ART_STYLES) do
+		if st.icon and ns.hasArt(st) then
+			values[#values + 1] = { text = T((L(st.nameTr, st.name):gsub("^[^:]+: ", ""))), value = st.id }
+		end
+	end
+	return {
+		kind = lib.SettingType.Dropdown,
+		name = T(L("Çerçeve", "Frame")),
+		desc = T(L("Simgenin etrafındaki çerçeve, yalnız bu büyü için. Seçince ekrandaki örnekte görürsün.",
+			"The frame around the icon, for this buff alone. Choose one and the example on the screen shows it.")),
+		default = home,
+		values = values,
+		height = 320,
+		get = function() return box.rule.art end,
+		set = function(_, v)
+			if locked() then return end
+			local same = raw ~= nil and raw.art == v
+			ns.Core.setRuleOverride(box.id, "art", not same and v or nil)
+		end,
+		disabled = locked,
+	}
+end
+
 local function groupSettings(lib)
 	local db = ns.Core.db()
 	return { {
@@ -603,8 +633,12 @@ local function addOwnBox(lib, picture)
 	elseif MIRROR[box.side or ""] then
 		settings = { ownSize(lib, box), mirrored(lib, box), lockAll(lib) }
 	elseif not box.side then
-		settings = { ownSize(lib, box), endEffect(lib), lockAll(lib) }
-		if box.rule.kept then table.insert(settings, 3, keptInCombat(lib)) end
+		settings = { ownSize(lib, box), lockAll(lib) }
+		if not picture.row then
+			table.insert(settings, 2, frameArt(lib, box))
+			table.insert(settings, 3, endEffect(lib))
+		end
+		if box.rule.kept then table.insert(settings, 4, keptInCombat(lib)) end
 	end
 	lib:AddFrameSettings(box, settings)
 	if box.bar then
@@ -646,6 +680,7 @@ syncOwn = function()
 	local function want(picture)
 		local box = own[picture.id] or addOwnBox(lem, picture)
 		box.rule, box.nth, box.bar, box.follow, box.wanted = picture.rule, picture.nth, picture.bar, picture.follow, true
+		box.w, box.h = picture.w or 236, picture.h or 118
 		placeOwnBox(box)
 	end
 	if lem:IsInEditMode() and db.enabled ~= false then
@@ -661,6 +696,7 @@ syncOwn = function()
 			end
 			for _, picture in ipairs(ns.Core.ownPictures()) do
 				picture.follow = function(box) ns.Overlay.follow(picture.id, box) end
+				if picture.row then picture.w, picture.h = ns.RUNE_ROW.w, ns.RUNE_ROW.h end
 				want(picture)
 			end
 		end

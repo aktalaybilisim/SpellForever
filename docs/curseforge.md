@@ -18,7 +18,7 @@ bar in the middle of a fight.
 
 ## In short
 
-- **Made for every class.** 49 procs, dodge and parry windows and finishers, from Hot Streak to Overpower.
+- **Made for every class.** 51 procs, dodge and parry windows and finishers, from Hot Streak to Overpower.
 - **Works as soon as you log in.** It knows the procs of your class. There is no list to fill in.
 - **You see the time, not only the proc.** The picture drains, and a number counts the seconds.
 - **Your shield has a bar.** It empties with every hit, and so do bars for wards and other defensives.
@@ -82,6 +82,30 @@ For paladins: one frame for all Seals. It shows the Seal that is on you and coun
 
 When it ends, the frame goes with a star, a burst, by shrinking, by dropping or softly. You choose which, for every frame
 with a buff's icon in it.
+
+## Save your mana
+
+![Save your mana](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/17_mana.gif)
+
+For paladins: a Seal cast again while it is still on costs its mana for nothing. So the Seal's button counts down, like a
+spell on cooldown, and lights up when it is time to press again: 3, 5 or 10 seconds before the end, as you choose. In a
+fight too.
+
+![Works with every Seal: Righteousness, Crusader, Command, Fury, Justice, Light and Wisdom](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/18_seals.jpg)
+
+![Switch Seals at once: only the Seal that is on is locked](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/19_switch.jpg)
+
+- **Works with every Seal,** at every rank: Righteousness, Crusader, Command, Fury, Justice, Light and Wisdom.
+- **The countdown** comes with **Active Seal** on the **Spells** tab. It is on every button of the Seal that is on.
+- **The lock:** tick **Lock the key while the Seal is on**, and until then the key casts nothing. Hold Alt to cast all the
+  same.
+- **Switch whenever you like:** only the Seal that is on is locked. Pressed the wrong one? Any other Seal casts at once.
+- **You click with the mouse?** Then there is no lock, a click always casts. Go by the button: while it counts, leave it; when
+  it lights up, click.
+- **Classic Era** has the countdown and no lock. There a Judgement uses the Seal up: the number goes away and the Seal's button
+  lights up in the fight until a Seal is on again.
+- **Good to know:** the lock is for WoW Forever, off until you tick it, and for keys on the game's own bars, not for mouse
+  clicks or macros. In a fight its time starts with the first move of your mouse after the cast.
 
 ## Come closer, and it makes room
 
@@ -149,7 +173,7 @@ warrior, Eclipse for the druid.
 
 ## All nine classes
 
-![49 procs for all nine classes](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/10_classes.jpg)
+![51 procs for all nine classes](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/10_classes.jpg)
 
 - **Mage:** Hot Streak, Fingers of Frost, frozen target, Missile Barrage, Clearcasting, Wake of Fire, Presence of Mind,
   Wit's End
@@ -162,7 +186,7 @@ warrior, Eclipse for the druid.
 - **Druid:** Eclipse, Omen of Clarity, Nature's Grace, 5 combo points as a cat
 - **Shaman:** Maelstrom Weapon at 5 stacks, Stormstrike, Elemental Focus, Elemental Mastery and Nature's Swiftness, Eye of
   the Storm. Off at first: Flame Shock for Lava Burst
-- **Paladin:** Hammer of Wrath, Infusion of Light, Unsealed Wrath at 3 stacks, Divine Favor, Exorcism on undead and demons
+- **Paladin:** Hammer of Wrath, Infusion of Light, Unsealed Wrath at 3 stacks, Vengeance and Reckoning with their stacks, Divine Favor, Exorcism on undead and demons
 - **Hunter:** Counterattack, Mongoose Bite, Rapid Killing and Quick Shots
 - **Everyone:** Elune's Light, Revelation, Insight. Off at first: Bloodlust and Heroism, Crusader
 
@@ -271,7 +295,7 @@ yok.
 
 ### Kısaca
 
-- **Her sınıf için.** Hot Streak'ten Overpower'a 49 proc, dodge ve parry fırsatı, bitirici vuruş.
+- **Her sınıf için.** Hot Streak'ten Overpower'a 51 proc, dodge ve parry fırsatı, bitirici vuruş.
 - **Oyuna girer girmez çalışır.** Sınıfınızın proc'larını bilir. Doldurulacak bir liste yoktur.
 - **Yalnız proc'u değil, süresini de görürsünüz.** Görsel boşalır, bir sayı saniyeleri sayar.
 - **Kalkanınızın barı var.** Her darbede boşalır; koruma büyülerinin ve öteki savunmaların da kendi barları var.
@@ -325,6 +349,23 @@ sekmesinde **Açık Mühür (Seal)** kutusunu işaretleyin, sonra çerçeveyi Ed
 
 Mühür bitince çerçeve yıldızla, patlayarak, küçülerek, düşerek ya da solarak gider. Hangisi olacağını, içinde buff ikonu olan
 her çerçeve için siz seçersiniz.
+
+### Mananız boşa gitmesin
+
+Paladin'ler için: mühür (Seal) hâlâ açıkken yeniden atılırsa manası boşa gider. Bu yüzden mührün düğmesi, bekleme süresindeki
+bir büyü gibi geriye sayar ve yeniden basma zamanı gelince parlar: bitimine 3, 5 ya da 10 saniye kala, siz seçersiniz. Savaşta da.
+
+- **Bütün mühürlerde ve bütün rütbelerde çalışır:** Righteousness, Crusader, Command, Fury, Justice, Light ve Wisdom.
+- **Geri sayım,** **Büyüler** sekmesindeki **Açık Mühür (Seal)** ile gelir. Açık olan mührün bütün düğmelerinde görünür.
+- **Kilit:** **Mühür açıkken tuşu kilitle** kutusunu işaretleyin, o ana kadar tuş bir şey atmaz. Yine de atmak için Alt'ı basılı
+  tutun.
+- **Mühürler arasında geçiş serbest:** yalnız açık olan mühür kilitlidir. Yanlış mühre mi bastınız? Diğerini hemen atabilirsiniz.
+- **Fareyle mi tıklıyorsunuz?** O zaman kilit yoktur, her tıklama büyüyü atar. Düğmeye bakın: sayarken dokunmayın, parlayınca
+  tıklayın.
+- **Classic Era'da** geri sayım var, kilit yok. Orada Judgement mührü bitirir: sayı gider ve bir mühür yeniden açılana kadar
+  mührün düğmesi savaşta parlar.
+- **Bilmenizde fayda var:** kilit WoW Forever içindir, siz işaretleyene kadar kapalıdır ve oyunun kendi çubuklarındaki tuşlarda
+  çalışır, fareyle tıklamada ve makroda değil. Savaşta süresi, atıştan sonra farenin ilk kıpırtısıyla başlar.
 
 ### Kamera yaklaşınca yer açar
 
@@ -388,7 +429,7 @@ Tutulma.
 - **Druid:** Eclipse, Omen of Clarity, Nature's Grace, kedi formunda 5 combo point
 - **Shaman:** 5 yükte Maelstrom Weapon, Stormstrike, Elemental Focus, Elemental Mastery ve Nature's Swiftness, Eye of the
   Storm. Baştan kapalı: Lava Burst için Flame Shock
-- **Paladin:** Hammer of Wrath, Infusion of Light, 3 yükte Unsealed Wrath, Divine Favor, undead ve demon hedefte Exorcism
+- **Paladin:** Hammer of Wrath, Infusion of Light, 3 yükte Unsealed Wrath, yük sayılarıyla Vengeance ve Reckoning, Divine Favor, undead ve demon hedefte Exorcism
 - **Hunter:** Counterattack, Mongoose Bite, Rapid Killing ve Quick Shots
 - **Herkes:** Elune's Light, Revelation, Insight. Baştan kapalı: Bloodlust ve Heroism, Crusader
 

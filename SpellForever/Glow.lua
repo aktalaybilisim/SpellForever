@@ -27,6 +27,12 @@ local BUTTON_PREFIXES = {
 	{ prefix = "AzeriteActionButton",        count = 60,  optional = true, thirdParty = true, probes = { "AzeriteActionButton1", "AzeriteActionButton13" } },
 }
 
+-- The game's own bars whose keys we know (KeyLock.lua)
+Glow.GAME_BARS = {}
+for _, bar in ipairs(BUTTON_PREFIXES) do
+	if bar.bind then Glow.GAME_BARS[#Glow.GAME_BARS + 1] = bar end
+end
+
 -- Grid-based third-party bars (each bar checks `_G[barPrefix..bar..btnSuffix.."1"]` before looping -> 0 wasted iterations!)
 local BAR_GRIDS = {
 	{ barPrefix = "ElvUI_Bar",      maxBars = 15, btnSuffix = "Button", maxBtns = 12 },
@@ -161,6 +167,21 @@ local function parseMacroTextSpells(body)
 	return (#out > 0) and out or nil
 end
 
+-- Every button made from the game's secure template can be asked for its slot (CalculateAction), and one that has none answers
+-- 1: a spell on another addon's bar then counted as the spell in slot 1 and lit up with it. Only a button with a number of
+-- its own that is not set to do something else has a slot to work out; an "action" attribute is read directly.
+local function worksOutSlot(btn)
+	if not (btn.CalculateAction and btn.GetID) then return false end
+	local ok, id = pcall(btn.GetID, btn)
+	if not ok or isSecret(id) or type(id) ~= "number" or id <= 0 then return false end
+	if not btn.GetAttribute then return true end
+	for _, key in ipairs({ "type", "type1", "*type1" }) do
+		local okT, does = pcall(btn.GetAttribute, btn, key)
+		if okT and not isSecret(does) and type(does) == "string" and does ~= "" then return does == "action" end
+	end
+	return true
+end
+
 local function readActionSlot(btn)
 	if not btn then return nil end
 	-- Prefer _state_action first (LibActionButton / Bartender4 / ElvUI live paged slot)
@@ -168,7 +189,7 @@ local function readActionSlot(btn)
 	if isSecret(slot) or type(slot) ~= "number" then
 		slot = btn.action
 	end
-	if (isSecret(slot) or type(slot) ~= "number") and btn.CalculateAction then
+	if (isSecret(slot) or type(slot) ~= "number") and worksOutSlot(btn) then
 		local ok, v = pcall(btn.CalculateAction, btn)
 		if ok and not isSecret(v) and type(v) == "number" then slot = v end
 	end
@@ -179,6 +200,8 @@ local function readActionSlot(btn)
 	if not isSecret(slot) and type(slot) == "number" and slot > 0 then return slot end
 	return nil
 end
+
+Glow.readActionSlot = readActionSlot
 
 local function readButtonKeybind(btn, bindPrefix, index)
 	if btn then
@@ -729,9 +752,10 @@ function Glow.getDiscoveryStats()
 	return discoveryStats
 end
 
+-- The key of the button to press, and the spell on it
 function Glow.getKeybindForRule(rule, resolvedGlowNames)
 	if not rule then return "" end
-	local fallback = ""
+	local fallback, spell = "", nil
 	local list = matchingButtons(rule, resolvedGlowNames)
 	for i = 1, #list do
 		local info = list[i]
@@ -739,12 +763,12 @@ function Glow.getKeybindForRule(rule, resolvedGlowNames)
 			local btn = info.btn
 			if btn and btn.IsVisible then
 				local okV, vis = pcall(btn.IsVisible, btn)
-				if okV and not isSecret(vis) and vis then return info.keybind end
+				if okV and not isSecret(vis) and vis then return info.keybind, info.spellId end
 			end
-			if fallback == "" then fallback = info.keybind end
+			if fallback == "" then fallback, spell = info.keybind, info.spellId end
 		end
 	end
-	return fallback
+	return fallback, spell
 end
 
 local function hasBlizzAtlas(name)
@@ -795,6 +819,8 @@ local function stepAnts(tex, frameIdx)
 	stepSpriteGrid(tex, frameIdx, 5, 5, ANTS_FRAMES, ANTS_CELL / 256)
 end
 
+ns.Glow.addFlipBook = addFlipBook -- (Data.lua, newCall)
+
 local function ensureGlowFrame(btn)
 	local gf = glowFrames[btn]
 	if gf then return gf end
@@ -816,6 +842,14 @@ local function ensureGlowFrame(btn)
 		gf._procLoopScale = 1.24
 		gf._procLoopNativeAnim = addFlipBook(procLoop, 6, 5, 30, 1.40) ~= nil
 		if not gf._procLoopNativeAnim then stepSpriteGrid(procLoop, 0, 6, 5) end
+		-- The same picture once more as light: the tint alone takes away its bright core
+		local hot = gf:CreateTexture(nil, "OVERLAY", nil, 1)
+		hot:SetAllPoints(procLoop)
+		pcall(hot.SetAtlas, hot, A.procLoopAtlas, false)
+		hot:SetBlendMode("ADD")
+		setDesatSafe(hot, true)
+		if gf._procLoopNativeAnim then addFlipBook(hot, 6, 5, 30, 1.40) else stepSpriteGrid(hot, 0, 6, 5) end
+		gf.procHot = hot
 	else
 		procLoop:SetTexture(A.classicAnts or "Interface\\SpellActivationOverlay\\IconAlertAnts")
 		procLoop:SetBlendMode("BLEND")
@@ -975,6 +1009,7 @@ end
 local function applyStyleVisibility(gf, style)
 	local st = normalizeGlowStyle(style)
 	if st == "ants" then gf.procLoop:Show() else gf.procLoop:Hide() end
+	if gf.procHot then gf.procHot:SetShown(st == "ants") end
 	if st == "pulse" then gf.bagAura:Show() else gf.bagAura:Hide() end
 	if st == "sparkle" then gf.autoRim:Show() else gf.autoRim:Hide() end
 	if st == "brackets" then gf.procAlt:Show() else gf.procAlt:Hide() end
@@ -1171,7 +1206,7 @@ local function syncGlowPosition(gf, btn, isThirdParty)
 	end
 	if gf._lastAlpha ~= r.alpha then
 		gf._lastAlpha = r.alpha
-		if gf.SetAlpha then pcall(gf.SetAlpha, gf, r.alpha) end
+		if gf.SetAlpha then pcall(gf.SetAlpha, gf, gf._quiet and 0 or r.alpha) end
 	end
 	if not gf:IsShown() then gf:Show() end
 	return true, r.bw, r.bh
@@ -1202,6 +1237,8 @@ local function onAnimUpdate(_, elapsed)
 		local gf = entry.frame
 		-- Re-verify button screen rect at ~8 Hz instead of every single render frame (95%+ less CPU & GC!)
 		entry._rectTimer = (entry._rectTimer or 0) + dt
+		local wait = entry.act and entry.act.wait and true or nil -- (the spell cools down: no light until it is ready)
+		if gf._quiet ~= wait then gf._quiet, entry._shown = wait, nil end
 		if entry._shown == nil or entry._rectTimer >= 0.12 then
 			entry._rectTimer = 0
 			entry._shown, entry._w, entry._h = syncGlowPosition(gf, btn, entry.thirdParty)
@@ -1210,22 +1247,27 @@ local function onAnimUpdate(_, elapsed)
 			local w, h = entry._w or 36, entry._h or 36
 			local c = entry.color
 			local r, g, b = c[1] or 1, c[2] or 0.8, c[3] or 0.2
+			local far = entry.act and entry.act.far -- (the target is too far away: Core.lua, markRange)
+			if far then r, g, b = 1, 0.20, 0.14 end
 			local speed = entry.urgent and 3.0 or 1.55
 			local pulse = 0.5 + 0.5 * math.sin(animTime * speed)
 			local style = entry.style
 
 			if style == "ants" then
-				gf.procLoop:SetVertexColor(r, g, b, 0.53 + 0.15 * pulse)
+				local hot = gf.procHot
+				gf.procLoop:SetVertexColor(r, g, b, 0.86 + 0.14 * pulse)
+				if hot then hot:SetVertexColor(r * 0.7 + 0.3, g * 0.7 + 0.3, b * 0.7 + 0.3, far and 0 or 0.35 + 0.35 * pulse) end
 				if not gf._procLoopNativeAnim then
 					local frameIdx = math.floor(animTime * (entry.urgent and 28 or 21))
 					if gf._procLoopIsAnts then stepAnts(gf.procLoop, frameIdx) else stepSpriteGrid(gf.procLoop, frameIdx, 6, 5) end
+					if hot then stepSpriteGrid(hot, frameIdx, 6, 5) end
 				end
 			elseif style == "pulse" then
 				local mul = gf._bagAuraIsAdd and 0.80 or 1.0
-				gf.bagAura:SetVertexColor(r, g, b, (0.33 + 0.28 * pulse) * mul)
+				gf.bagAura:SetVertexColor(r, g, b, (0.60 + 0.40 * pulse) * mul)
 			elseif style == "sparkle" then
 				local mul = gf._autoRimIsAdd and 0.80 or 1.0
-				gf.autoRim:SetVertexColor(r, g, b, (0.36 + 0.23 * pulse) * mul)
+				gf.autoRim:SetVertexColor(r, g, b, (0.70 + 0.30 * pulse) * mul)
 				for i = 1, 4 do
 					local px, py = perimeterPoint(animTime * (entry.urgent and 0.28 or 0.17) + (i - 1) * 0.25, math.max(8, w - 3), math.max(8, h - 3))
 					gf.sparks[i]:ClearAllPoints()
@@ -1236,29 +1278,31 @@ local function onAnimUpdate(_, elapsed)
 				end
 			elseif style == "brackets" then
 				local mul = gf._procAltIsAdd and 0.80 or 1.0
-				gf.procAlt:SetVertexColor(r, g, b, (0.53 + 0.15 * pulse) * mul)
+				gf.procAlt:SetVertexColor(r, g, b, (0.86 + 0.14 * pulse) * mul)
 				if not gf._procAltNativeAnim then
 					stepSpriteGrid(gf.procAlt, math.floor(animTime * (entry.urgent and 28 or 21)), gf._procAltRows or 6, gf._procAltCols or 5)
 				end
 			elseif style == "pixel" then
-				gf.classicAnts:SetVertexColor(r, g, b, 0.56 + 0.14 * pulse)
+				gf.classicAnts:SetVertexColor(r, g, b, 0.86 + 0.14 * pulse)
 				if not gf._classicAntsNativeAnim then
 					stepAnts(gf.classicAnts, math.floor(animTime * (entry.urgent and 30 or 22)))
 				end
 			elseif style == "bar" then
 				local mul = gf._flashIsAdd and 0.80 or 1.0
-				gf.flashTex:SetVertexColor(r, g, b, (0.31 + 0.25 * pulse) * mul)
+				gf.flashTex:SetVertexColor(r, g, b, (0.60 + 0.40 * pulse) * mul)
 			end
 		end
 	end
 end
 
 -- Pooled scratch tables for Glow.apply() (zero hot-path table allocations during combat!)
+local lastResolved -- (for the countdown, below)
 local wantedMap = {}
 local wantedSpecPool = setmetatable({}, { __mode = "k" })
 
 function Glow.apply(activations, settings, resolvedGlowByRule)
 	settings = settings or {}
+	lastResolved = resolvedGlowByRule
 	wipe(wantedMap)
 	local style = normalizeGlowStyle(settings.glowStyle)
 	local allowPips = (settings.glowPips ~= false)
@@ -1267,8 +1311,9 @@ function Glow.apply(activations, settings, resolvedGlowByRule)
 		for i = 1, #activations do
 			local act = activations[i]
 			if act.showGlow then
-				local resolved = resolvedGlowByRule and resolvedGlowByRule[act.id]
-				local list = matchingButtons(act.rule, resolved)
+				local rule = act.glowRule or act.rule
+				local resolved = resolvedGlowByRule and resolvedGlowByRule[rule.id]
+				local list = matchingButtons(rule, resolved)
 				for j = 1, #list do
 					local info = list[j]
 					local btn = info.btn
@@ -1282,6 +1327,7 @@ function Glow.apply(activations, settings, resolvedGlowByRule)
 							wipe(spec.colors)
 						end
 						spec.color = act.color
+						spec.act = act
 						spec.style = style
 						spec.urgent = act.urgent == true
 						spec.thirdParty = info.thirdParty
@@ -1320,6 +1366,7 @@ function Glow.apply(activations, settings, resolvedGlowByRule)
 		if entry then
 			entry.frame = gf
 			entry.color = spec.color
+			entry.act = spec.act
 			entry.style = spec.style
 			entry.urgent = spec.urgent
 			entry.thirdParty = spec.thirdParty
@@ -1331,6 +1378,7 @@ function Glow.apply(activations, settings, resolvedGlowByRule)
 			activeGlows[btn] = {
 				frame = gf,
 				color = spec.color,
+				act = spec.act,
 				style = spec.style,
 				urgent = spec.urgent,
 				thirdParty = spec.thirdParty,
@@ -1365,6 +1413,86 @@ function Glow.clearAll()
 		animRunning = false
 		animFrame:SetScript("OnUpdate", nil)
 	end
+end
+
+-- The countdown on a button, in the look of the game's own cooldown: on the button of the Seal that is on, until it is time to
+-- press it again (Core.lua). The frames are ours and stand over the button, as the glow does.
+local COUNT_LOOK = 0.15 -- (so often: is it still the same button, in the same place)
+local countFrames, countFrame = {}, CreateFrame("Frame")
+local countRule, countStart, countLength
+
+local function newCountFrame()
+	local cd = CreateFrame("Cooldown", nil, ensureGlowRoot(), "CooldownFrameTemplate")
+	cd:EnableMouse(false)
+	cd:SetDrawBling(false)
+	cd:SetDrawEdge(false)
+	cd:SetSwipeColor(0, 0, 0, 0.64)
+	return cd
+end
+
+local function seatCountFrame(cd, info)
+	local r = readButtonRect(info.btn, false, info.thirdParty)
+	if not r or (r.alpha and r.alpha < 0.05) then return false end
+	-- (in the button's own scale, so that the number is as big as on the buttons beside it)
+	local ok, scale = pcall(info.btn.GetEffectiveScale, info.btn)
+	local base = UIParent:GetEffectiveScale()
+	scale = ok and not isSecret(scale) and type(scale) == "number" and scale > 0 and type(base) == "number" and base > 0 and scale / base or 1
+	if cd._px ~= r.px or cd._py ~= r.py or cd._bw ~= r.bw or cd._scale ~= scale or cd._level ~= r.level or cd._strata ~= r.strata then
+		cd._px, cd._py, cd._bw, cd._scale, cd._level, cd._strata = r.px, r.py, r.bw, scale, r.level, r.strata
+		cd:SetScale(scale)
+		cd:ClearAllPoints()
+		cd:SetPoint("CENTER", UIParent, "BOTTOMLEFT", r.px / scale, r.py / scale)
+		cd:SetSize(math.max(1, r.bw / scale - 6), math.max(1, r.bh / scale - 6))
+		pcall(cd.SetFrameStrata, cd, r.strata or "MEDIUM")
+		pcall(cd.SetFrameLevel, cd, math.min(9000, (r.level or 4) + 1))
+	end
+	cd:SetAlpha(r.alpha or 1)
+	return true
+end
+
+local function placeCountdown()
+	local list = countRule and matchingButtons(countRule, lastResolved and lastResolved[countRule.id]) or nil
+	local n = 0
+	for i = 1, list and #list or 0 do
+		local cd = countFrames[n + 1] or newCountFrame()
+		countFrames[n + 1] = cd
+		if seatCountFrame(cd, list[i]) then
+			n = n + 1
+			cd._btn = list[i].btn
+			if cd._start ~= countStart or cd._length ~= countLength then
+				cd._start, cd._length = countStart, countLength
+				-- (the game's own option decides about the number, as it does for every cooldown)
+				cd:SetHideCountdownNumbers(not (GetCVarBool and GetCVarBool("countdownForCooldowns")))
+				cd:SetCooldown(countStart, countLength)
+			end
+			cd:Show()
+		end
+	end
+	for i = n + 1, #countFrames do
+		countFrames[i]._start, countFrames[i]._btn = nil, nil
+		countFrames[i]:Hide()
+	end
+end
+
+local sinceLook = 0
+local function countTick(_, elapsed)
+	sinceLook = sinceLook + elapsed
+	if sinceLook < COUNT_LOOK then return end
+	sinceLook = 0
+	if countRule and GetTime() >= countStart + countLength then Glow.countdown(nil) else placeCountdown() end
+end
+
+-- rule: whose buttons. nil: it is over.
+function Glow.countdown(rule, start, length)
+	countRule, countStart, countLength = rule, start, length
+	countFrame:SetScript("OnUpdate", rule and countTick or nil)
+	placeCountdown()
+end
+
+function Glow.countdowns()
+	local out = {}
+	for _, cd in ipairs(countFrames) do if cd._btn then out[#out + 1] = cd end end
+	return out
 end
 
 function Glow.getActiveCount()

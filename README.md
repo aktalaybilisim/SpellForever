@@ -15,7 +15,7 @@ An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Version 0.2.0. Everything runs inside the game. No external desktop app and no internet connection required.
+Version 0.3.0. Everything runs inside the game. No external desktop app and no internet connection required.
 
 ---
 
@@ -82,6 +82,12 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 
 <p align="center"><img src="media/gallery/15_seal.jpg" alt="The active Seal in a frame with its seconds"></p>
 
+<p align="center"><img src="media/gallery/17_mana.gif" alt="Save your mana: the Seal's button counts down, its key casts nothing until the last seconds, then it lights up"></p>
+
+<p align="center"><img src="media/gallery/18_seals.jpg" alt="Works with every Seal: its settings on the Spells tab"></p>
+
+<p align="center"><img src="media/gallery/19_switch.jpg" alt="Switch Seals at once: only the Seal that is on is locked"></p>
+
 <p align="center"><img src="media/gallery/16_camera.jpg" alt="Pictures and bars that follow the camera"></p>
 
 ### 110 Pictures: the Game's Proc Art, Frames for the Buff's Own Icon, and Our Own
@@ -145,7 +151,7 @@ Keep track of your cursor in raids, dungeons, and PvP with **14 selectable curso
 
 ## Supported Classes & Spells
 
-Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic Era 1.15** (49 verified real procs & active crit/synergy windows, zero dead expansion bloat):
+Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic Era 1.15** (51 verified real procs & active crit/synergy windows, zero dead expansion bloat):
 
 | Class | Verified WoW Forever / Classic Era Procs, Synergies, Reactives & Executes |
 |---|---|
@@ -156,9 +162,9 @@ Every built-in rule is audited strictly for **WoW Forever 1.60** and **Classic E
 | **Priest (4)** | Searing Light / Holy Purpose (`1284536`), Inner Focus (`14751`), Blackout target stun (`15269`), Focused Casting / Martyrdom (`27828`/`14743`) |
 | **Druid (4)** | Eclipse Starfire (`408255`), Clearcasting / Omen of Clarity (`16870`), Nature's Grace (`16886`), 5 Combo Points Cat (`22568`) |
 | **Shaman (6)** | Maelstrom Weapon 5 stacks (`408505`), Stormstrike target debuff (+20% Nature, `17364`), Flame Shock -> Lava Burst (opt-in), Elemental Mastery / Nature's Swiftness (`16166`/`16188`), Elemental Focus Clearcasting (`16246`), Eye of the Storm (`29063`) |
-| **Paladin (5 + Seal)** | Hammer of Wrath (`<20%`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3-stack Echo (`1311703`/`1311701`/`1311704`/`1311705`), Divine Favor (`20216`), Exorcism (Undead/Demon). *Active Seal* (off until you tick it): whichever Seal is on you, its icon in a frame with its seconds |
+| **Paladin (7 + Seal)** | Hammer of Wrath (`<20%`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3-stack Echo (`1311703`/`1311701`/`1311704`/`1311705`), Vengeance (`20050`, up to 5 stacks), Reckoning (`1326084`, up to 4 extra attacks), Divine Favor (`20216`), Exorcism (Undead/Demon). *Active Seal* (off until you tick it): whichever Seal is on you, its icon in a frame with its seconds |
 | **Hunter (3)** | Counterattack (5s parry window), Mongoose Bite (dodge / Expose Prey), Rapid Killing / Quick Shots (`415407`/`6150`) |
-| **All / Enchants (5+)** | Elune's Light (`460001`), Revelation Weapon Enchant (`1248808`+), Insight Weapon Enchant (`1299796`), Bloodlust / Heroism (`2825`/`32182`), Holy Strength Crusader (`20007`), plus unlimited 1-click Live Buff Catcher & custom rules |
+| **All / Enchants (5+)** | Elune's Light (`460001`), Revelation Weapon Enchant (`1248808`+), Insight Weapon Enchant (`1299796`), Bloodlust / Heroism (`2825`/`32182`), Crusader and the Grand weapon enchants (`20007`, `1231124`+), one frame per weapon, plus unlimited 1-click Live Buff Catcher & custom rules |
 
 ---
 

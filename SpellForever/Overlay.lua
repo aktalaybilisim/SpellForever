@@ -49,6 +49,8 @@ local F_STRIP_T   = makeFont("SpellForeverStripTimer", 14, 1, 1, 1, "OUTLINE", N
 local F_STRIP_K   = makeFont("SpellForeverStripKey", 9, 0.92, 0.97, 1, "OUTLINE", FONT, 1, -1)
 local F_STRIP_S   = makeFont("SpellForeverStripStack", 10, 1, 0.88, 0.20, "OUTLINE", NUM_FONT, 1, -1)
 
+local capSize, capSizeBig = 24, 38 -- the little button behind a key: beside a countdown, and where there is none
+
 local function applyTimerFonts(settings)
 	local s = settings or currentSettings
 	local _, grow = P.overlaySize(s)
@@ -58,6 +60,7 @@ local function applyTimerFonts(settings)
 	F_TIMER_URG:SetFont(NUM_FONT, px(sz + 3), "THICKOUTLINE")
 	F_STACK:SetFont(NUM_FONT, px(math.max(12, math.floor(sz * 0.68 + 0.5))), "THICKOUTLINE")
 	F_KEY:SetFont(NUM_FONT, px(math.max(10, math.floor(sz * 0.55 + 0.5))), "OUTLINE")
+	capSize, capSizeBig = px(sz * 1.1), px(sz * 1.75)
 	F_HINT:SetFont(FONT, px(12), "OUTLINE")
 	return px(sz)
 end
@@ -79,6 +82,9 @@ local SLOT_KEYS = {
 	"LEFT_3", "RIGHT_3",
 	"TOP_1", "TOP_2",
 	"BOTTOM_1", "BOTTOM_2",
+	-- (rule.quiet: Parser.quietPlace)
+	"LEFT_Q1", "RIGHT_Q1", "LEFT_Q2", "RIGHT_Q2",
+	"TOP_Q1", "TOP_Q2", "BOTTOM_Q1", "BOTTOM_Q2",
 }
 -- Alternate BOTH-pair badge sides across layers so concurrent side procs never collide:
 --   Layer 1 -> LEFT_1,  Layer 2 -> RIGHT_2,  Layer 3 -> LEFT_3
@@ -87,6 +93,8 @@ local RENDER_ORDER = {
 	"TOP_1", "TOP_2",
 	"BOTTOM_1", "BOTTOM_2",
 	"RIGHT_1", "LEFT_2", "RIGHT_3",
+	"LEFT_Q1", "LEFT_Q2", "RIGHT_Q1", "RIGHT_Q2",
+	"TOP_Q1", "TOP_Q2", "BOTTOM_Q1", "BOTTOM_Q2",
 }
 
 local function slotKind(slotKey)
@@ -120,6 +128,7 @@ local function createSlotFrame(slotKey, own)
 	f.own = own
 	f.side = side
 	f.layer = layer
+	f.quiet = slotKey:find("_Q", 1, true) ~= nil
 	f:SetSize(isHoriz and 244 or 122, isHoriz and 122 or 244)
 
 	-- Faint full-length silhouette behind the draining active energy arc (visible during timed drain)
@@ -204,6 +213,47 @@ local function createSlotFrame(slotKey, own)
 	key:SetFontObject(F_KEY)
 	badge.key = key
 
+	-- The action button it is bound to, small: the game's frame with the spell in it, so that the key does not read as a
+	-- number of seconds. A client without the frame has the key in brackets.
+	local atlases = _G.C_Texture
+	local function has(name) return atlases and atlases.GetAtlasInfo and atlases.GetAtlasInfo(name) and name end
+	local rim = has("UI-HUD-ActionBar-IconFrame-c60") or has("UI-HUD-ActionBar-IconFrame")
+	if rim then
+		local cap = badge:CreateTexture(nil, "ARTWORK", nil, 2)
+		cap:SetAtlas(rim, false)
+		cap:Hide()
+		local icon = badge:CreateTexture(nil, "ARTWORK", nil, 1)
+		icon:SetPoint("TOPLEFT", cap, "TOPLEFT", 1, -1)
+		icon:SetPoint("BOTTOMRIGHT", cap, "BOTTOMRIGHT", -1, 1)
+		icon:SetTexCoord(0.10, 0.90, 0.10, 0.90)
+		icon:Hide()
+		-- (the frame's corners are cut off: the game's own mask cuts the icon with them)
+		if badge.CreateMaskTexture and icon.AddMaskTexture and has("UI-HUD-ActionBar-IconFrame-Mask") then
+			local mask = badge:CreateMaskTexture()
+			mask:SetAtlas("UI-HUD-ActionBar-IconFrame-Mask", false)
+			mask:SetPoint("CENTER", cap, "CENTER", 0, 0)
+			icon:AddMaskTexture(mask)
+			badge.capMask = mask
+		end
+		badge.cap, badge.capIcon = cap, icon
+		-- Its cooldown, with the game's own number: in a fight only the game knows the seconds
+		local okCd, cd = pcall(ns.newIconSwipe, badge)
+		if okCd and cd then
+			cd:SetReverse(false)
+			cd:SetDrawEdge(false)
+			cd:SetHideCountdownNumbers(false)
+			cd:SetPoint("TOPLEFT", cap, "TOPLEFT", 3, -3)
+			cd:SetPoint("BOTTOMRIGHT", cap, "BOTTOMRIGHT", -3, 3)
+			cd:Hide()
+			badge.capWait = cd
+			local above = CreateFrame("Frame", nil, badge) -- (the key is not under the shadow)
+			above:EnableMouse(false)
+			above:SetAllPoints(badge)
+			above:SetFrameLevel(cd:GetFrameLevel() + 2)
+			key:SetParent(above)
+		end
+	end
+
 	local hint = badge:CreateFontString(nil, "OVERLAY")
 	hint:SetFontObject(F_HINT)
 	badge.hint = hint
@@ -214,20 +264,82 @@ local function createSlotFrame(slotKey, own)
 	return f
 end
 
--- Stacks, key and stance hint: around the countdown, or around the badge's middle when there is none
-local function layoutLabels(badge, hasTimer)
+-- Stacks, key and stance hint: around the countdown, or around the badge's middle when there is none. A key that stands
+-- alone there (`keyAlone`) is as big as a countdown.
+local function layoutLabels(badge, hasTimer, keyAlone)
 	local stack, key, hint, g = badge.stack, badge.key, badge.hint, textGrow
+	badge.hasTimer, badge.keyAlone = hasTimer, keyAlone
 	stack:ClearAllPoints()
 	key:ClearAllPoints()
 	hint:ClearAllPoints()
+	local cap = badge.cap
+	if cap then
+		local size, on = keyAlone and capSizeBig or capSize, (key:GetText() or "") ~= ""
+		key:SetFontObject(keyAlone and F_TIMER or F_KEY)
+		if keyAlone and (key:GetStringWidth() or 0) > size - 6 then key:SetFontObject(F_STACK) end -- (a long one, SF10)
+		cap:SetSize(size, size)
+		if badge.capMask then badge.capMask:SetSize(size * 64 / 45, size * 64 / 45) end -- (its hole is 45 of 64)
+		cap:SetShown(on)
+		badge.capIcon:SetShown(on)
+		cap:ClearAllPoints()
+		key:SetPoint("CENTER", cap, "CENTER", 0, 0)
+	else
+		key:SetFontObject(keyAlone and F_TIMER or F_KEY)
+	end
+	local at, gap = cap or key, cap and 12 or 4 -- (what stands in its place)
+	badge.timerBg:ClearAllPoints()
+	badge.timerBg:SetPoint("TOPLEFT", badge.timer, "TOPLEFT", -10 * g, 4 * g)
+	badge.timerBg:SetPoint("BOTTOMRIGHT", badge.timer, "BOTTOMRIGHT", 10 * g, -4 * g)
 	if hasTimer then
 		stack:SetPoint("BOTTOM", badge.timer, "TOP", 0, 2 * g)
-		key:SetPoint("LEFT", badge.timer, "RIGHT", 4 * g, 0)
+		at:SetPoint("LEFT", badge.timer, "RIGHT", gap * g, 0)
 		hint:SetPoint("TOP", badge.timer, "BOTTOM", 0, -2 * g)
+	elseif keyAlone then
+		stack:SetPoint("BOTTOM", at, "TOP", 0, 2 * g)
+		at:SetPoint("CENTER", badge, "CENTER", 0, 0)
+		hint:SetPoint("TOP", at, "BOTTOM", 0, -2 * g)
 	else
 		stack:SetPoint("BOTTOM", badge, "CENTER", 0, 2 * g)
-		key:SetPoint("CENTER", badge, "CENTER", 0, 0)
+		at:SetPoint("CENTER", badge, "CENTER", 0, 0)
 		hint:SetPoint("TOP", badge, "CENTER", 0, -8 * g)
+	end
+end
+
+-- The spell cools down (`id`, else nil): the little button is grey under the game's countdown and the key goes into its
+-- corner, as on the action bar
+local function showWait(badge, id)
+	local cd, key = badge.capWait, badge.key
+	if not cd then return end
+	local run = id and ns.cooldownRun or 0
+	if badge.waitId == id and badge.waitRun == run then return end
+	local was = badge.waitId
+	badge.waitId, badge.waitRun = id, run
+	if id and badge.cap:IsShown() then
+		local set = false
+		if C_Spell and C_Spell.GetSpellCooldownDuration and cd.SetCooldownFromDurationObject then
+			local ok, left = pcall(C_Spell.GetSpellCooldownDuration, id, true) -- (true: without the global one)
+			set = ok and left ~= nil and pcall(cd.SetCooldownFromDurationObject, cd, left)
+		end
+		if not set and C_Spell and C_Spell.GetSpellCooldown then
+			local ok, info = pcall(C_Spell.GetSpellCooldown, id)
+			set = ok and type(info) == "table" and pcall(cd.SetCooldown, cd, info.startTime, info.duration)
+		elseif not set and _G.GetSpellCooldown then
+			local ok, start, length = pcall(_G.GetSpellCooldown, id)
+			set = ok and pcall(cd.SetCooldown, cd, start, length)
+		end
+		local number = cd.GetCountdownFontString and cd:GetCountdownFontString()
+		if number then number:SetFontObject(badge.keyAlone and F_TIMER or F_KEY) end
+		cd:SetShown(set and true or false)
+		badge.capIcon:SetDesaturated(true)
+		key:SetFontObject(F_KEY)
+		key:ClearAllPoints()
+		key:SetPoint("TOPRIGHT", badge.cap, "TOPRIGHT", -1, 1)
+		key:SetShown(badge.keyAlone and true or false) -- (no room for both on the small one)
+	else
+		cd:Hide()
+		badge.capIcon:SetDesaturated(false)
+		key:Show()
+		if was then layoutLabels(badge, badge.hasTimer, badge.keyAlone) end
 	end
 end
 
@@ -237,7 +349,9 @@ local function layoutBadge(f)
 	local out = (f.layer >= 2) and 12 * g or 0
 	badge:SetSize(120 * g, 28 * g)
 	badge:ClearAllPoints()
-	if side == "LEFT" then
+	if f.quiet then
+		badge:SetPoint("TOP", f, "BOTTOM", 0, 14 * g)
+	elseif side == "LEFT" then
 		badge:SetPoint("TOP", f, "BOTTOM", -out, 14 * g)
 	elseif side == "RIGHT" then
 		badge:SetPoint("TOP", f, "BOTTOM", out, 14 * g)
@@ -246,10 +360,8 @@ local function layoutBadge(f)
 	else
 		badge:SetPoint("TOP", f, "BOTTOM", 0, 18 * g)
 	end
-	badge.timerBg:ClearAllPoints()
-	badge.timerBg:SetPoint("TOPLEFT", badge.timer, "TOPLEFT", -10 * g, 4 * g)
-	badge.timerBg:SetPoint("BOTTOMRIGHT", badge.timer, "BOTTOMRIGHT", 10 * g, -4 * g)
-	layoutLabels(badge, not f.own)
+	if badge.hasTimer == nil then badge.hasTimer = not f.own end
+	layoutLabels(badge, badge.hasTimer, badge.keyAlone)
 end
 
 local function placeGroup(x, y)
@@ -261,7 +373,9 @@ end
 -- Where Parser.ownPlace says. One that was never moved hangs from the group, and goes with it while it is dragged.
 local function placeOwn(f)
 	local s = currentSettings
-	local x, y, size, placed = P.ownPlace(s, f.own, f.side, ns.Core.ownRank(f.own))
+	local id = f.twinOf or f.own
+	local x, y, size, placed = P.ownPlace(s, id, f.side, ns.Core.ownRank(id))
+	if f.twinOf then x = P.twinPlace(s, x, size) end
 	local w, h = math.floor(236 * size + 0.5), math.floor(118 * size + 0.5)
 	f:SetSize(w, h)
 	f.baseW, f.baseH = w, h
@@ -312,10 +426,11 @@ local function writeTimer(f, rem, urgent, on)
 	return text
 end
 
-local function ownFrame(id, side)
+local function ownFrame(id, side, twinOf)
 	local f = ownFrames[id]
 	if not f then
 		f = createSlotFrame("TOP_1", id)
+		f.twinOf = twinOf
 		ownFrames[id], slotFrames[id] = f, f
 		f.side = nil
 	end
@@ -350,6 +465,16 @@ local function placeSide(side, frame, x, y, scale)
 		f:ClearAllPoints()
 		f:SetPoint("CENTER", frame, "CENTER", x + (upright and away or 0), y + (upright and 0 or away))
 		f.badge:SetScale(scale / P.overlaySize(currentSettings)) -- (its texts have the group's size)
+	end
+	for k = 1, 2 do
+		local f = slotFrames[side .. "_Q" .. k]
+		local homeX, homeY = P.picturePlace(currentSettings, side)
+		local qx, qy, w, h = P.quietPlace(side, homeX, homeY, scale, k - 1)
+		f:SetSize(w, h)
+		f.baseW, f.baseH = w, h
+		f:ClearAllPoints()
+		f:SetPoint("CENTER", frame, "CENTER", x + qx - homeX, y + qy - homeY)
+		f.badge:SetScale(scale / P.overlaySize(currentSettings))
 	end
 end
 
@@ -694,20 +819,36 @@ local function onOverlayUpdate(_, elapsed)
 			else
 				if f.tex.SetDesaturated then f.tex:SetDesaturated(false) end
 				local speed = act.urgent and 3.8 or 1.55
-				local pulse = 0.90 + 0.10 * math.sin(animTime * speed)
+				local pulse = f.pressAgain and 0.90 or 0.90 + 0.10 * math.sin(animTime * speed)
 				local fadeIn = math.max(0.20, math.min(1.0, age / 0.30))
 				local stackBoost = (act.stacks and act.stacks > 1) and math.min(0.14, (act.stacks - 1) * 0.05) or 0
 				local alpha = math.min(1.0, (baseAlpha + stackBoost) * pulse * fadeIn)
 				-- Preserve full multi-color native/hand-painted art (1, 1, 1) with silky breathing shimmer
-				f.tex:SetVertexColor(1, 1, 1, alpha)
-				f.ghostTex:SetVertexColor(1, 1, 1, alpha * 0.22)
+				-- Too far from the target: red and faint, like the game's button (Core.lua, markRange)
+				local far = f.far or 0
+				if act.far then far = math.min(1, far + (elapsed or 0) * 6) else far = math.max(0, far - (elapsed or 0) * 6) end
+				f.far = far
+				alpha = alpha * (1 - 0.40 * far)
+				-- The spell cools down: the picture steps back until it is ready
+				local wait = f.wait or 0
+				if act.wait then wait = math.min(1, wait + (elapsed or 0) * 5) else wait = math.max(0, wait - (elapsed or 0) * 8) end
+				f.wait = wait
+				alpha = alpha * (1 - 0.82 * wait)
+				showWait(f.badge, act.wait)
+				f.tex:SetVertexColor(1, 1 - 0.72 * far, 1 - 0.76 * far, alpha)
+				f.ghostTex:SetVertexColor(1, 1 - 0.72 * far, 1 - 0.76 * far, alpha * 0.22)
+				if f.badge.cap then f.badge.capIcon:SetVertexColor(1, 1 - 0.72 * far, 1 - 0.76 * far) end
 				if f.buffIcon then f.buffIcon:SetAlpha(alpha) end
-				f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.86) * 0.36 * fadeIn))
+				f.pulseTex:SetVertexColor(1, 0.98, 0.94, math.max(0, (pulse - 0.86) * 0.36 * fadeIn * (1 - far) * (1 - wait)))
 			end
+
+			-- A buff you keep up: calm while there is time, and lit when it is time to press it again
+			local again = f.pressAgain ~= nil and rem > 0 and rem <= f.pressAgain
+			if f.call then f.call:SetShown(again) end
 
 			-- The game's cooldown shadow over the icon
 			if f.swipe then
-				local on = useDrain and not noTimer and act.duration and act.duration > 0 and rem > 0
+				local on = useDrain and not noTimer and not f.quiet and act.duration and act.duration > 0 and rem > 0
 				local ends = on and (act._expires or "still") or false
 				if f._swipeEnd ~= ends then
 					f._swipeEnd = ends
@@ -720,8 +861,8 @@ local function onOverlayUpdate(_, elapsed)
 			end
 
 			-- Live countdown tick between events (works even when duration == 0!)
-			if f.badge:IsShown() and (not noTimer) and act._expires then
-				if s.showTimer ~= false then writeTimer(f, rem, act.urgent, true) end
+			if f.badge:IsShown() and (not noTimer) and (not f.quiet) and act._expires then
+				if s.showTimer ~= false then writeTimer(f, rem, act.urgent or again, true) end
 			end
 		end
 	end
@@ -843,6 +984,8 @@ function Overlay.follow(id, box)
 	elseif ownFrames[id] then
 		ownFrames[id]:ClearAllPoints()
 		ownFrames[id]:SetPoint("CENTER", box, "CENTER", 0, 0)
+		local twin = ownFrames[id .. "#2"]
+		if twin then gone(twin) end -- (it is on the other side again when the box is let go)
 	end
 end
 
@@ -855,7 +998,29 @@ local function showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 	f.tex:SetTexture(texPath)
 	f.pulseTex:SetTexture(texPath)
 	f.tex:SetVertexColor(1, 1, 1, currentSettings.overlayAlpha or 0.88)
-	if f.own then f.buffIcon:SetTexture(act.icon or "Interface\\Icons\\INV_Misc_QuestionMark") end
+	if f.own then
+		-- A row of runes: no picture, no icon, no text
+		local row = ns.isRuneRow(act.art, f.side)
+		f.quiet, f.ending.upright = row, not row
+		f.buffIcon:SetTexture(not row and (act.icon or "Interface\\Icons\\INV_Misc_QuestionMark") or nil)
+		local kept = ns.RULE_BY_ID[act.id] and ns.RULE_BY_ID[act.id].kept
+		if not kept then f:SetFrameStrata(row and "MEDIUM" or ns.ICON_FRAME_STRATA) end
+		if row then
+			f.runes = f.runes or ns.newRuneRow(f)
+			local rule = act.rule or ns.RULE_BY_ID[act.id]
+			f.runes.bar:SetMinMaxValues(0, ns.placeRuneRow(f.runes, f.baseW, rule and rule.maxStacks))
+			f.runes.bar:SetValue(act.rule and math.max(1, act.stacks or 0) or 3) -- (an example of Edit Mode: three)
+			f.runes:SetAlpha(currentSettings.overlayAlpha or 0.88)
+		end
+		if f.runes then f.runes:SetShown(row) end
+		local again = not row and act.rule and act.rule.pressAgain
+		if again then
+			f.call = f.call or ns.newCall(f)
+			ns.placeCall(f.call, texPath, f.baseW, f.baseH, again, act.rule.estDuration)
+		end
+		f.pressAgain = again or nil
+		if f.call then f.call:SetShown(false) end -- (the countdown shows it)
+	end
 
 	-- Key pop-in age by act.id (not slotKey) so shifting LEFT_2 -> LEFT_1 never dips an already-active proc to 20% opacity!
 	if not slotBirth[act.id] then
@@ -867,11 +1032,11 @@ local function showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 	local skipDimRight = (act.rule and act.rule.splitByStacks == true and act.at == "BOTH" and f.side == "RIGHT")
 	if (not badgedRule[act.id]) and (not skipDimRight) then
 		badgedRule[act.id] = true
-		local noTimer = (act.rule and act.rule.noTimer == true)
+		local noTimer = f.quiet or (act.rule and act.rule.noTimer == true)
 		local tStr = writeTimer(f, act.remaining, act.urgent, currentSettings.showTimer ~= false and not noTimer)
 
 		local stStr = ""
-		if currentSettings.showStacks ~= false and act.stacks and act.stacks > 0 then
+		if currentSettings.showStacks ~= false and act.stacks and act.stacks > 0 and not (f.own and f.quiet) then
 			if act.maxStacks and act.maxStacks > 1 then
 				stStr = format("%d/%d", act.stacks, act.maxStacks)
 			elseif act.stacks > 1 then
@@ -880,8 +1045,12 @@ local function showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 		end
 		f.badge.stack:SetText(stStr)
 
-		local kb = (currentSettings.showKeybind ~= false and keybindFn) and keybindFn(act) or ""
-		local kbStr = kb ~= "" and ("[" .. kb .. "]") or ""
+		local kb, toPress
+		if currentSettings.showKeybind ~= false and keybindFn and not f.quiet then kb, toPress = keybindFn(act) end
+		kb = kb or ""
+		if f.badge.cap then f.badge.capIcon:SetTexture(toPress or act.icon or "Interface\\Icons\\INV_Misc_QuestionMark") end
+		local keyAlone = kb ~= "" and tStr == "" and not f.own
+		local kbStr = kb ~= "" and not f.badge.cap and ("[" .. kb .. "]") or kb
 		f.badge.key:SetText(kbStr)
 
 		local hint = act.stanceHint and T(ns.isTr() and (act.stanceHintTr or act.stanceHint) or act.stanceHint) or ""
@@ -889,12 +1058,15 @@ local function showPicture(slotKey, f, act, now, keybindFn, badgedRule)
 		f.badge.hint:SetText(hintStr)
 
 		-- Re-anchor badge sub-labels cleanly when timer is hidden or has no duration (Execute, Combo Points, etc.)
-		layoutLabels(f.badge, tStr ~= "" and not f.own)
+		layoutLabels(f.badge, tStr ~= "" and not f.own, keyAlone)
+		f.badge.waitRun = nil
+		showWait(f.badge, act.wait)
 		f.badge:SetShown(tStr ~= "" or stStr ~= "" or kbStr ~= "" or hintStr ~= "")
 	else
 		f.badge:Hide()
 	end
 	stay(f)
+	if f.actId ~= act.id or not f:IsShown() then f.far, f.wait = act.far and 1 or 0, act.wait and 1 or 0 end -- (no change of colour as it comes)
 	f.actId, f.example = act.id, examplesNow
 	f:Show()
 end
@@ -958,7 +1130,15 @@ function Overlay.render(activations, settings, keybindFn, isTestMode, examples)
 			local act = pictures[i]
 			if act.showOverlay and ns.isIconFrame(act.art, act.position) then
 				anyVisual = true
-				showPicture(act.id, ownFrame(act.id, act.position), act, now, keybindFn, badgedRule)
+				for n, one in ipairs(act.each or { act }) do
+					local id = n == 1 and act.id or act.id .. "#2"
+					if one ~= act then -- (one of two, with a time of its own)
+						one.id = id
+						one._expires = not act.frozen and (one.remaining or 0) > 0 and now + one.remaining or nil
+						setmetatable(one, { __index = act })
+					end
+					showPicture(id, ownFrame(id, act.position, n > 1 and act.id or nil), one, now, keybindFn, badgedRule)
+				end
 			end
 		end
 		hideOwnFrames()

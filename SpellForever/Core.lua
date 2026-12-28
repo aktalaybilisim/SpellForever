@@ -463,17 +463,19 @@ end
 
 local CDM_VIEWERS = { "BuffIconCooldownViewer", "BuffBarCooldownViewer" }
 
+-- The rule of a spell, and whether only the name matched: then the game's aura buttons, which go by ID, do not know it
 local function matchRuleBySpellId(sid)
 	if type(sid) ~= "number" or sid <= 0 then return nil, false end
+	local function has(ids)
+		for i = 1, type(ids) == "table" and #ids or 0 do
+			if ids[i] == sid then return true end
+		end
+	end
 	local function checkExact(list)
 		if type(list) ~= "table" then return nil end
 		for _, r in ipairs(list) do
 			if r.class == playerClass or r.class == "ALL" or r.custom then
-				if type(r.spellIds) == "table" then
-					for _, id in ipairs(r.spellIds) do
-						if id == sid then return r.id end
-					end
-				end
+				if has(r.spellIds) or has(r.talentIds) then return r.id end
 			end
 		end
 		return nil
@@ -523,10 +525,12 @@ local function ruleForCooldownID(cooldownID)
 			end
 			if #ids > 0 then
 				canCacheMiss = true
+				-- (a talent often has the name of its buff and comes first: an ID that matches goes before a name)
 				for _, id in ipairs(ids) do
 					if not safeSpellName(id) then canCacheMiss = false end
-					matched, unknown = matchRuleBySpellId(id)
-					if matched then break end
+					local rule, byName = matchRuleBySpellId(id)
+					if rule and (not matched or not byName) then matched, unknown = rule, byName end
+					if matched and not unknown then break end
 				end
 			end
 		end
@@ -892,6 +896,7 @@ function Core.rebuildNameCache()
 	local function indexList(list)
 		for _, r in ipairs(list) do
 			indexRule(r)
+			for _, one in ipairs(r.againRules or {}) do indexRule(one) end
 			if r.class == playerClass or r.class == "ALL" or not r.class then
 				if r.trigger == "execute" then hasExecuteRule = true end
 				if r.trigger == "combo_points" then usesComboPoints = true end
@@ -998,10 +1003,11 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- State Snapshot & Evaluation
 
--- Goes through a rule's spells (IDs or names) until one can be cast; the last three are what was found so far
-local function readUsability(list, offCd, usable, castable)
+-- Goes through a rule's spells (IDs or names) until one can be cast; the next three are what was found so
+-- far. `waits`: the alert stays while the spell cools down.
+local function readUsability(list, offCd, usable, castable, waits)
 	for i = 1, #list do
-		if safeIsSpellOffCooldown(list[i]) then
+		if waits or safeIsSpellOffCooldown(list[i]) then
 			offCd = true
 			local u, c = safeIsSpellUsable(list[i])
 			usable = usable or u
@@ -1010,6 +1016,95 @@ local function readUsability(list, offCd, usable, castable)
 		end
 	end
 	return offCd, usable, castable
+end
+
+-- An alert that says "press this on your target" turns red while the target is too far away, as the game's button does. No
+-- event tells of the distance, so it is asked for while such an alert is on. `act.far` is read by the pictures and the
+-- button glow as they draw. `act.wait` is the spell while it cools down: the alert steps back and its key shows the countdown.
+local markRange, noteCooldowns
+do
+	local AIMED = { target_type = true, execute = true, reactive = true, usable = true }
+	local ticker
+
+	local function tooFar(spells)
+		local modern, old = C_Spell and C_Spell.IsSpellInRange, _G.IsSpellInRange
+		local far = false
+		for i = 1, #spells do
+			local ok, near
+			if modern then
+				ok, near = pcall(modern, spells[i], "target")
+			elseif old then
+				local name = safeSpellName(spells[i])
+				if name then ok, near = pcall(old, name, "target") end
+			end
+			if ok and not isSecret(near) then -- (nil: not learned, or a spell without a range)
+				if near == true or near == 1 then return false end
+				if near == false or near == 0 then far = true end
+			end
+		end
+		return far
+	end
+
+	-- In a fight the game hides how long a cooldown is, but not that there is one, nor whether it is only the global one.
+	-- That last answer is sure only while SPELL_UPDATE_COOLDOWN is sent, so it is kept from there.
+	local onlyGlobal = {}
+	local function coolsDown(id)
+		if C_Spell and C_Spell.GetSpellCooldown then
+			local ok, info = pcall(C_Spell.GetSpellCooldown, id)
+			if ok and not isSecret(info) and type(info) == "table" then
+				if not isSecret(info.isActive) and info.isActive ~= nil then
+					if not info.isActive then return false end
+					if onlyGlobal[id] == nil then
+						onlyGlobal[id] = not isSecret(info.isOnGCD) and info.isOnGCD == true
+					end
+					return not onlyGlobal[id]
+				end
+			end
+		end
+		return not safeIsSpellOffCooldown(id)
+	end
+
+	function noteCooldowns()
+		ns.cooldownRun = (ns.cooldownRun or 0) + 1 -- (the countdowns are set anew)
+		if not (C_Spell and C_Spell.GetSpellCooldown) then return end
+		for id in pairs(onlyGlobal) do
+			local ok, info = pcall(C_Spell.GetSpellCooldown, id)
+			if ok and not isSecret(info) and type(info) == "table" then
+				onlyGlobal[id] = not isSecret(info.isOnGCD) and info.isOnGCD == true
+			end
+		end
+	end
+
+	-- The spell to count down, nil as long as one of them is ready
+	local function waitsFor(spells)
+		local wait
+		for i = 1, #spells do
+			if safeIsSpellKnown(spells[i]) then
+				if not coolsDown(spells[i]) then return nil end
+				wait = spells[i]
+			end
+		end
+		return wait
+	end
+
+	function markRange(activations, real)
+		local any = false
+		for i = 1, #activations do
+			local act = activations[i]
+			local rule = act.rule
+			if real and rule and AIMED[rule.trigger] and type(rule.spellIds) == "table" then
+				any = true
+				act.far = tooFar(rule.spellIds)
+				act.wait = waitsFor(rule.spellIds)
+			end
+		end
+		if any and not ticker and C_Timer and C_Timer.NewTicker then
+			ticker = C_Timer.NewTicker(0.15, function() markRange(currentActivations, true) end)
+		elseif not any and ticker then
+			ticker:Cancel()
+			ticker = nil
+		end
+	end
 end
 
 -- No event is sure to come when one of these can be cast (the target's health fell, the rage is there), so every health and
@@ -1043,10 +1138,10 @@ local function buildKnownAndUsable(tNow)
 		local isOffCd = false
 		if isKnown and (not reactiveSuppress[r.id] or reactiveSuppress[r.id] <= (tNow or 0)) then
 			if type(r.spellIds) == "table" then
-				isOffCd, isUsable, isCastable = readUsability(r.spellIds, isOffCd, isUsable, isCastable)
+				isOffCd, isUsable, isCastable = readUsability(r.spellIds, isOffCd, isUsable, isCastable, r.trigger == "target_type")
 			end
 			if not isCastable and type(r.auraNames) == "table" then
-				isOffCd, isUsable, isCastable = readUsability(r.auraNames, isOffCd, isUsable, isCastable)
+				isOffCd, isUsable, isCastable = readUsability(r.auraNames, isOffCd, isUsable, isCastable, r.trigger == "target_type")
 			end
 		elseif not isKnown then
 			isOffCd = true
@@ -1163,6 +1258,7 @@ local function buildEditExamples()
 	add("edit_BOTTOM", crown, "BOTTOM")
 	for _, own in ipairs(ownPictures) do
 		add(own.id, own.rule.art, own.rule.position, Core.getRuleIcon(own.rule))
+		if own.rule.each then list[#list].each = { { remaining = 12.0 }, { remaining = 7.0 } } end
 	end
 	return list
 end
@@ -1202,6 +1298,7 @@ local function buildMockPreview()
 				icon = Core.getRuleIcon(rule),
 				art = rule.art,
 				position = previewPos,
+				each = rule.each and { { remaining = rem }, { remaining = rem - 5 } } or nil,
 				color = rule.color,
 				stacks = rule.maxStacks > 1 and rule.maxStacks or 0,
 				maxStacks = rule.maxStacks,
@@ -1231,7 +1328,7 @@ end
 -- start and end of a fight). What leaves or enters the list then did not end or begin, the addon only lost or regained sight.
 local function countProc(id, ...)
 	local rule = ns.RULE_BY_ID[id]
-	if not (rule and rule.kept) then P.recordStat(sessionStats, id, ...) end
+	if not (rule and (rule.kept or rule.quiet)) then P.recordStat(sessionStats, id, ...) end
 end
 
 local function updateProcAnalytics(activations, lock)
@@ -1348,9 +1445,87 @@ end
 
 local function keybindOf(act)
 	if ns.Glow and ns.Glow.getKeybindForRule then
-		return ns.Glow.getKeybindForRule(act.rule, resolvedGlowNames[act.id])
+		local key, spell = ns.Glow.getKeybindForRule(act.rule, resolvedGlowNames[act.id])
+		return key, spell and safeSpellIcon(spell)
 	end
 	return ""
+end
+
+-- The countdown on the button of a paladin's Seal: from its cast until db.sealAgain seconds before its end. The player's own casts
+-- can be read in a fight, the buff cannot; where it can, it has the last word.
+local sealBySpell, sealOn, sealStart, sealEnds = nil, nil, 0, 0
+local sealSeen = false -- (the buff of the last cast has been there)
+-- Classic Era: a Judgement uses the Seal up. Then its button lights up in the fight until a Seal is on again.
+local JUDGEMENT = 20271
+local judged, judgedAt, judgedEnds = nil, 0, 0
+local goneSeal, goneAt = nil, 0
+local judgedLight = { showGlow = true, urgent = false }
+
+local function showSealCountdown()
+	local raw = ns.RULE_BY_ID.pal_seal
+	local ends = sealEnds - db.sealAgain
+	local on = sealOn and db.enabled ~= false and db.sealCountdown and now() < ends and P.effectiveRule(raw, db.rules and db.rules[raw.id]).enabled
+	if on then ns.Glow.countdown(sealOn, sealStart, ends - sealStart) else ns.Glow.countdown(nil) end
+end
+
+local function setSeal(one, start, ends)
+	if one == sealOn and math.abs(ends - sealEnds) < 0.3 then return end
+	sealOn, sealStart, sealEnds = one, start, ends
+	showSealCountdown()
+end
+
+local function sealOf(spellId)
+	if not sealBySpell then
+		sealBySpell = {}
+		for _, one in ipairs(ns.RULE_BY_ID.pal_seal.againRules) do
+			for _, id in ipairs(one.spellIds) do sealBySpell[id] = one end
+		end
+	end
+	return sealBySpell[spellId]
+end
+
+local function onSealCast(spellId)
+	local one = playerClass == "PALADIN" and sealOf(spellId)
+	if one then
+		sealSeen, judged = false, nil
+		setSeal(one, now(), now() + one.estDuration)
+	elseif spellId == JUDGEMENT and playerClass == "PALADIN" and (tonumber(GetBuildInfo and select(4, GetBuildInfo())) or 0) < 16000 then
+		-- (the buff may have gone just before the game tells of the cast)
+		local used = sealOn or (goneSeal and now() - goneAt < 0.6 and goneSeal)
+		if not used then return end
+		judged, judgedAt, judgedEnds = used, now(), sealEnds
+		goneSeal = nil
+		setSeal(nil, 0, 0)
+		Core.evaluate()
+	end
+end
+
+local function onSealAuras(buffs, readable)
+	if playerClass ~= "PALADIN" or not readable then return end
+	for _, aura in ipairs(buffs) do
+		local id, ends, long = aura.spellId, aura.expirationTime, aura.duration
+		local one = not isSecret(id) and id and sealOf(id)
+		if one and not isSecret(ends) and not isSecret(long) and type(ends) == "number" and type(long) == "number" and long > 0 then
+			-- (a look at the buffs right after the Judgement can still find the used one)
+			if judged == one and now() - judgedAt < 1 and math.abs(ends - judgedEnds) < 0.3 then return end
+			sealSeen, judged = true, nil
+			return setSeal(one, ends - long, ends)
+		end
+	end
+	-- (the buff comes a moment after the cast; once it was there it can go at any time: on Classic Era a Judgement uses it up)
+	if sealOn and (sealSeen or now() - sealStart > 1.5) then
+		goneSeal, goneAt = sealOn, now()
+		setSeal(nil, 0, 0)
+	end
+end
+
+local function sealToPress(inFight)
+	if not (judged and inFight) or db.enabled == false then return nil end
+	local raw = ns.RULE_BY_ID.pal_seal
+	local eff = P.effectiveRule(raw, db.rules and db.rules[raw.id])
+	if not (eff.enabled and eff.showGlow) then return nil end
+	judgedLight.rule, judgedLight.glowRule, judgedLight.color = raw, judged, eff.color or raw.color
+	return judgedLight
 end
 
 -- Returns "hidden" or "readable" when the game has just started or stopped hiding auras from addons
@@ -1366,8 +1541,22 @@ local function refreshAuras(t)
 		recordRecentAuras(auraCache.buffs, auraCache.debuffs, lastAuraSecretCount)
 		ns.Shield.onAuras(auraCache.buffs, not locked)
 		ns.Bars.onAuras(auraCache.buffs, not locked)
+		ns.KeyLock.onAuras(auraCache.buffs, not locked)
+		onSealAuras(auraCache.buffs, not locked)
 	end
 	return switched
+end
+
+-- No event says that a buff you keep up has only its last seconds left (rule.pressAgain): look again then
+local againDue = 0
+local function wakeForAgain(activations, t)
+	for _, act in ipairs(activations) do
+		local wait = act.rule.pressAgain and act.remaining - act.rule.pressAgain or 0
+		if wait > 0 and (againDue <= t or math.abs(againDue - t - wait) > 0.1) and C_Timer and C_Timer.After then
+			againDue = t + wait
+			C_Timer.After(wait + 0.02, function() pcall(Core.evaluate) end)
+		end
+	end
 end
 
 function Core.evaluate(forceCombat)
@@ -1480,6 +1669,7 @@ function Core.evaluate(forceCombat)
 		}
 
 		activations = P.evaluateRules(ns.RULES, db.rules, state, db)
+		wakeForAgain(activations, t)
 		for i = 1, #activations do
 			local act = activations[i]
 			if act.icon == act.rule.fallbackIcon or not act.icon then
@@ -1490,6 +1680,7 @@ function Core.evaluate(forceCombat)
 	end
 
 	currentActivations = activations
+	markRange(activations, not isPreview)
 
 	if ns.Overlay and ns.Overlay.render then
 		ns.Overlay.render(activations, db, keybindOf, isPreview, examples)
@@ -1507,7 +1698,10 @@ function Core.evaluate(forceCombat)
 		ns.CursorHUD.render(P.procsOf(activations), db, playerClass, inCombat, mousePreview)
 	end
 	if ns.Glow and ns.Glow.apply then
+		local seal = not isPreview and sealToPress(inCombat)
+		if seal then activations[#activations + 1] = seal end -- (a light on a button and nothing else)
 		ns.Glow.apply(activations, db, resolvedGlowNames)
+		if seal then activations[#activations] = nil end
 	end
 end
 
@@ -1526,6 +1720,8 @@ end
 
 function Core.changed()
 	if not db then return end
+	ns.setPressAgain(db.sealAgain)
+	showSealCountdown()
 	findOwnPictures()
 	if db.enabled == false and (testMode or singlePreviewId) then
 		testMode = false
@@ -1543,6 +1739,7 @@ function Core.changed()
 		ns.AuraEngine.applySettings(db)
 	end
 	ns.Bars.applySettings(db)
+	ns.KeyLock.sync(db)
 	if ns.EditMode and ns.EditMode.changed then ns.EditMode.changed() end
 	if editExamples then editExamples = buildEditExamples() end -- (another picture may have been chosen)
 	Core.syncBlizzardCdmVisibility()
@@ -1764,7 +1961,7 @@ local function assignSpecArt(classId, chosen)
 			local pos = db.rules[r.id].position or r.position
 			if pos ~= "NONE" then
 				local isHoriz = (pos == "TOP" or pos == "BOTTOM")
-				if not ns.setSuits(chosen, r) then
+				if r.keepArt or not ns.setSuits(chosen, r) then
 					db.rules[r.id].art = r.art
 				elseif isHoriz then
 					crownIdx = crownIdx + 1
@@ -2020,6 +2217,7 @@ local function onSpellcastSucceeded(unit, _, spellId)
 	if unit == "player" or unit == "pet" then ns.Shield.onCast(spellId) end
 	if unit ~= "player" then return end
 	ns.Bars.onCast(spellId)
+	onSealCast(spellId)
 	consumeReactiveOnCast(spellId, safeSpellName(spellId))
 end
 
@@ -2242,6 +2440,13 @@ local function startAuraEngine()
 end
 
 -- The game's Cooldown Manager was switched on or off: our icons step in, or aside
+on("PLAYER_DEAD", function()
+	if not db then return end
+	judged = nil
+	if sealOn then setSeal(nil, 0, 0) end
+	Core.evaluate()
+end)
+
 on("CVAR_UPDATE", function(name)
 	if db and name == "cooldownViewerEnabled" then Core.changed() end
 end)
@@ -2255,7 +2460,10 @@ on("PLAYER_LOGIN", function()
 	-- The proc icons were two switches (our strip, hide the game's) and are one choice now
 	if db.procIcons == nil and db.stripEnabled == false and db.hideBlizzardCdm ~= false then db.procIcons = "off" end
 	db.stripEnabled, db.hideBlizzardCdm, db.cdmNoticeShown = nil, nil, nil
+	-- (a lock without a key to hold has no way out)
+	if db.sealLockKey ~= "SHIFT" and db.sealLockKey ~= "CTRL" then db.sealLockKey = nil end
 	copyDefaults(db, ns.DEFAULTS)
+	ns.setPressAgain(db.sealAgain)
 	if not db.cursorCombatDefaultV2 then
 		db.cursorMode = "combat"
 		db.cursorProcIcon = nil
@@ -2367,6 +2575,21 @@ on("PLAYER_LOGIN", function()
 		end
 		db.setSuitsV1 = true
 	end
+	if not db.exorcismArtV1 then
+		-- Once: the sets used to give Exorcism the same picture as Divine Favor
+		local ex = type(db.rules) == "table" and db.rules.pal_exorcism_target
+		if type(ex) == "table" and ex.art == "blizz_top_serendipity" then ex.art = nil end
+		db.exorcismArtV1 = true
+	end
+	if not db.vengeanceRunesV1 then
+		-- Once: Vengeance was a flame on both sides, which looked like a spell to cast
+		local ven = type(db.rules) == "table" and db.rules.pal_vengeance
+		if type(ven) == "table" then
+			if ven.art == "blizz_phoenix" then ven.art = nil end
+			if ven.position == "BOTH" then ven.position = nil end
+		end
+		db.vengeanceRunesV1 = true
+	end
 
 	combatFlag = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown()) or false
 	setCombatTicker(combatFlag)
@@ -2408,6 +2631,7 @@ on("PLAYER_LOGIN", function()
 			end
 			pcall(ns.AuraEngine.syncButtonGlows, db, resolvedGlowNames)
 		end
+		ns.KeyLock.sync(db)
 		pcall(Core.evaluate)
 	end
 	local function scheduleGlowScan(enumMode)
@@ -2551,6 +2775,7 @@ on("PLAYER_LOGIN", function()
 	on("SPELL_UPDATE_USABLE", scheduleEval)
 	on("PLAYER_REGEN_DISABLED", function()
 		combatFlag = true
+		if now() - judgedAt > 5 then judged = nil end -- (a Judgement can begin the fight; an old one is no news)
 		markAurasDirty()
 		wipe(knownSpellCache)
 		-- Immediately cancel any active preview on entering combat so real combat procs are NEVER suppressed!
@@ -2565,8 +2790,10 @@ on("PLAYER_LOGIN", function()
 	end)
 	on("PLAYER_REGEN_ENABLED", function()
 		combatFlag = false
+		judged = nil
 		markAurasDirty()
 		setCombatTicker(false)
+		ns.KeyLock.afterFight()
 		startAuraEngine()
 		if pendingCdmSync then Core.syncBlizzardCdmVisibility() end
 		if pendingCombatGlowScan or pendingCombatEnumMode or (ns.Glow and ns.Glow.consumePendingCombatScan and ns.Glow.consumePendingCombatScan()) then
@@ -2596,6 +2823,7 @@ on("PLAYER_LOGIN", function()
 	on("UI_SCALE_CHANGED", scheduleGlowScan)
 	on("DISPLAY_SIZE_CHANGED", scheduleGlowScan)
 	on("SPELL_UPDATE_COOLDOWN", function()
+		noteCooldowns()
 		if ns.CursorHUD and ns.CursorHUD.refreshCooldown then ns.CursorHUD.refreshCooldown() end
 		scheduleEval()
 	end)
@@ -2628,6 +2856,7 @@ on("PLAYER_LOGIN", function()
 		if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
 			pcall(ns.AuraEngine.syncButtonGlows, db, resolvedGlowNames)
 		end
+		ns.KeyLock.sync(db)
 		if C_Timer and C_Timer.After then
 			local function delayedRescan(enumMode)
 				if InCombatLockdown and InCombatLockdown() then
@@ -2643,6 +2872,7 @@ on("PLAYER_LOGIN", function()
 				if ns.AuraEngine and ns.AuraEngine.syncButtonGlows then
 					pcall(ns.AuraEngine.syncButtonGlows, db, resolvedGlowNames)
 				end
+				ns.KeyLock.sync(db)
 				pcall(Core.evaluate)
 			end
 			C_Timer.After(0.6, function() delayedRescan(false) end)

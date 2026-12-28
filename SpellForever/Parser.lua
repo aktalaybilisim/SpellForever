@@ -106,14 +106,19 @@ function Parser.effectiveRule(rule, override)
 		priority = ov.priority or rule.priority or 80,
 		custom = rule.custom or false,
 		kept = rule.kept or false,
+		quiet = rule.quiet or false,
+		each = rule.each or false,
+		pressAgain = rule.pressAgain,
+		againRules = rule.againRules,
 	}
 end
 
--- The procs among what is on: without the buffs you keep up (rule.kept). The same list where there are none.
+-- The procs among what is on: without the buffs you keep up (rule.kept) and those that ask for nothing (rule.quiet). The same
+-- list where there are none.
 function Parser.procsOf(list)
 	local procs
 	for i = 1, #(list or {}) do
-		local kept = list[i].rule and list[i].rule.kept
+		local kept = list[i].rule and (list[i].rule.kept or list[i].rule.quiet)
 		if kept and not procs then
 			procs = {}
 			for k = 1, i - 1 do procs[k] = list[k] end
@@ -130,6 +135,8 @@ end
 local OVERRIDE_FIELDS = { "enabled", "showOverlay", "showGlow", "art", "position", "color", "sound", "minStacks", "priority" }
 local NO_OVERRIDE = {}
 local preparedRules = setmetatable({}, { __mode = "k" }) -- [base rule] = { effective, override values by OVERRIDE_FIELDS index }
+
+function Parser.forgetRule(rule) preparedRules[rule] = nil end -- (the rule itself has changed)
 
 local function preparedRule(rule, override)
 	local ov = type(override) == "table" and override or NO_OVERRIDE
@@ -231,6 +238,16 @@ function Parser.matchesGlowSpell(rule, spellId, spellName, resolvedGlowNames)
 	return false
 end
 
+-- Of a buff you keep up (rule.pressAgain): the small rule of the spell that is on, for its button, and whether it is time
+function Parser.pressAgain(rule, spellId, remaining)
+	if not rule.pressAgain then return nil, true end
+	local due = remaining > 0 and remaining <= rule.pressAgain
+	for _, one in ipairs(spellId and rule.againRules or {}) do
+		if listHasId(one.spellIds, spellId) then return one, due end
+	end
+	return nil, due
+end
+
 -- Parses user input in the Custom Rule builder:
 --   "48108" / "#48108"       -> spellIds={48108}, auraNames={}
 --   "Hot Streak"             -> spellIds={}, auraNames={"Hot Streak"}
@@ -275,6 +292,19 @@ local function findMatchingAura(rule, auraList, resolvedNames)
 	return best
 end
 
+-- Every one of them, in the game's order (rule.each): { { icon, remaining, duration } }
+local function eachAura(rule, auraList, resolvedNames, now)
+	local list = {}
+	for i = 1, #auraList do
+		local a = auraList[i]
+		if #list < 2 and Parser.matchesAura(rule, a, resolvedNames) then
+			local ends = a.expirationTime or 0
+			list[#list + 1] = { icon = a.icon, duration = a.duration or 0, remaining = ends > 0 and math.max(0, ends - now) or 0 }
+		end
+	end
+	return list
+end
+
 -- Evaluates all rules (built-in + custom) for the player's class against a pure state snapshot.
 function Parser.evaluateRules(baseRules, overrides, state, settings)
 	settings = settings or {}
@@ -308,11 +338,13 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 				local matchedViaFallback = false
 				local matchedAuraSid = nil
 				local triggeredAt = now
+				local each = nil
 
 				if rule.trigger == "buff" then
 					local aura = findMatchingAura(rule, state.playerBuffs, resolved)
 					if aura then
 						fired = true
+						if rule.each then each = eachAura(rule, state.playerBuffs, resolved, now) end
 						matchedAuraSid = type(aura.spellId) == "number" and aura.spellId or nil
 						if matchedAuraSid and not listHasId(rule.spellIds, matchedAuraSid) then
 							matchedUnknownId = true
@@ -470,12 +502,15 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 					local spellWatched = (not matchedAuraSid) or (not watched) or (watched[matchedAuraSid] == true)
 					local handledNative = (not matchedUnknownId) and spellWatched and state.auraEngineRules and state.auraEngineRules[rule.id] == true
 					local handledNativeGlow = (not matchedUnknownId) and (not matchedViaFallback) and spellWatched and state.auraEngineGlowRules and state.auraEngineGlowRules[rule.id] == true
+					local glowRule, due = Parser.pressAgain(rule, matchedAuraSid, remaining)
 					active[#active + 1] = {
 						id = rule.id,
 						rule = rule,
+						glowRule = glowRule,
 						name = rule.name,
 						nameTr = rule.nameTr,
 						icon = icon or rule.fallbackIcon,
+						each = each,
 						art = rule.art,
 						position = pos,
 						spentRight = spentRight,
@@ -489,7 +524,7 @@ function Parser.evaluateRules(baseRules, overrides, state, settings)
 						stanceHintTr = stanceHint and rule.stanceHintTr or nil,
 						sound = rule.sound,
 						showOverlay = (not handledNative) and rule.showOverlay and pos ~= "NONE",
-						showGlow = (not handledNativeGlow) and rule.showGlow,
+						showGlow = (not handledNativeGlow) and rule.showGlow and due,
 						priority = rule.priority,
 						triggeredAt = triggeredAt,
 					}
@@ -697,6 +732,7 @@ end
 -- Multiple simultaneous side procs appear side-by-side with spacing instead of stealing TOP/BOTTOM!
 local SIDE_LAYERS  = { 1, 2, 3 }
 local HORIZ_LAYERS = { 1, 2 }
+local QUIET_LAYERS = { "_Q1", "_Q2" }
 
 -- `elsewhere(art, position)`: true for the pictures with a place of their own (Parser.ownPictures); they take no slot.
 function Parser.assignSlots(activations, elsewhere)
@@ -726,11 +762,26 @@ function Parser.assignSlots(activations, elsewhere)
 		return false
 	end
 
+	-- (Parser.quietPlace)
+	local function claimQuiet(act, pos)
+		if not (act.rule and act.rule.quiet) then return false end
+		local a, b = pos == "BOTH" and "LEFT" or pos, pos == "BOTH" and "RIGHT" or pos
+		for _, k in ipairs(QUIET_LAYERS) do
+			if not slots[a .. k] and not slots[b .. k] then
+				slots[a .. k], slots[b .. k] = act, act
+				return true
+			end
+		end
+		return false
+	end
+
 	for i = 1, #activations do
 		local act = activations[i]
 		if act.showOverlay and not (elsewhere and elsewhere(act.art, act.position)) then
 			local pos = act.at or act.position -- (`at`: where Overlay.render has it)
-			if pos == "BOTH" then
+			if pos == "NONE" or claimQuiet(act, pos) then
+				-- (it has its place, or none)
+			elseif pos == "BOTH" then
 				claimBoth(act)
 			elseif pos == "LEFT" or pos == "RIGHT" then
 				claimAxis(pos, SIDE_LAYERS, act)
@@ -781,14 +832,25 @@ function Parser.catcherOrder(a, b)
 end
 
 -- The pictures with a place of their own: the game's frames with a buff's icon in them (`isFrame(art, position)`).
--- Returns { id, rule, nth } for each that this class can see. `nth` counts them at the top and at the bottom.
+-- Returns { id, rule, nth } for each that this class can see. `nth` counts them at the top and at the bottom; it is 0 for a
+-- row of runes (`row`), which stands closer to the character, and -1 for a pair of them (rule.each), beside its head.
 function Parser.ownPictures(rules, customRules, settings, class, isFrame)
 	local list, count = {}, { TOP = 0, BOTTOM = 0 }
 	local function add(raw)
 		if raw.class and raw.class ~= class and raw.class ~= "ALL" then return end
 		local rule = preparedRule(raw, settings.rules and settings.rules[raw.id])
-		if not (rule.enabled and rule.showOverlay and isFrame(rule.art, rule.position)) then return end
+		if not (rule.enabled and rule.showOverlay) then return end
+		local own, row = isFrame(rule.art, rule.position)
+		if not own then return end
 		if rule.category == "burst" and settings.showBurst == false then return end
+		if row then
+			list[#list + 1] = { id = raw.id, rule = rule, nth = 0, row = true }
+			return
+		end
+		if rule.each then
+			list[#list + 1] = { id = raw.id, rule = rule, nth = -1 }
+			return
+		end
 		count[rule.position] = count[rule.position] + 1
 		list[#list + 1] = { id = raw.id, rule = rule, nth = count[rule.position] }
 	end
@@ -822,8 +884,21 @@ function Parser.ownHome(settings, position, nth, size)
 		local aside = BODY * scale + BAR_HALF * size
 		return midX + (position == "LEFT" and -aside or aside), midY - BAR_DOWN * scale
 	end
+	if nth == 0 then -- (at the feet, on the inner edge of the group's own picture there)
+		local x, y = Parser.picturePlace(settings, position)
+		return midX + x, midY + y + (position == "BOTTOM" and 42 or -42) * scale
+	end
+	if nth == -1 then return midX - (BODY + 36) * scale, midY + 64 * scale end -- (the first one; Parser.twinPlace)
 	local away = spread * 0.75 + (74 + (nth - 1) * 95) * scale + 59 * size
 	return midX, midY + (position == "BOTTOM" and -away or away)
+end
+
+-- The second frame of a pair (rule.each), whose first one has its middle at `x`: opposite it, on the other side of the
+-- character. Where they would meet, beside it.
+function Parser.twinPlace(settings, x, size)
+	local midX = settings.overlayOffsetX or 0
+	if math.abs(x - midX) < 40 * size then return x + 62 * size end
+	return 2 * midX - x
 end
 
 -- The first bar of a side in `rows` (settings.barRows; nil: none was ever moved): how far out from the middle of the group
@@ -889,6 +964,22 @@ function Parser.picturePlace(settings, side)
 	if not at then return Parser.pictureHome(settings, side) end
 	local group = Parser.overlaySize(settings)
 	return at.x * group, at.y * group, pictureScale(settings, side), true
+end
+
+-- A quiet picture (rule.quiet) is two thirds as big and stands inside of the first picture of its side, which has its middle at
+-- x, y: where it stands then and its size. `nth`: 0, or 1 for a second one there (below the first, or beside it).
+local QUIET = 0.65
+function Parser.quietPlace(side, x, y, scale, nth)
+	local horiz = side == "TOP" or side == "BOTTOM"
+	local w, h = math.floor((horiz and 236 or 118) * QUIET * scale + 0.5), math.floor((horiz and 118 or 236) * QUIET * scale + 0.5)
+	local at = horiz and y or x
+	local away = math.abs(at)
+	-- (their frames meet, the pictures in them do not: those are empty at the edges. Where the pictures are close to the
+	-- character, this one stays beside it.)
+	local new = math.max(away - (horiz and 64 or 84) * scale, math.min(away, (BODY + (horiz and 19 or 38)) * scale))
+	if at < 0 then new = -new end
+	if horiz then return x + (nth or 0) * w, new, w, h end
+	return new, y - (nth or 0) * h, w, h
 end
 
 -- The pictures of a side as its bars see them, from the middle of the group outward: where the first one begins and ends, where

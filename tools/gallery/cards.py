@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 import class_sets
-from gallery import NOTE, ROOT, SHOTS, SRC, Film, card, crop, mouse, part, path, red, render, scene
+from gallery import NOTE, ROOT, SHOTS, SRC, Film, card, crop, icon, mouse, part, path, red, render, scene
 
 MEDIA = os.path.join(ROOT, "SpellForever", "Media")
 
@@ -230,6 +230,10 @@ for n, (tga, rgb) in enumerate(TRAILS):
 art("ward_fire", file_of("blizz_phoenix"))
 art("ward_mana", file_of("blizz_violet"))
 art("seal_fire", file_of("icon_fire"), 20375)
+if not os.path.exists(os.path.join(SRC, "seal.png")):
+    import game_art
+    game_art.save({"seal": 20375}, {}, {})
+glow("mana", "Interface\\TargetingFrame\\UI-StatusBar.blp", (.16, .42, 1))
 
 
 # ---- parts ---------------------------------------------------------------------------------------------------------
@@ -398,9 +402,9 @@ CLASSES = [
     ("Priest", "#ffffff", 4, "Searing Light, Inner Focus, Blackout, Focused Casting"),
     ("Druid", "#ff7d0a", 4, "Eclipse, Omen of Clarity, Nature's Grace, 5 combo points"),
     ("Shaman", "#3f8cff", 6, "Maelstrom Weapon, Stormstrike, Elemental Focus, Elemental Mastery"),
-    ("Paladin", "#f58cba", 5, "Hammer of Wrath, Infusion of Light, Unsealed Wrath, Divine Favor, Exorcism"),
+    ("Paladin", "#f58cba", 7, "Hammer of Wrath, Infusion of Light, Vengeance, Reckoning, Exorcism"),
     ("Hunter", "#abd473", 3, "Counterattack, Mongoose Bite, Rapid Killing and Quick Shots")]
-C["10_classes"] = card("49 procs, nine classes", "44 for the classes, five for everyone.", "", kind="top", scene="bg_forest.jpg",
+C["10_classes"] = card("51 procs, nine classes", "46 for the classes, five for everyone.", "", kind="top", scene="bg_forest.jpg",
     art='<div class=abs style="left:90px;top:170px;width:940px">' + "".join(
         '<div class=row style="height:37px;border-top:1px solid #a07c3a55;font-size:25px;white-space:nowrap;text-shadow:0 2px 4px #000"><span style="width:130px;color:%s">%s</span>'
         '<span class=gold style="width:52px">%d</span><span>%s</span></div>' % (c, n, k, t) for n, c, k, t in CLASSES) + '</div>')
@@ -511,6 +515,57 @@ def seal(t):
 
 
 C["15_seal"] = seal(1.4)
+
+
+def mana(t):
+    """The Seal is cast, its button counts down while the key does nothing, then it lights up: press again (and from the start)"""
+    cast, ready, tries = .7, 5.6, (2.0, 2.8, 3.6)
+    z, y = 176, 222
+    runs = cast <= t < ready
+    down = any(p <= t < p + .22 for p in tries + (cast - .1,))
+    x, s = "", z * 1.42  # (the frame of this big button is wider than the one on a bar)
+    k = .94 if down else 1
+    left = 1 - (t - cast) / (ready - cast) if runs else 0
+    # the game's shadow of a cooldown: what is left of the time, clockwise
+    shade = '<b class=abs style="inset:4%%;background:conic-gradient(#0000 %.1f%%,#000000a3 0)"></b>' % (100 - left * 100) if runs else ""
+    face = icon("seal", z, shade + "<i>E</i>")
+    x += '<div class=abs style="left:%.1fpx;top:%.1fpx;width:%dpx;height:%dpx;transform:scale(%.2f);filter:brightness(%.2f)">%s</div>' % (CX - z / 2, y - z / 2, z, z, k, .8 if down else 1, face)
+    x += num("%d" % math.ceil(left * 25), CX, y - 34, 68) if runs else sheet(0, t, CX - s / 2, y - s / 2, s)
+    # the mana: spent by the cast, untouched by the presses that cast nothing
+    full = 1 - .2 * part(t, cast, cast + .25) + .2 * part(t, 1.2, 5.4)
+    x += ('<div class=abs style="left:%dpx;top:430px;width:300px;height:24px;border:2px solid #000;border-radius:3px;background:#0a1024"><div style="width:%.1f%%;height:100%%;background:url(mana.png) 0/296px 100%%"></div></div>'
+          % (CX - 150, full * 100))
+    say = "Cast once" if t < 1.7 and t >= cast else "Pressed again: no mana lost" if runs and t < 4.6 else "" if runs else "Now it lights up: press"
+    return card("Save your mana", "Your Seal's button counts down. Until the last seconds its key casts nothing.",
+                "Paladin, WoW Forever. Tick the lock and give the Seal a key: a mouse click always casts.",
+                scene="bg_forest.jpg", light=.8, art=x + '<div class="abs lab" style="left:%dpx;top:366px;width:520px;text-align:center;font-size:31px">%s</div>' % (CX - 260, say), note=NOTE)
+
+
+C["17_mana"] = Film(mana, 7.0, 2.1, fps=10)
+
+
+# every Seal, and its three rows on the Spells tab
+crop("seal_settings", (34, 264, 768, 397), "seal_rows", (1996, 362), True)
+SEALS = [("Righteousness", 20154), ("Crusader", 21082), ("Command", 20375), ("Fury", 20163), ("Justice", 20164), ("Light", 20165), ("Wisdom", 20166)]
+if not all(os.path.exists(os.path.join(SRC, "seal_%s.png" % n.lower())) for n, _ in SEALS):
+    import game_art
+    game_art.save({"seal_" + n.lower(): i for n, i in SEALS}, {}, {})
+C["18_seals"] = card("Works with every Seal", "A picture, a countdown and, on WoW Forever, a lock for its key. Mouse clicks still cast.", "", kind="top", scene="bg_forest.jpg",
+    art='<img class="shot abs" src=seal_rows.png style="left:61px;top:168px;width:998px;height:181px">'
+        '<div class=abs style="left:61px;top:366px;width:998px;display:flex;justify-content:space-between">'
+        + "".join('<div style="width:138px;text-align:center">%s<div class=lab style="font-size:21px;margin-top:8px">%s</div></div>' % (icon("seal_" + n.lower(), 80), n) for n, _ in SEALS) + '</div>'
+        '<div class="abs lab" style="left:61px;top:496px;width:998px;text-align:center;font-size:24px;color:#ffe08a">Pressed the wrong one? Switch at once: only the Seal that is on is locked.</div>')
+
+
+# from one Seal to another (cut out of two of the player's screenshots)
+def switch_panel(x, n, say):
+    return ('<img class="shot abs" src=switch%d_frame.png style="left:%dpx;top:172px;width:236px;height:110px">'
+            '<div class="abs lab" style="left:%dpx;top:293px;width:470px;text-align:center">%s</div>'
+            '<img class="shot abs" src=switch%d_bar.png style="left:%dpx;top:334px;width:470px;height:%dpx">' % (n, x + 117, x, say, n, x, 188 if n == 1 else 182))
+
+
+C["19_switch"] = card("Switch Seals at once", "Only the Seal that is on is locked. Any other one casts right away.", "", kind="top", scene="bg_forest.jpg",
+    art=switch_panel(70, 1, "Command is on: E and 2 count") + switch_panel(580, 2, "Press F: Righteousness is on"))
 
 
 def camera(zoom, k, cy, title):

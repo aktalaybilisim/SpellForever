@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.2.0"
+ns.VERSION = "0.3.0"
 ns.ADDON = ADDON
 ns.LOGO = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Logo"
 
@@ -234,6 +234,9 @@ ns.ART_STYLES = {
 
 ns.ART_BY_ID = {}
 for _, st in ipairs(ns.ART_STYLES) do ns.ART_BY_ID[st.id] = st end
+-- The charges of a buff that asks for nothing, as the game counts a paladin's Holy Power: a row of small runes, one lit for each
+-- charge (ns.newRuneRow). A counter, so that nobody takes it for a proc. It is no picture to choose for other buffs.
+ns.ART_BY_ID.holy_runes = { id = "holy_runes", kind = "crown", row = true, fallback = "crown_holy", pair = "blizz_phoenix", name = "Runes of Light", nameTr = "Işık Rünleri" }
 
 -- WoW Forever and Retail. Classic Era (1.15) has C_Secrets too by now, but neither these pictures nor the amount of a shield.
 function ns.hasNativeBlizzOverlays()
@@ -244,13 +247,68 @@ end
 
 -- Whether this client has the picture itself, not only its stand-in
 function ns.hasArt(st)
+	if st.row then
+		local info = _G.C_Texture and _G.C_Texture.GetAtlasInfo
+		return ns.hasNativeBlizzOverlays() and info ~= nil and info("uf-holypower-rune1") ~= nil
+	end
 	return st.fileId == nil or st.era == true or ns.hasNativeBlizzOverlays()
 end
 
--- A frame with the buff's own icon in it: only at the top and the bottom, and never turned upside down
+-- A frame with the buff's own icon in it: only at the top and the bottom, and never turned upside down. A row of runes has a
+-- place of its own like them; for that one the second answer is true.
 function ns.isIconFrame(artId, side)
 	local st = ns.ART_BY_ID[artId]
-	return st ~= nil and st.icon == true and (side == "TOP" or side == "BOTTOM") and ns.hasArt(st)
+	local own = st ~= nil and (st.icon or st.row) == true and (side == "TOP" or side == "BOTTOM") and ns.hasArt(st)
+	return own, own and st.row == true
+end
+
+function ns.isRuneRow(artId, side) return select(2, ns.isIconFrame(artId, side)) end
+
+-- The row of runes in the middle of `parent`. `row.bar` holds the charges; a mask as long as its fill lets the lit runes be seen,
+-- so the game can fill it where it does not tell us how many there are. The first one is always lit: the buff is there.
+-- (The game knows the pictures without the "-2x" their names have in its files.)
+-- Sizes: width and height of the dark and the lit one where a place is 25 wide.
+local RUNES = { { 18, 18, 23, 23 }, { 20, 16, 24, 22 }, { 17, 15, 23, 21 }, { 15, 16, 21, 22 }, { 18, 16, 22, 23 } }
+local RUNE_PLACE = 0.118 -- (of the frame's width)
+ns.RUNE_ROW = { w = 152, h = 36 } -- its box in Edit Mode, at 100%
+function ns.newRuneRow(parent)
+	local row = CreateFrame("Frame", nil, parent)
+	row:EnableMouse(false)
+	row:SetAllPoints(parent)
+	row:SetFrameLevel(parent:GetFrameLevel() + 6)
+	local bar = CreateFrame("StatusBar", nil, row)
+	bar:EnableMouse(false)
+	bar:SetPoint("CENTER", row, "CENTER", 0, 0)
+	bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+	bar:SetStatusBarColor(1, 1, 1, 0)
+	local mask = row:CreateMaskTexture()
+	mask:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	mask:SetAllPoints(bar:GetStatusBarTexture())
+	row.bar, row.dark, row.lit = bar, {}, {}
+	for i = 1, #RUNES do
+		local dark, lit = row:CreateTexture(nil, "ARTWORK"), row:CreateTexture(nil, "OVERLAY")
+		dark:SetAtlas("uf-holypower-rune" .. i, false)
+		lit:SetAtlas("uf-holypower-rune" .. i .. "-active", false)
+		if i > 1 then lit:AddMaskTexture(mask) end
+		row.dark[i], row.lit[i] = dark, lit
+	end
+	return row
+end
+
+-- `width`: how wide the frame is drawn. `most`: how many charges there can be (Returns it, as the bar has it.)
+function ns.placeRuneRow(row, width, most)
+	most = math.max(2, most or 0)
+	local n, place = math.min(#RUNES, most), width * RUNE_PLACE
+	for i, size in ipairs(RUNES) do
+		for k, tex in ipairs({ row.dark[i], row.lit[i] }) do
+			tex:ClearAllPoints()
+			tex:SetPoint("CENTER", row, "CENTER", (i - (n + 1) / 2) * place, 0)
+			tex:SetSize(size[k * 2 - 1] * place / 25, size[k * 2] * place / 25)
+			tex:SetShown(i <= n)
+		end
+	end
+	row.bar:SetSize(n * place, place * 1.4)
+	return most
 end
 
 -- Where the icon sits in those frames (the same place in all of them). `width`: how wide the frame is drawn.
@@ -290,6 +348,74 @@ function ns.placeIconSwipe(cd, frame, width)
 	cd:ClearAllPoints()
 	cd:SetPoint("CENTER", frame, "CENTER", 1.5 * k, -1.5 * k)
 	cd:SetSize(45 * k, 45 * k) -- (inside the frame's inner edge)
+end
+
+-- "Press it again now", for a buff you keep up (rule.pressAgain: so many seconds before its end). The frame of its icon lights
+-- up with the ring the game has around a button that is ready. For the game's aura buttons, whose time addons cannot read in a
+-- fight, `bar` holds the time and a mask on the end of its fill uncovers the light: the bar is so long that the end
+-- crosses the frame, from the top down, in CALL_SWEEP seconds.
+local CALL_SWEEP = 0.6
+function ns.newCall(parent, timed)
+	local call = CreateFrame("Frame", nil, parent)
+	call:EnableMouse(false)
+	call:SetAllPoints(parent)
+	call:SetFrameLevel(parent:GetFrameLevel() + 4) -- (over the cooldown shadow, under the number)
+	call.light = call:CreateTexture(nil, "ARTWORK")
+	call.light:SetAllPoints(call)
+	call.light:SetBlendMode("ADD")
+	call.ring = call:CreateTexture(nil, "OVERLAY")
+	local atlas, info = ns.GLOW_ASSETS.procLoopAtlas, _G.C_Texture and _G.C_Texture.GetAtlasInfo
+	if atlas and info and info(atlas) then
+		call.ring:SetAtlas(atlas, false)
+		ns.Glow.addFlipBook(call.ring, 6, 5, 30, 1.0)
+	else
+		call.ring:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+		call.ring:SetBlendMode("ADD")
+		call.wide = 1.3
+	end
+	if timed then
+		call.bar = CreateFrame("StatusBar", nil, call)
+		call.bar:EnableMouse(false)
+		call.bar:SetOrientation("VERTICAL")
+		call.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+		call.bar:SetStatusBarColor(1, 1, 1, 0)
+		call.bar:SetMinMaxValues(0, 1)
+		call.bar:SetValue(1) -- (dark until the game fills it)
+		call.mask = call:CreateMaskTexture()
+		call.mask:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		call.mask:SetPoint("BOTTOM", call.bar:GetStatusBarTexture(), "TOP", 0, 0)
+		call.light:AddMaskTexture(call.mask)
+		call.ring:AddMaskTexture(call.mask)
+	end
+	local ok, beat = pcall(call.light.CreateAnimationGroup, call.light)
+	if ok and beat then
+		pcall(function()
+			beat:SetLooping("BOUNCE")
+			local a = beat:CreateAnimation("Alpha")
+			a:SetFromAlpha(0.25)
+			a:SetToAlpha(1)
+			a:SetDuration(0.45)
+			a:SetSmoothing("IN_OUT")
+			beat:Play()
+		end)
+	end
+	return call
+end
+
+-- `seconds` before its end, for a buff that lasts `lasts`. `w`, `h`: the size its frame is drawn in, `path`: its picture.
+function ns.placeCall(call, path, w, h, seconds, lasts)
+	call.light:SetTexture(path)
+	local k = w / 256
+	call.ring:ClearAllPoints()
+	call.ring:SetPoint("CENTER", call, "CENTER", 1.5 * k, -1.5 * k)
+	call.ring:SetSize(49 * k * (call.wide or 1) * 1.5, 49 * k * (call.wide or 1) * 1.5)
+	if call.bar then
+		local second = h / CALL_SWEEP
+		call.bar:ClearAllPoints()
+		call.bar:SetSize(w, lasts * second)
+		call.bar:SetPoint("BOTTOM", call, "BOTTOM", 0, -(seconds - CALL_SWEEP / 2) * second)
+		call.mask:SetSize(w * 1.5, (seconds + CALL_SWEEP) * second + h)
+	end
 end
 
 -- How a frame with an icon goes when its buff is over. `v`: { frame, tex, icon, w, h, upright }, `p`: 0 to 1.
@@ -456,6 +582,7 @@ ns.SIDE_FOR_CROWN = {
 	crown_dragon    = "blood",
 }
 
+ns.SIDE_FOR_CROWN.holy_runes = ns.ART_BY_ID.holy_runes.pair
 for _, st in ipairs(ns.ART_STYLES) do
 	if st.pair then
 		local map = (st.kind == "crown") and ns.SIDE_FOR_CROWN or ns.CROWN_FOR_ART
@@ -479,8 +606,8 @@ function ns.resolveArtTexture(artId, side)
 			st = ns.ART_BY_ID[key]
 		end
 	end
-	if st and st.fileId then
-		if ns.hasArt(st) then return st.fileId end
+	if st and (st.fileId or st.row) then
+		if ns.hasArt(st) then return st.fileId end -- (none for the runes: they are no file)
 		return ns.TEX[st.fallback] or ns.TEX.arcane
 	end
 	return ns.TEX[key] or ns.TEX.arcane
@@ -737,6 +864,7 @@ ns.RULES = {
 		art = "blizz_frost", position = "BOTH", color = { 0.36, 0.88, 1.00 },
 		splitByStacks = true,
 		outerOffset = 0,
+		sharesPlace = "mage_hot_streak", -- (Fire and Frost: both next to the character)
 		estDuration = 15,
 		priority = 98, sound = "none", maxStacks = 2, defaultEnabled = true,
 	},
@@ -1301,7 +1429,7 @@ ns.RULES = {
 		priority = 86, sound = "none", defaultEnabled = true,
 	},
 
-	-- ==================== PALADIN (5 verified Forever / Era procs) ====================
+	-- ==================== PALADIN (7 verified Forever / Era procs) ====================
 	{
 		id = "pal_hammer_of_wrath",
 		class = "PALADIN", category = "execute", trigger = "execute",
@@ -1342,6 +1470,7 @@ ns.RULES = {
 		desc = "WoW Forever Seal Echo proc reached 3 stacks!",
 		descTr = "WoW Forever Seal Echo proc'u 3 yüke ulaştı!",
 		spellIds = { 1311703, 1311701, 1311704, 1311705, 1328198, 1328206 },
+		talentIds = { 1310735 },
 		auraNames = { "Echo of Command", "Echo of Fury", "Echo of Righteousness", "Echo of Justice", "Echo of Light", "Echo of Wisdom", "Unsealed Wrath" },
 		glowSpellIds = { 20271, 879, 20473 },
 		glowSpellNames = { "Judgement", "Exorcism", "Holy Shock" },
@@ -1352,6 +1481,29 @@ ns.RULES = {
 		art = "blizz_artofwar", position = "BOTH", color = { 1.00, 0.86, 0.34 },
 		outerOffset = 0.56,
 		priority = 95, sound = "none", defaultEnabled = true,
+	},
+	{
+		-- The rings of light around the paladin's hands.
+		-- quiet: a buff that comes by itself and asks for nothing. Its picture is two thirds as big, inside of the
+		-- others (Parser.quietPlace), with its charges only; it is not in the proc strip, the cursor or the statistics.
+		-- talentIds: the passive talent that gives it. The game's Cooldown Manager knows the buff by that one.
+		id = "pal_vengeance",
+		class = "PALADIN", category = "proc", trigger = "buff",
+		name = "Vengeance", nameTr = "Vengeance (Hasar Artışı)",
+		desc = "Your critical strike raised your Physical and Holy damage. On WoW Forever it stacks up to 5 times.",
+		descTr = "Kritik vuruşun Physical ve Holy hasarını artırdı. WoW Forever'da 5 yüke kadar birikir.",
+		spellIds = { 20050, 20052, 20053, 20054, 20055 }, -- (Forever has the first one only)
+		talentIds = { 20049, 20056, 20057, 20058, 20059 },
+		auraNames = { "Vengeance" },
+		glowSpellIds = {},
+		glowSpellNames = {},
+		maxStacks = 5,
+		estDuration = 30,
+		iconSpellId = 20050,
+		fallbackIcon = "Interface\\Icons\\Ability_Racial_Avatar",
+		art = "holy_runes", position = "BOTTOM", color = { 1.00, 0.72, 0.20 },
+		keepArt = true, quiet = true,
+		priority = 82, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "pal_divine_favor",
@@ -1369,6 +1521,26 @@ ns.RULES = {
 		outerOffset = 0.48,
 		noTimer = true,
 		priority = 92, sound = "none", defaultEnabled = true,
+	},
+	{
+		-- The next swing uses it up. (Classic Era has no buff for it: nothing to show there.)
+		id = "pal_reckoning",
+		class = "PALADIN", category = "proc", trigger = "buff",
+		name = "Reckoning", nameTr = "Reckoning (Ek Vuruş)",
+		desc = "A block or a critical strike against you gave you extra attacks for your next swing, up to 4. WoW Forever only.",
+		descTr = "Blok yapman ya da kritik yemen sıradaki vuruşuna ek vuruş verdi, en çok 4. Yalnızca WoW Forever'da.",
+		spellIds = { 1326084 },
+		talentIds = { 20177 },
+		auraNames = { "Reckoning" },
+		glowSpellIds = {},
+		glowSpellNames = {},
+		maxStacks = 4,
+		noTimer = true,
+		iconSpellId = 1326084,
+		fallbackIcon = "Interface\\Icons\\Spell_Holy_BlessingOfStrength",
+		art = "blizz_top_gale", position = "TOP", color = { 1.00, 0.92, 0.66 },
+		keepArt = true, quiet = true,
+		priority = 80, sound = "none", defaultEnabled = true,
 	},
 	{
 		id = "pal_exorcism_target",
@@ -1394,6 +1566,7 @@ ns.RULES = {
 		iconSpellId = 879,
 		fallbackIcon = "Interface\\Icons\\Spell_Holy_Excorcism_02",
 		art = "blizz_top_impact", position = "BOTTOM", color = { 1.00, 0.48, 0.16 },
+		keepArt = true, -- (a set would give it Divine Favor's picture)
 		priority = 84, sound = "none", defaultEnabled = true,
 	},
 	{
@@ -1402,19 +1575,19 @@ ns.RULES = {
 		id = "pal_seal",
 		class = "PALADIN", category = "proc", trigger = "buff", kept = true,
 		name = "Active Seal", nameTr = "Açık Mühür (Seal)",
-		desc = "Whichever Seal is on you: its icon in a frame, with the seconds that are left.",
-		descTr = "Üzerinde hangi mühür (Seal) varsa: çerçevede onun simgesi ve kalan süresi.",
-		spellIds = {
-			20154, 21084, 20287, 20288, 20289, 20290, 20291, 20292, 20293, -- Righteousness
-			21082, 20162, 20305, 20306, 20307, 20308, -- the Crusader
-			20375, 20915, 20918, 20919, 20920, -- Command
-			20163, 20419, 20421, 20422, 20423, 1311649, 1311656, -- Fury
-			20164, -- Justice
-			20165, 20347, 20348, 20349, -- Light
-			20166, 20356, 20357, -- Wisdom
-			407798, -- Martyrdom
+		desc = "Whichever Seal is on you: its icon in a frame, with the seconds that are left. It is calm while there is time, so you do not waste mana, and lights up for its last seconds (5, or as many as you choose below): press it again now. The Seal's button on your bars lights up with it.",
+		descTr = "Üzerinde hangi mühür (Seal) varsa: çerçevede onun simgesi ve kalan süresi. Süre varken sakin durur, boşuna mana harcamazsın; son saniyelerinde (5, ya da aşağıda seçtiğin kadar) parlar: şimdi yenile. Çubuklarındaki mühür tuşu da onunla birlikte parlar.",
+		pressAgain = 5,
+		againSpells = { -- (spellIds, auraNames and againRules are made of it, below)
+			{ "Seal of Righteousness", 20154, 21084, 20287, 20288, 20289, 20290, 20291, 20292, 20293 },
+			{ "Seal of the Crusader", 21082, 20162, 20305, 20306, 20307, 20308 },
+			{ "Seal of Command", 20375, 20915, 20918, 20919, 20920 },
+			{ "Seal of Fury", 20163, 20419, 20421, 20422, 20423, 1311649, 1311656 },
+			{ "Seal of Justice", 20164 },
+			{ "Seal of Light", 20165, 20347, 20348, 20349 },
+			{ "Seal of Wisdom", 20166, 20356, 20357 },
+			{ "Seal of Martyrdom", 407798 },
 		},
-		auraNames = { "Seal of Righteousness", "Seal of the Crusader", "Seal of Command", "Seal of Fury", "Seal of Justice", "Seal of Light", "Seal of Wisdom", "Seal of Martyrdom" },
 		glowSpellIds = {},
 		glowSpellNames = {},
 		iconSpellId = 20154,
@@ -1541,19 +1714,55 @@ ns.RULES = {
 	{
 		id = "all_crusader",
 		class = "ALL", category = "proc", trigger = "buff",
-		name = "Holy Strength (Crusader)", nameTr = "Holy Strength (Crusader)",
-		desc = "Crusader weapon enchant proc (+100 Strength).",
-		descTr = "Crusader silah büyüsü açıldı (+100 Strength).",
-		spellIds = { 20007 },
-		auraNames = { "Holy Strength" },
+		name = "Crusader (Weapon Enchant)", nameTr = "Crusader (Silah Büyüsü)",
+		desc = "Your weapon's Crusader is up: Holy Strength, 15 seconds. With it on both weapons each has a frame and seconds of its own. WoW Forever's Grand Crusader, Grand Inquisitor, Grand Arcanist and Grand Sorcerer too.",
+		descTr = "Silahındaki Crusader patladı: Holy Strength, 15 saniye. İki silahında da varsa her birinin kendi çerçevesi ve saniyesi olur. WoW Forever'ın Grand Crusader, Grand Inquisitor, Grand Arcanist ve Grand Sorcerer büyüleri de burada.",
+		spellIds = { 20007, 1231124, 1232169, 1231138, 1231162 },
+		auraNames = { "Holy Strength", "Righteous Strength", "Righteous Inquisition", "Righteous Fire", "Righteous Blasting" },
+		-- each: the buff can be there twice, once from each weapon, with its own time. Each has a frame (Parser.twinPlace).
+		each = true,
 		glowSpellIds = {},
 		glowSpellNames = {},
 		iconSpellId = 20007,
 		fallbackIcon = "Interface\\Icons\\Spell_Holy_BlessingOfStrength",
-		art = "blizz_top_serendipity", position = "BOTTOM", color = { 1.00, 0.90, 0.48 },
-		priority = 70, sound = "none", defaultEnabled = false,
+		estDuration = 15,
+		art = "icon_light", position = "TOP", color = { 1.00, 0.90, 0.48 },
+		priority = 79, sound = "none", defaultEnabled = true,
 	},
 }
+
+-- A buff you keep up, whose button on the bars lights up too when it is time to press it again. The button is that of the
+-- one spell that is on you, so each spell of `againSpells` ({ name, IDs }) has a small rule of its own for it. They are in no
+-- list of rules: the player has one rule, with its settings (Parser.effectiveRule reads them, AuraEngine's ruleNow).
+for _, r in ipairs(ns.RULES) do
+	if r.againSpells then
+		r.spellIds, r.auraNames, r.againRules = {}, {}, {}
+		for i, spell in ipairs(r.againSpells) do
+			local ids = {}
+			for k = 2, #spell do
+				ids[k - 1] = spell[k]
+				r.spellIds[#r.spellIds + 1] = spell[k]
+			end
+			r.auraNames[i] = spell[1]
+			r.againRules[i] = {
+				id = r.id .. "_again" .. i, againOf = r.id, class = r.class, category = r.category, trigger = r.trigger, kept = r.kept,
+				name = spell[1], spellIds = ids, auraNames = { spell[1] }, glowSpellIds = ids, glowSpellNames = { spell[1] },
+				color = r.color, position = "NONE", estDuration = r.estDuration, pressAgain = r.pressAgain, priority = r.priority,
+				defaultEnabled = r.defaultEnabled,
+			}
+		end
+	end
+end
+
+function ns.setPressAgain(seconds)
+	for _, r in ipairs(ns.RULES) do
+		if r.againRules and r.pressAgain ~= seconds then
+			r.pressAgain = seconds
+			for _, one in ipairs(r.againRules) do one.pressAgain = seconds end
+			ns.Parser.forgetRule(r)
+		end
+	end
+end
 
 ns.RULE_BY_ID = {}
 for _, r in ipairs(ns.RULES) do ns.RULE_BY_ID[r.id] = r end
@@ -1704,6 +1913,11 @@ ns.DEFAULTS = {
 	realLetters = false,
 	combatOnly = false,
 	keptInFight = false,        -- the buffs you keep up (a paladin's Seal, rule.kept) show in a fight only
+	sealAgain = 5,              -- a Seal lights up so many seconds before its end (3, 5, 10)
+	sealCountdown = true,       -- the button of the Seal that is on counts down to that moment (Glow.lua)
+	sealLock = false,           -- its key casts nothing until then (KeyLock.lua)
+	sealLockKey = "ALT",        -- held: it casts all the same ("SHIFT", "CTRL")
+	sealLockWarn = true,        -- a press that did nothing says why
 	showBurst = true,
 	-- Overlay settings
 	overlayEnabled = true,

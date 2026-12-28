@@ -260,13 +260,14 @@ local function catalogName(catalog, id)
 			return ns.isTr() and (catalog[i].nameTr or catalog[i].name) or catalog[i].name
 		end
 	end
+	local st = catalog == ns.ART_STYLES and ns.ART_BY_ID[lookup] -- (one that is not among the cards)
+	if st then return ns.isTr() and st.nameTr or st.name end
 	return tostring(lookup or "")
 end
 
 local function artKindOf(artId)
-	for _, st in ipairs(ns.ART_STYLES) do
-		if st.id == artId then return st.kind end
-	end
+	local st = ns.ART_BY_ID[artId]
+	if st then return st.kind end
 	if type(artId) == "string" and artId:sub(1, 6) == "crown_" then return "crown" end
 	return "side"
 end
@@ -777,6 +778,49 @@ local function rulesForSelectedClass()
 	return out
 end
 
+-- The row under a paladin's Active Seal: when it is time to press it again, and the countdown to that on its button
+local SEAL_TIME = {}
+local SEAL_AGAIN = { 3, 5, 10 }
+-- and the lock of its key until then: KeyLock.lua
+local KEY_LOCK = {}
+
+local function keyLockState()
+	if not db.sealLock then return L("Yalnız klavye tuşunda, fare tıklamasında değil.", "For its key only, not for mouse clicks.") end
+	if ns.KeyLock.sealOff() then return L("Açık Mühür kapalı: kilit de kapalı.", "Active Seal is off, and so is the lock.") end
+	if ns.KeyLock.broken then return L("Burada çalışmadı: tuş eskisi gibi atar.", "It did not work here: the key casts as before.") end
+	local keys, without = ns.KeyLock.keys()
+	if keys ~= "" then return L("Kilitli: ", "Locked: ") .. keys .. L(". Fareyle tıklayınca atar.", ". Mouse clicks still cast.") end
+	return without > 0 and L("Mühür tuşu kilitlenemedi: eskisi gibi atar.", "The key could not be locked: it casts as before.")
+		or L("Mühre bir tuş ata: fareyle kilit çalışmaz.", "Give the Seal a key: no lock for the mouse.")
+end
+
+local function nextValue(list, now)
+	for i, v in ipairs(list) do if v == now then return list[i % #list + 1] end end
+	return list[1]
+end
+
+local function showSealTimeTip(row)
+	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+	GameTooltip:AddLine(T(L("Mühür tuşunda geri sayım", "Countdown on the Seal's button")), 1, 0.82, 0)
+	GameTooltip:AddLine(T(L("Açık olan mührün çubuktaki düğmesi, bekleme süresindeki bir büyü gibi sayar. Sayı bitince düğme ve çerçeve parlar: şimdi yenile. Aşağıdaki kilit kapalıysa, sayarken basınca mühür yine atılır ve mana gider.",
+		"The button of the Seal that is on counts down like a spell on cooldown. When the number is gone the button and the frame light up: press it again now. Without the lock below, a press while it counts casts the Seal all the same, for its mana.")), 1, 1, 1, true)
+	GameTooltip:AddLine(T(L("Düğme: mührün bitimine kaç saniye kala. Sayının kendisi oyunun bekleme süresi sayıları ayarını izler.",
+		"The button: how many seconds before the Seal's end. The number follows the game's own option for cooldown numbers.")), 0.75, 0.75, 0.75, true)
+	GameTooltip:Show()
+end
+
+local function showKeyLockTip(row)
+	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+	GameTooltip:AddLine(T(L("Mühür açıkken tuşu kilitle", "Lock the key while the Seal is on")), 1, 0.82, 0)
+	GameTooltip:AddLine(T(L("Mühür atılınca aynı tuş, bitimine seçtiğin kadar saniye kalana dek bir şey yapmaz. Çerçeve ve düğme de aynı anda parlar. Başarısız atış kilitlemez, başka bir mühre hemen geçebilirsin.",
+		"Once the Seal is cast, its key does nothing until so many seconds before its end as you choose. The frame and the button light up at the same time. A cast that fails locks nothing, and another Seal can be cast at once.")), 1, 1, 1, true)
+	GameTooltip:AddLine(T(L("Düğmeler: ne zaman açılacağı, kilitliyken yine de atmak için basılı tutulacak tuş, uyarı yazısı.",
+		"The buttons: when it opens, the key to hold to cast all the same, and the warning.")), 1, 1, 1, true)
+	GameTooltip:AddLine(T(L("Yalnız oyunun kendi çubuklarındaki tuşlarda çalışır: fareyle tıklamada ve makroda kilit yoktur. Dövüşte süreyi basıştan sonra farenin ilk kıpırtısıyla saymaya başlar. Mühür erken silinirse basılı tutulacak tuşu kullan.",
+		"For keys on the game's own bars: a mouse click and a macro have no lock. In a fight it counts from the first move of the mouse after the press. If the Seal is dispelled, use the key to hold.")), 0.75, 0.75, 0.75, true)
+	GameTooltip:Show()
+end
+
 local function refreshSpellsPage()
 	if not db then return end
 	if masterBtn then
@@ -810,6 +854,14 @@ local function refreshSpellsPage()
 	end
 
 	local list = rulesForSelectedClass()
+	local rules = #list
+	for i = 1, rules do -- (its time is set right under the Seal)
+		if list[i].againRules then
+			table.insert(list, i + 1, SEAL_TIME)
+			if ns.KeyLock.supported() then table.insert(list, i + 2, KEY_LOCK) end
+			break
+		end
+	end
 	local totalPages = math.max(1, math.ceil(#list / RULES_PER_PAGE))
 	if rulePage > totalPages then rulePage = totalPages end
 	if rulePage < 1 then rulePage = 1 end
@@ -818,7 +870,32 @@ local function refreshSpellsPage()
 	for i = 1, RULES_PER_PAGE do
 		local r = ruleRows[i]
 		local raw = list[startIdx + i]
-		if raw then
+		r.seal = raw == SEAL_TIME
+		r.lock = raw == KEY_LOCK
+		r.tBtn:SetShown(not (r.seal or r.lock))
+		r.posBtn:SetShown(not r.seal)
+		r.sndBtn:SetShown(not r.seal)
+		if r.lock then
+			r.ruleId = nil
+			r.icon:SetTexture("Interface\\Icons\\INV_Misc_Key_03")
+			r.dot:SetVertexColor(1, 0.82, 0, 1)
+			r.title:SetText(L("Mühür açıkken tuşu kilitle", "Lock the key while the Seal is on"))
+			r.desc:SetText(keyLockState())
+			r.chk:SetChecked(db.sealLock and true or false)
+			r.artBtn:SetText(format(L("Açılış: son %d sn", "Opens: last %d s"), db.sealAgain))
+			r.posBtn:SetText(db.sealLockKey:sub(1, 1) .. db.sealLockKey:sub(2):lower())
+			r.sndBtn:SetText(db.sealLockWarn and L("Uyarı: var", "Warn: on") or L("Uyarı: yok", "Warn: off"))
+			r:Show()
+		elseif r.seal then
+			r.ruleId = nil
+			r.icon:SetTexture("Interface\\Icons\\INV_Misc_PocketWatch_01")
+			r.dot:SetVertexColor(1, 0.82, 0, 1)
+			r.title:SetText(L("Mühür tuşunda geri sayım", "Countdown on the Seal's button"))
+			r.desc:SetText(L("Yeniden basma anına kadar sayar.", "Counts to the moment to press again."))
+			r.chk:SetChecked(db.sealCountdown and true or false)
+			r.artBtn:SetText(format(L("Bitime %d sn kala", "%d s before the end"), db.sealAgain))
+			r:Show()
+		elseif raw then
 			local eff = P.effectiveRule(raw, db.rules and db.rules[raw.id])
 			r.ruleId = raw.id
 			r.icon:SetTexture(Core.getRuleIcon(eff))
@@ -838,7 +915,7 @@ local function refreshSpellsPage()
 	end
 
 	if pageInfoText then
-		pageInfoText:SetText(format(L("Sayfa %d / %d (%d kural)", "Page %d / %d (%d rules)"), rulePage, totalPages, #list))
+		pageInfoText:SetText(format(L("Sayfa %d / %d (%d kural)", "Page %d / %d (%d rules)"), rulePage, totalPages, rules))
 	end
 	setEnabled(prevPageBtn, rulePage > 1)
 	setEnabled(nextPageBtn, rulePage < totalPages)
@@ -910,7 +987,15 @@ local function buildSpellsPage(p)
 		if chk.text then chk.text:SetText("") end
 		if chk.Text then chk.Text:SetText("") end
 		chk:SetScript("OnClick", function(self)
-			if r.ruleId then Core.setRuleOverride(r.ruleId, "enabled", self:GetChecked() and true or false) end
+			if r.lock then
+				db.sealLock = self:GetChecked() and true or false
+				Core.changed()
+			elseif r.seal then
+				db.sealCountdown = self:GetChecked() and true or false
+				Core.changed()
+			elseif r.ruleId then
+				Core.setRuleOverride(r.ruleId, "enabled", self:GetChecked() and true or false)
+			end
 		end)
 		r.chk = chk
 
@@ -942,6 +1027,8 @@ local function buildSpellsPage(p)
 
 		r:EnableMouse(true)
 		r:SetScript("OnEnter", function(self)
+			if GameTooltip and self.lock then return showKeyLockTip(self) end
+			if GameTooltip and self.seal then return showSealTimeTip(self) end
 			if not (GameTooltip and self.ruleId) then return end
 			local raw = findRawRule(self.ruleId)
 			if not raw then return end
@@ -955,10 +1042,17 @@ local function buildSpellsPage(p)
 
 		-- Per-skill Visual Overlay Picker button (lets ANY class pick ANY picture!)
 		local artBtn = button(r, "", 142, 22, function()
-			if r.ruleId then UI.openRuleArtPicker(r.ruleId) end
+			if r.seal or r.lock then
+				db.sealAgain = nextValue(SEAL_AGAIN, db.sealAgain)
+				Core.changed()
+			elseif r.ruleId then
+				UI.openRuleArtPicker(r.ruleId)
+			end
 		end, true)
 		artBtn:SetScript("OnEnter", function(self)
 			if not GameTooltip then return end
+			if r.lock then return showKeyLockTip(r) end
+			if r.seal then return showSealTimeTip(r) end
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:AddLine(T(L("Overlay Görseli Seç", "Pick Overlay Art")), 1, 0.82, 0)
 			GameTooltip:AddLine(T(L("Oyunun proc görselleri, buff'ın kendi ikonu için çerçeveler ve bizim görsellerimiz.",
@@ -970,12 +1064,21 @@ local function buildSpellsPage(p)
 		r.artBtn = artBtn
 
 		local posBtn = button(r, "", 84, 22, function()
-			if r.ruleId then nextSlot(r.ruleId) end
+			if r.lock then
+				db.sealLockKey = nextValue(ns.KeyLock.HOLD, db.sealLockKey)
+				Core.changed()
+			elseif r.ruleId then
+				nextSlot(r.ruleId)
+			end
 		end, true)
 		posBtn:SetPoint("LEFT", artBtn, "RIGHT", 4, 0)
 		r.posBtn = posBtn
 
 		local sndBtn = button(r, "", 82, 22, function()
+			if r.lock then
+				db.sealLockWarn = not db.sealLockWarn
+				Core.changed()
+			end
 			if not r.ruleId then return end
 			local raw = ns.RULE_BY_ID[r.ruleId]
 			if not raw and db.customRules then

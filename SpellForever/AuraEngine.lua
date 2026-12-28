@@ -77,23 +77,24 @@ AuraEngine.createContainer = createContainer -- (Bars.lua has one of its own)
 
 -- The rule after the player's choices, on the side where its picture goes (Parser.sideOf)
 local function ruleNow(raw, settings)
-	local eff = P.effectiveRule(raw, settings and settings.rules and settings.rules[raw.id])
+	local eff = P.effectiveRule(raw, settings and settings.rules and settings.rules[raw.againOf or raw.id])
+	if raw.againOf then return setmetatable({ position = "NONE", showOverlay = false }, { __index = eff }) end -- (Data.lua, againRules)
 	local position = settings and P.sideOf(settings, eff.position) or eff.position
 	if position == eff.position then return eff end
 	return setmetatable({ position = position }, { __index = eff })
 end
 
--- The charges that are left of a buff with two: "2/2", "1/2" (the last one may come as 0)
-local chargeFormatter
-local function ensureChargeFormatter()
-	if chargeFormatter == nil then
-		chargeFormatter = false
+-- The charges of a buff and how many it can have: "1/2", "3/5" (the last one may come as 0)
+local chargeFormatters = {} -- [the most it can have] = formatter, or false
+local function ensureChargeFormatter(most)
+	if chargeFormatters[most] == nil then
+		chargeFormatters[most] = false
 		if C_StringUtil and C_StringUtil.CreateNumericRuleFormatter then
 			local ok, f = pcall(C_StringUtil.CreateNumericRuleFormatter)
-			if ok and f and f.AddBreakpoint and pcall(f.AddBreakpoint, f, { threshold = 0, min = 1, format = "%.0f/2" }) then chargeFormatter = f end
+			if ok and f and f.AddBreakpoint and pcall(f.AddBreakpoint, f, { threshold = 0, min = 1, format = "%.0f/" .. most }) then chargeFormatters[most] = f end
 		end
 	end
-	return chargeFormatter
+	return chargeFormatters[most]
 end
 
 -- Seconds rounded up, as the game does beside its buffs
@@ -129,6 +130,20 @@ local function ensureIconFormatter()
 		end
 	end
 	return iconFormatter
+end
+
+-- The same, in red for the last seconds of a buff you keep up (rule.pressAgain)
+local againFormatters = {}
+local function ensureAgainFormatter(seconds)
+	if againFormatters[seconds] == nil then
+		local f = newFormatter("|cffff5a30%.0f|r")
+		local ok = f and pcall(f.AddBreakpoint, f, {
+			threshold = seconds, step = 1, format = "%.0f",
+			rounding = (Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Up) or 0,
+		}) and pcall(f.AddBreakpoint, f, { threshold = 100, format = "%.0fm", components = { { div = 60, step = 1, rounding = 0 } } })
+		againFormatters[seconds] = ok and f or false
+	end
+	return againFormatters[seconds] or ensureIconFormatter()
 end
 
 local function texForArt(art, side)
@@ -205,11 +220,12 @@ local function newShine(parent, region)
 	return s
 end
 
-function Shine:dress(path, on)
+function Shine:dress(path, on, calm)
 	for _, tex in ipairs({ self.light, self.flare }) do
 		tex:SetTexture(path)
 		tex:SetShown(on)
 	end
+	if calm then self.light:Hide() end
 end
 
 function Shine:flash()
@@ -457,7 +473,7 @@ local function styleNativeGlowFrame(gf, style, color, bw, bh, slotIdx, showPip, 
 	if st == "ants" then
 		local sc = gf._procLoopScale or 1.24
 		gf.procLoop:SetSize(w * sc, h * sc)
-		gf.procLoop:SetVertexColor(r, g, b, gf._procLoopIsAdd and addCap or (idx >= 2 and 0.44 or 0.68))
+		gf.procLoop:SetVertexColor(r, g, b, gf._procLoopIsAdd and addCap or (idx >= 2 and 0.60 or 1.00))
 		gf.procLoop:Show()
 	else
 		gf.procLoop:Hide()
@@ -466,7 +482,7 @@ local function styleNativeGlowFrame(gf, style, color, bw, bh, slotIdx, showPip, 
 	if st == "pulse" then
 		local sc = gf._bagAuraScale or 1.04
 		gf.bagAura:SetSize(w * sc, h * sc)
-		gf.bagAura:SetVertexColor(r, g, b, gf._bagAuraIsAdd and addCap or (idx >= 2 and 0.44 or 0.68))
+		gf.bagAura:SetVertexColor(r, g, b, gf._bagAuraIsAdd and addCap or (idx >= 2 and 0.60 or 1.00))
 		gf.bagAura:Show()
 	else
 		gf.bagAura:Hide()
@@ -475,7 +491,7 @@ local function styleNativeGlowFrame(gf, style, color, bw, bh, slotIdx, showPip, 
 	if st == "sparkle" then
 		local sc = gf._autoRimScale or 1.04
 		gf.autoRim:SetSize(w * sc, h * sc)
-		gf.autoRim:SetVertexColor(r, g, b, gf._autoRimIsAdd and (idx >= 2 and 0.22 or 0.52) or (idx >= 2 and 0.42 or 0.64))
+		gf.autoRim:SetVertexColor(r, g, b, gf._autoRimIsAdd and (idx >= 2 and 0.22 or 0.52) or (idx >= 2 and 0.58 or 0.95))
 		gf.autoRim:Show()
 	else
 		gf.autoRim:Hide()
@@ -484,7 +500,7 @@ local function styleNativeGlowFrame(gf, style, color, bw, bh, slotIdx, showPip, 
 	if st == "brackets" then
 		local sc = gf._procAltScale or 1.24
 		gf.procAlt:SetSize(w * sc, h * sc)
-		gf.procAlt:SetVertexColor(r, g, b, gf._procAltIsAdd and addCap or (idx >= 2 and 0.44 or 0.68))
+		gf.procAlt:SetVertexColor(r, g, b, gf._procAltIsAdd and addCap or (idx >= 2 and 0.60 or 1.00))
 		gf.procAlt:Show()
 	else
 		gf.procAlt:Hide()
@@ -493,7 +509,7 @@ local function styleNativeGlowFrame(gf, style, color, bw, bh, slotIdx, showPip, 
 	if st == "pixel" then
 		local sc = gf._classicAntsScale or 1.14
 		gf.classicAnts:SetSize(w * sc, h * sc)
-		gf.classicAnts:SetVertexColor(r, g, b, idx >= 2 and 0.46 or 0.70)
+		gf.classicAnts:SetVertexColor(r, g, b, idx >= 2 and 0.60 or 1.00)
 		gf.classicAnts:Show()
 	else
 		gf.classicAnts:Hide()
@@ -502,7 +518,7 @@ local function styleNativeGlowFrame(gf, style, color, bw, bh, slotIdx, showPip, 
 	if st == "bar" then
 		local sc = gf._flashScale or 1.02
 		gf.flashTex:SetSize(w * sc, h * sc)
-		gf.flashTex:SetVertexColor(r, g, b, gf._flashIsAdd and (idx >= 2 and 0.22 or 0.52) or (idx >= 2 and 0.40 or 0.64))
+		gf.flashTex:SetVertexColor(r, g, b, gf._flashIsAdd and (idx >= 2 and 0.22 or 0.52) or (idx >= 2 and 0.58 or 0.95))
 		gf.flashTex:Show()
 	else
 		gf.flashTex:Hide()
@@ -545,7 +561,43 @@ local function isLocked(gf)
 	return (not ok) or (ns.isSecret and ns.isSecret(prot)) or (prot and true or false)
 end
 
+-- Whether a button is on the screen. A closed drawer of another addon's bar looks to us like a bar that comes with the
+-- fight (the game marks both "statehidden"), so its button has a frame, which must stay dark until the drawer opens.
+local function isOnScreen(btn)
+	local ok, vis = pcall(btn.IsVisible, btn)
+	if ok and not (ns.isSecret and ns.isSecret(vis)) and not vis then return false end
+	local okA, a = pcall(btn.GetEffectiveAlpha, btn)
+	return not (okA and not (ns.isSecret and ns.isSecret(a)) and type(a) == "number" and a < 0.05)
+end
+
+local function lightGlowFrame(gf, btn)
+	gf._onBtn, gf._lit = btn, isOnScreen(btn)
+	pcall(gf.SetAlpha, gf, gf._lit and 1 or 0)
+end
+
+-- Bars and drawers open and close without a word to us, in a fight too. Only the alpha changes here.
+local buttonWatch = CreateFrame("Frame")
+buttonWatch._watchesButtons = true
+local sinceLook = 0
+buttonWatch:SetScript("OnUpdate", function(_, elapsed)
+	sinceLook = sinceLook + (elapsed or 0)
+	if sinceLook < 0.1 then return end
+	sinceLook = 0
+	local came = false
+	for _, entry in pairs(entries) do
+		for _, gf in ipairs(entry.glowFrames or {}) do
+			local btn = gf._onBtn
+			if btn and isOnScreen(btn) ~= gf._lit then
+				lightGlowFrame(gf, btn)
+				came = came or gf._lit
+			end
+		end
+	end
+	if came and not buttonsHeld() then AuraEngine.syncButtonGlows() end -- (it may have opened in another place)
+end)
+
 local function hideGlowFrame(gf)
+	gf._onBtn = nil
 	pcall(gf.SetAlpha, gf, 0)
 	if not isLocked(gf) then pcall(gf.Hide, gf) end
 end
@@ -560,10 +612,69 @@ local function hideEntryGlows(entry)
 	end
 end
 
+-- The light on the button of a buff you keep up, for its last seconds (Data.lua, againRules). Addons cannot read the time in a
+-- fight: the game fills `bar` with it, and a mask on the end of the fill uncovers the light. The bar is so long that the end
+-- crosses a button within AGAIN_SWEEP seconds, from the top down. One bar does for the spell's buttons on every bar.
+local AGAIN_SWEEP, AGAIN_TALL = 0.5, 64 -- (AGAIN_TALL: the light of a big button, 45 high; one bar does for all sizes)
+local AGAIN_PARTS = { "procLoop", "bagAura", "autoRim", "procAlt", "classicAnts", "flashTex" }
+
+local function toScreenScale(f)
+	if f.SetIgnoreParentScale then
+		f:SetIgnoreParentScale(true)
+		f:SetScale(UIParent:GetEffectiveScale())
+	end
+end
+
+-- The bar of a button, once the game fills it. nil: it does not, and then the light must stay off.
+local function againBarOf(btn, appBar, eff)
+	local bar = btn._sfAgainBar
+	if not bar then
+		if buttonsHeld() or not btn.SetDurationBar then return nil end
+		bar = CreateFrame("StatusBar", nil, appBar)
+		bar:EnableMouse(false)
+		bar:SetOrientation("VERTICAL")
+		bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+		bar:SetStatusBarColor(1, 1, 1, 0)
+		bar:SetMinMaxValues(0, 1)
+		bar:SetValue(1)
+		btn._sfAgainBar = bar
+	end
+	if btn._sfBarFor ~= bar then
+		if inLockdown() then return nil end
+		local dir = (Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime) or 1
+		if not pcall(btn.SetDurationBar, btn, bar, { direction = dir }) then return nil end
+		btn._sfBarFor, btn._sfDurationBound = bar, true
+	end
+	if not buttonsHeld() then
+		bar._second = AGAIN_TALL / AGAIN_SWEEP
+		bar._again = eff.pressAgain
+		toScreenScale(bar)
+		bar:ClearAllPoints()
+		bar:SetSize(2, eff.estDuration * bar._second)
+		bar:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", 0, -eff.pressAgain * bar._second)
+	end
+	return bar._second and bar or nil
+end
+
+local function coverGlowFrame(gf, bar)
+	if gf._againMask then
+		gf._againBar = bar
+		return
+	end
+	local mask = gf:CreateMaskTexture()
+	mask:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	for _, part in ipairs(AGAIN_PARTS) do gf[part]:AddMaskTexture(mask) end
+	for _, spark in ipairs(gf.sparks) do spark:AddMaskTexture(mask) end
+	gf._againMask, gf._againBar = mask, bar
+end
+
 local function moveGlowFrame(gf, rect, strata, level)
-	if gf.SetIgnoreParentScale then -- (it is on an action button: it does not grow with the pictures, see Camera.lua)
-		gf:SetIgnoreParentScale(true)
-		gf:SetScale(UIParent:GetEffectiveScale())
+	toScreenScale(gf) -- (it is on an action button: it does not grow with the pictures, see Camera.lua)
+	local mask, bar = gf._againMask, gf._againBar
+	if mask then
+		mask:ClearAllPoints()
+		mask:SetSize(rect.bw * 2, (bar._again + 1) * bar._second)
+		mask:SetPoint("BOTTOM", bar:GetStatusBarTexture(), "TOP", rect.px, rect.py)
 	end
 	gf:ClearAllPoints()
 	gf:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rect.px, rect.py)
@@ -577,7 +688,7 @@ end
 local function seatGlowFrame(gf, rect, strata, level)
 	if not buttonsHeld() then
 		moveGlowFrame(gf, rect, strata, level)
-		gf:SetAlpha(1)
+		lightGlowFrame(gf, rect.btn)
 		return true
 	end
 	local moved = (not combatMoveRefused) and (not isLocked(gf)) and pcall(moveGlowFrame, gf, rect, strata, level)
@@ -592,7 +703,7 @@ local function seatGlowFrame(gf, rect, strata, level)
 		combatMoveRefused = true
 		return false
 	end
-	pcall(gf.SetAlpha, gf, 1)
+	lightGlowFrame(gf, rect.btn)
 	return true
 end
 
@@ -681,6 +792,17 @@ local function syncEntryGlows(entry, eff, settings, wantGlow, allowCombatAttach,
 		return false
 	end
 
+	-- (with no button for it on the bars too: a page change in a fight can bring one, and then the game takes no new bar)
+	local againBar = nil
+	if entry.raw.againOf then
+		againBar = againBarOf(entry.btnA, appBar, eff)
+		if not againBar then
+			pendingApply = true
+			hideEntryGlows(entry)
+			return false
+		end
+	end
+
 	local rects = entry.cachedRects
 	if (not rects or #rects == 0) and ns.Glow and ns.Glow.getMatchingButtonRects then
 		rects = ns.Glow.getMatchingButtonRects(eff, latestResolvedGlows and latestResolvedGlows[entry.id])
@@ -701,6 +823,7 @@ local function syncEntryGlows(entry, eff, settings, wantGlow, allowCombatAttach,
 		if not (rect.alpha and rect.alpha < 0.05) then
 			shownCount = shownCount + 1
 			local made, gf = pcall(ensureNativeGlowFrame, entry, appBar, shownCount) -- (a held button may take no new frame)
+			if made and againBar then made = pcall(coverGlowFrame, gf, againBar) end
 			local slotIdx = rect.slotIdx or 1
 			local total = rect.total or 1
 			local col = rect.distinctColor or eff.color
@@ -708,7 +831,7 @@ local function syncEntryGlows(entry, eff, settings, wantGlow, allowCombatAttach,
 			-- Highest-priority proc sits cleanly on top of lower-priority borders (zero additive blowout!)
 			local borderLevel = math.min(8980, baseLevel + 18 - math.min(6, slotIdx) * 2)
 			local pipLevel = math.min(9000, baseLevel + 24)
-			local showPip = allowPips and total >= 2 and slotIdx <= 4
+			local showPip = allowPips and total >= 2 and slotIdx <= 4 and not againBar
 			local strata = rect.strata or "MEDIUM"
 
 			if not (made and seatGlowFrame(gf, rect, strata, borderLevel)) then
@@ -766,6 +889,9 @@ end
 
 local function feedIcon(c) c.icon:SetTexture(c.live:GetTexture()) end -- (what the game wrote; it may be a secret)
 
+-- (as far as the game filled them: a frame on the fill is as long as that)
+local function feedRunes(c) c.runes.bar:SetValue(c.runeProbe:GetWidth()) end
+
 local function tickCopies()
 	local now = GetTime()
 	for _, c in pairs(copies) do
@@ -778,6 +904,7 @@ local function tickCopies()
 		else
 			if c.drain and not c.blind and not pcall(feed, c) then c.blind = true end
 			if c.live then pcall(feedIcon, c) end
+			if c.runesOn then pcall(feedRunes, c) end
 		end
 	end
 end
@@ -797,7 +924,8 @@ end
 
 local function copyOf(btn, appBar, parent)
 	local c = copies[btn]
-	if c or buttonsHeld() then return c end
+	if c or buttonsHeld() or btn._sfNoCopy then return c end
+	btn._sfNoCopy = true -- (asked for once)
 	local ok, sensor = pcall(CreateFrame, "Frame", nil, appBar)
 	if not (ok and sensor) then return nil end
 	local frame = CreateFrame("Frame", nil, parent)
@@ -851,6 +979,18 @@ local function mirrorPicture(c, o)
 		c.icon:SetAlpha(o.alpha)
 	end
 	c.icon:SetShown(o.icon ~= nil)
+	c.runesOn = o.runes ~= nil
+	if o.runes then
+		if not c.runes then
+			c.runes = ns.newRuneRow(c.frame)
+			c.runeProbe = CreateFrame("Frame", nil, c.frame)
+			pcall(c.runeProbe.SetAllPoints, c.runeProbe, o.runes.bar:GetStatusBarTexture())
+		end
+		ns.placeRuneRow(c.runes, o.w, o.most)
+		c.runes.bar:SetMinMaxValues(0, c.runes.bar:GetWidth())
+		c.runes:SetAlpha(o.alpha)
+	end
+	if c.runes then c.runes:SetShown(c.runesOn) end
 	c.mask:SetTexture(o.horiz and ns.TEX.mask_h or ns.TEX.mask_v, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
 	c.level:SetOrientation(o.horiz and "HORIZONTAL" or "VERTICAL")
 	if c.level.SetFillStyle and Enum and Enum.StatusBarFillStyle then
@@ -894,7 +1034,7 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 
 	local isHoriz = (side == "TOP" or side == "BOTTOM")
 	-- A frame with the buff's icon in it has a place and a size of its own, and does not drain: it is a thing, not a glow
-	local upright = ns.isIconFrame(eff.art, side)
+	local upright, row = ns.isIconFrame(eff.art, side) -- (row: runes for the charges, no icon and no time)
 	local ownX, ownY, ownSize
 	local put = false -- (the player put the pictures of this side there)
 	if upright then
@@ -903,25 +1043,40 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		ownX, ownY, ownSize, put = P.picturePlace(settings, side)
 	end
 	local scale, grow = P.overlaySize(settings, ownSize)
+	local quiet = eff.quiet and not upright -- (Parser.quietPlace)
 	local alpha = settings.overlayAlpha or 0.92
 	-- Never drain untimed buffs (noTimer=true) or icon-frame overlays, otherwise an empty 0-height durationBar masks customTexture invisible!
 	local useDrain = settings.overlayDrain ~= false and (not upright) and (eff.noTimer ~= true)
 	local visOverlay = (showOverlayVisual ~= false)
-	local showTimer = visOverlay and showTimerText and (settings.showTimer ~= false) and (eff.noTimer ~= true)
+	local showTimer = visOverlay and showTimerText and (settings.showTimer ~= false) and (eff.noTimer ~= true) and not quiet and not row
 
 	local shortSide = math.floor(118 * scale + 0.5)
 	local longSide = math.floor(236 * scale + 0.5)
 	local w = isHoriz and longSide or shortSide
 	local h = isHoriz and shortSide or longSide
 	local outerPx = math.floor((outerOffset or 0) * shortSide + 0.5)
+	local quietX, quietY
+	if quiet then quietX, quietY, w, h = P.quietPlace(side, ownX, ownY, scale, outerOffset) end
 
 	if not inLockdown() then
 		local parent = btn:GetParent() or anchor
-		btn:ClearAllPoints()
+		if not btn._sfInGroup then btn:ClearAllPoints() end
 		btn:SetSize(w, h)
-		if btn.SetFrameStrata then pcall(btn.SetFrameStrata, btn, upright and ns.ICON_FRAME_STRATA or "MEDIUM") end
-		if upright then
+		if btn.SetFrameStrata then pcall(btn.SetFrameStrata, btn, upright and not row and ns.ICON_FRAME_STRATA or "MEDIUM") end
+		if btn._sfInGroup then
+			entry.pairW, entry.pairH = w, h -- (the game puts it into its place: placePair)
+		elseif upright then
 			btn:SetPoint("CENTER", parent, "CENTER", ownX - (settings.overlayOffsetX or 0), ownY - (settings.overlayOffsetY or 0))
+		elseif quiet and put then
+			btn:SetPoint("CENTER", parent, "CENTER", quietX, quietY)
+		elseif quiet then
+			-- (from the edge where the first picture of this side begins, like that one)
+			local edge = (side == "LEFT" or side == "BOTTOM") and shortSide / 2 or -shortSide / 2
+			if isHoriz then
+				btn:SetPoint("CENTER", parent, side, quietX - ownX, quietY - (ownY + edge))
+			else
+				btn:SetPoint("CENTER", parent, side, quietX - (ownX + edge), quietY - ownY)
+			end
 		elseif put then
 			local out = (side == "LEFT" or side == "BOTTOM") and -outerPx or outerPx
 			btn:SetPoint("CENTER", parent, "CENTER", ownX + (isHoriz and 0 or out), ownY + (isHoriz and out or 0))
@@ -953,15 +1108,29 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		ctex:SetShown(visOverlay)
 		if ctex.pulse then pcall(upright and ctex.pulse.Stop or ctex.pulse.Play, ctex.pulse) end
 	end
-	if upright and not btn._sfShine and not buttonsHeld() then
+	local framed = upright and not row
+	if framed and not btn._sfShine and not buttonsHeld() then
 		local made, shine = pcall(newShine, appBar, btn)
 		btn._sfShine = made and shine or nil
 	end
-	if btn._sfShine then btn._sfShine:dress(texPath, upright and visOverlay) end
-	if upright and not btn._sfIconParts and not buttonsHeld() then addIconParts(btn, appBar) end
+	if btn._sfShine then btn._sfShine:dress(texPath, framed and visOverlay, eff.pressAgain ~= nil) end
+	-- A buff you keep up: its frame lights up when it is time to press it again
+	local call, again = btn._sfCall, framed and eff.pressAgain or nil
+	if again and not call and btn.SetDurationBar and not buttonsHeld() then
+		local made, new = pcall(ns.newCall, appBar, true)
+		call = made and new or nil
+		btn._sfCall = call
+	end
+	if call then
+		if again then ns.placeCall(call, texPath, w, h, again, eff.estDuration) end
+		call:SetAlpha(alpha)
+		-- (not before the game fills its bar: an empty one would light it all the time)
+		call:SetShown(again ~= nil and visOverlay and (btn._sfBarFor == call.bar or not inLockdown()))
+	end
+	if framed and not btn._sfIconParts and not buttonsHeld() then addIconParts(btn, appBar) end
 	if btn._sfSwipe then
 		-- (the game shows and hides it; it does not touch its alpha)
-		local on = upright and visOverlay and settings.overlayDrain ~= false and eff.noTimer ~= true
+		local on = framed and visOverlay and settings.overlayDrain ~= false and eff.noTimer ~= true
 		pcall(function()
 			if upright then ns.placeIconSwipe(btn._sfSwipe, appBar, w) end
 			btn._sfSwipe:SetAlpha(on and 1 or 0)
@@ -972,15 +1141,15 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	local buffIcon = appBar.buffIcon
 	if buffIcon then
 		-- One rule for several buffs: the game writes the icon of the one that is on, in a fight too
-		if eff.kept and not btn._sfIconBound and btn.SetIcon and not inLockdown() then
+		if (eff.kept or eff.each) and not btn._sfIconBound and btn.SetIcon and not inLockdown() then
 			btn._sfIconBound = pcall(btn.SetIcon, btn, buffIcon)
 		end
 		if upright then
 			if not btn._sfIconBound then buffIcon:SetTexture(ns.Core.getRuleIcon(eff)) end
 			ns.placeBuffIcon(buffIcon, appBar, w)
 		end
-		buffIcon:SetAlpha(upright and visOverlay and alpha or 0) -- (the game may show it again)
-		buffIcon:SetShown(upright and visOverlay)
+		buffIcon:SetAlpha(framed and visOverlay and alpha or 0) -- (the game may show it again)
+		buffIcon:SetShown(framed and visOverlay)
 	end
 	if sghost then
 		if visOverlay and showSpentGhost then
@@ -1023,17 +1192,19 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	local apps = tonumber(minApps) or 0
 	if apps < 2 then apps = 0 end
 	if not inLockdown() then
-		if not btn._sfDurationBound then
-			if durBar and btn.SetDurationBar then
+		local timeBar = again and call and call.bar or btn._sfAgainBar or durBar -- (a frame with an icon does not drain: its bar is free)
+		if not btn._sfDurationBound or btn._sfBarFor ~= timeBar then
+			if timeBar and btn.SetDurationBar then
 				local dir = (Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime) or 1
-				pcall(btn.SetDurationBar, btn, durBar, { direction = dir })
+				btn._sfBarFor = pcall(btn.SetDurationBar, btn, timeBar, { direction = dir }) and timeBar or nil
+				if call and btn._sfBarFor ~= call.bar then call:Hide() end
 			end
 			btn._sfDurationBound = true
 		end
 		local dTextBind = appBar.durationText
-		local timeKind = upright and "icon" or "beside"
+		local timeKind = again and "again" .. again or upright and "icon" or "beside"
 		if showTimer and dTextBind and btn._sfTimerBound ~= timeKind and btn.SetDurationText then
-			local fmt = upright and ensureIconFormatter() or ensureFormatter()
+			local fmt = again and ensureAgainFormatter(again) or upright and ensureIconFormatter() or ensureFormatter()
 			if fmt then
 				pcall(btn.SetDurationText, btn, dTextBind, { textFormatter = fmt })
 			else
@@ -1070,6 +1241,26 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		if apps == 0 and appBar.Show then
 			pcall(appBar.Show, appBar)
 		end
+	end
+
+	-- The runes: the game fills their bar with the charges, in a fight too. They are in the button, so it shows and hides them.
+	local runes = btn._sfRunes
+	if row and not runes and not buttonsHeld() then
+		local made, new = pcall(ns.newRuneRow, appBar)
+		runes = made and new or nil
+		btn._sfRunes = runes
+	end
+	if runes then
+		if row then
+			local n = ns.placeRuneRow(runes, w, eff.maxStacks)
+			if btn._sfRunesFor ~= n and btn.SetApplicationBar and not inLockdown() then
+				runes.bar:SetMinMaxValues(0, n)
+				runes.bar:SetValue(1)
+				if pcall(btn.SetApplicationBar, btn, runes.bar, { minApplications = 0, maxApplications = n }) then btn._sfRunesFor = n end
+			end
+			runes:SetAlpha(alpha)
+		end
+		runes:SetShown(row and visOverlay)
 	end
 
 	-- Attach/detach durationMask AFTER binding check so an unbound mid-combat 0-height durationBar NEVER clips customTexture to 0px!
@@ -1129,12 +1320,15 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		dBg:SetShown(showBg)
 	end
 
-	-- The charges that are left, under the countdown. The game writes them, in a fight too.
-	local count, showCount = btn._sfCount, visOverlay and not isSecondary and eff.splitByStacks == true and settings.showStacks ~= false
-	if showCount and not count and btn.SetApplicationCount and not inLockdown() and ensureChargeFormatter() then
+	-- How many charges it has, under the countdown. The game writes them, in a fight too. (Not where the picture waits for all.)
+	local most = eff.maxStacks or 0
+	local counted = most > 1 and (tonumber(eff.minStacks) or 0) < most
+	local count, showCount = btn._sfCount, visOverlay and not isSecondary and counted and settings.showStacks ~= false
+		and not (row and btn._sfRunesFor)
+	if showCount and not count and btn.SetApplicationCount and not inLockdown() and ensureChargeFormatter(most) then
 		count = appBar:CreateFontString(nil, "OVERLAY")
 		count:SetFont("Fonts\\FRIZQT__.TTF", 14, "THICKOUTLINE")
-		if pcall(btn.SetApplicationCount, btn, count, { formatter = ensureChargeFormatter() }) then
+		if pcall(btn.SetApplicationCount, btn, count, { formatter = ensureChargeFormatter(most) }) then
 			btn._sfCount = count
 		else
 			count:Hide()
@@ -1143,7 +1337,7 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 	end
 	if count then
 		local size = math.max(14, math.min(40, math.floor((settings.timerSize or 22) + 0.5)))
-		count:SetFont("Fonts\\FRIZQT__.TTF", math.max(5, math.floor(size * 0.85 * grow + 0.5)), "THICKOUTLINE")
+		count:SetFont("Fonts\\FRIZQT__.TTF", math.max(5, math.floor(size * (quiet and 0.65 or 0.85) * grow + 0.5)), "THICKOUTLINE")
 		count:SetTextColor(1, 0.96, 0.78, 1)
 		count:SetShadowColor(0, 0, 0, 1)
 		count:SetShadowOffset(2, -2)
@@ -1156,14 +1350,35 @@ local function configureButtonVisuals(btn, entry, isSecondary, eff, side, outerO
 		count:SetAlpha(showCount and 1 or 0) -- (the game shows and hides it; it does not touch this)
 	end
 
+	if btn._sfInGroup == "new" then return end -- (its copy: once the game has it in the group)
 	local copy = copyOf(btn, appBar, entry.container == targetContainer and targetWrap or entry.container == keptContainer and keptWrap or anchor)
 	if copy then
 		mirrorPicture(copy, {
 			shown = visOverlay, horiz = isHoriz, drain = useDrain and btn._sfDurationBound == true, ghost = showSpentGhost,
 			path = texPath, u0 = u0, u1 = u1, v0 = v0, v1 = v1, alpha = alpha, w = w, h = h,
-			icon = upright and ns.Core.getRuleIcon(eff) or nil, live = upright and btn._sfIconBound and buffIcon or nil,
+			icon = framed and ns.Core.getRuleIcon(eff) or nil, live = framed and btn._sfIconBound and buffIcon or nil,
+			runes = row and runes or nil, most = eff.maxStacks,
 		})
 	end
+end
+
+-- The two frames of a buff that can be there twice (rule.each). The game's slots show one aura each, all the same one, so
+-- these are a group: the game gives every aura a frame and puts them in a row, and the gap is the way to the other side.
+local function dressPair(entry, eff, settings, wantOverlay)
+	for _, btn in ipairs(entry.pair) do
+		-- (in a pcall: the game may not let addons anchor to frames it lays out itself; they are complete by then)
+		local ok, err = pcall(configureButtonVisuals, btn, entry, false, eff, eff.position, 0, settings, true, 0, false, wantOverlay)
+		if not ok then entry.pairError = err end
+	end
+end
+
+local function placePair(entry, eff, settings)
+	local c, w, h = entry.pairContainer, entry.pairW, entry.pairH
+	if not w then return end
+	local x, y, size = P.ownPlace(settings, entry.id, eff.position, ns.Core.ownRank(entry.id))
+	c:ClearAllPoints()
+	c:SetPoint("TOPLEFT", anchor, "CENTER", x - (settings.overlayOffsetX or 0) - w / 2, y - (settings.overlayOffsetY or 0) + h / 2)
+	pcall(c.SetAuraGroupLayout, c, entry.keyA, { elementSpacing = P.twinPlace(settings, x, size) - x - w })
 end
 
 local function initSlotFrame(btn, entry, isSecondary)
@@ -1177,6 +1392,7 @@ local function initSlotFrame(btn, entry, isSecondary)
 	local pi = btn.pulsableItem
 	local appBar = pi and pi.applicationBar
 	if not appBar then return end
+	if entry.raw.againOf then btn._sfNoCopy = true end -- (no picture: none to fade out)
 
 	local durBar = appBar.durationBar
 	local mask = appBar.durationMask
@@ -1189,7 +1405,7 @@ local function initSlotFrame(btn, entry, isSecondary)
 		if not inLockdown() and btn.SetDurationBar then
 			local dir = (Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime) or 1
 			pcall(btn.SetDurationBar, btn, durBar, { direction = dir })
-			btn._sfDurationBound = true
+			btn._sfDurationBound, btn._sfBarFor = true, durBar
 		else
 			-- Leave mask detached until out-of-combat SetDurationBar binds it so a 0-height bar never hides customTexture!
 			mask:Hide()
@@ -1212,7 +1428,10 @@ local function initSlotFrame(btn, entry, isSecondary)
 		pcall(ctex.pulse.Play, ctex.pulse)
 	end
 
-	if isSecondary then
+	if entry.pair and btn._sfInGroup then
+		entry.pair[#entry.pair + 1] = btn
+		return
+	elseif isSecondary then
 		entry.btnB = btn
 	else
 		entry.btnA = btn
@@ -1302,6 +1521,29 @@ local function addSlot(container, slotKey, filter, includeIds, entry, isSecondar
 	return true
 end
 
+local function addPair(entry, includeIds)
+	if not playerContainer.AddAuraGroup then return end
+	local c = createContainer("SpellForeverPairAuraContainer_" .. entry.id, "player", anchor)
+	if not (c and c.AddAuraGroup and c.SetAuraGroupEnabled and c.SetAuraGroupLayout) then return end
+	entry.pair = {}
+	local eff = ruleNow(entry.raw, latestSettings)
+	local ok = pcall(c.AddAuraGroup, c, entry.keyA, "HELPFUL", {
+		templateNames = { "SpellForeverAuraSlotTopTemplate" },
+		initializeFrame = function(btn)
+			btn._sfInGroup = "new"
+			initSlotFrame(btn, entry)
+			pcall(configureButtonVisuals, btn, entry, false, eff, eff.position, 0, latestSettings, true, 0, false, true)
+			btn._sfInGroup = true
+		end,
+		maxFrameCount = 2,
+		-- (as they came: a frame does not change sides while its buff is on)
+		sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.AuraInstanceIDOnly,
+		sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal,
+		candidateFilters = { includeSpellIDs = includeIds },
+	})
+	if ok then entry.pairContainer = c else entry.pair = nil end
+end
+
 -- At once in a fight, and softly away after it. The game hands us no aura here, only the alpha of a frame of ours.
 local function fadeKept(self, elapsed)
 	local a = (self:GetAlpha() or 0) - elapsed / 0.4
@@ -1382,6 +1624,18 @@ local function applyEntry(entry, settings, skipRectRefresh)
 		configureButtonVisuals(entry.btnB, entry, true, eff, b.side, b.outer, settings, timerOnB, b.apps, b.ghost, wantOverlay)
 	end
 
+	if entry.pairContainer then
+		local framed = wantOverlay and ns.isIconFrame(eff.art, eff.position) -- (else it is a picture like the others)
+		if framed then
+			a.on, b.on = false, false
+			if not held then dressPair(entry, eff, settings, wantOverlay) end
+		end
+		if not inLockdown() then
+			if framed then placePair(entry, eff, settings) end
+			pcall(entry.pairContainer.SetAuraGroupEnabled, entry.pairContainer, entry.keyA, framed)
+		end
+	end
+
 	if not inLockdown() and c and c.SetAuraSlotEnabled then
 		pcall(c.SetAuraSlotEnabled, c, entry.keyA, a.on)
 		pcall(c.SetAuraSlotEnabled, c, entry.keyB, b.on)
@@ -1456,6 +1710,9 @@ end
 function AuraEngine.handlesGlow(ruleId)
 	if not active or paused then return false end
 	local entry = entries[ruleId]
+	for _, one in ipairs(entry and entry.raw.againRules or {}) do
+		if entries[one.id] and entries[one.id].nativeGlowActive then return true end
+	end
 	return entry ~= nil and entry.nativeGlowActive == true
 end
 
@@ -1536,23 +1793,73 @@ function AuraEngine.registerRule(rule, settings, autoOuter)
 	if not okA then return false end
 	local okB = addSlot(container, keyB, filter, includeIds, entry, true, tplB)
 
+	if rule.each then addPair(entry, includeIds) end
+
 	entries[rule.id] = entry
 	entryOrder[#entryOrder + 1] = rule.id
 	if not okB then entry.btnB = nil end
 	applyEntry(entry, cfg)
+	for _, one in ipairs(rule.againRules or {}) do AuraEngine.registerRule(one, settings, 0) end
 	return true
+end
+
+-- The places one behind the other. The game draws these pictures where they were put, whatever else is up, so of the rules
+-- with an `outerOffset` no two of a class may have the same one: the later one goes to the next free place further out.
+-- (`sharesPlace`: the rule it may stand on, one of another build.)
+local SIDE_PLACES = { 0, 0.56, 1.08, 1.60, 2.12, 2.64 }
+local HORIZ_PLACES = { 0, 0.48, 0.96, 1.44, 1.92 }
+
+local function freePlace(r, eff, counts, behind)
+	local pos = eff.position
+	if not eff.enabled or not eff.showOverlay or pos == "NONE" or ns.isIconFrame(eff.art, pos) then return r.outerOffset end
+	local horiz = pos == "TOP" or pos == "BOTTOM"
+	local places = horiz and HORIZ_PLACES or SIDE_PLACES
+	local sides = pos == "BOTH" and { "LEFT", "RIGHT" } or { pos }
+	counts.taken = counts.taken or {}
+	local function free(i)
+		for _, side in ipairs(sides) do
+			local by = counts.taken[side .. i]
+			if by and by ~= r.sharesPlace then return false end
+		end
+		return true
+	end
+	local at = #places
+	for i = 1, #places do
+		-- (moved from a side to the top or back, 0.56 and 0.48 are the same place)
+		if places[i] > r.outerOffset - 0.1 and free(i) and (not behind or i == #places or free(i + 1)) then
+			at = i
+			break
+		end
+	end
+	for _, side in ipairs(sides) do
+		counts.taken[side .. at] = r.id
+		if behind then counts.taken[side .. (at + 1)] = r.id end -- (its second charge)
+	end
+	return places[at]
 end
 
 -- How far out a rule's picture stands: the first one on the sides (and at the top or bottom) is next to the character,
 -- later ones further out. `counts`: how many are there already.
 local function nextOuter(r, eff, counts)
 	local behind = eff.enabled and P.bothOnOneSide(eff, eff.position) and eff.position
-	if r.outerOffset ~= nil then
+	if r.outerOffset ~= nil and r.class ~= "ALL" then
+		counts.behind = behind or counts.behind
+		return freePlace(r, eff, counts, behind)
+	elseif r.outerOffset ~= nil then
 		local taken = eff.enabled and counts.behind == eff.position and r.outerOffset > 0.5 -- (by the second charge of another one)
 		counts.behind = behind or counts.behind
 		return r.outerOffset + (taken and 0.52 or 0)
 	end
 	if not eff.enabled or eff.position == "NONE" or ns.isIconFrame(eff.art, eff.position) then return 0 end
+	if eff.quiet then -- (it takes no place from the others: how many quiet ones are there already)
+		counts.quiet = counts.quiet or {}
+		local n = 0
+		for _, side in ipairs(eff.position == "BOTH" and { "LEFT", "RIGHT" } or { eff.position }) do
+			n = math.max(n, counts.quiet[side] or 0)
+			counts.quiet[side] = (counts.quiet[side] or 0) + 1
+		end
+		return n
+	end
 	if eff.position == "TOP" or eff.position == "BOTTOM" then
 		counts.horiz = (counts.horiz or 0) + 1
 		return (counts.horiz == 1) and 0 or 0.48
@@ -1654,6 +1961,10 @@ function AuraEngine.applySettings(settings)
 			if playerContainer and playerContainer.UpdateAllAuras then pcall(playerContainer.UpdateAllAuras, playerContainer) end
 			if targetContainer and targetContainer.UpdateAllAuras then pcall(targetContainer.UpdateAllAuras, targetContainer) end
 			if keptContainer and keptContainer.UpdateAllAuras then pcall(keptContainer.UpdateAllAuras, keptContainer) end
+			for _, entry in pairs(entries) do
+				local c = entry.pairContainer
+				if c and c.UpdateAllAuras then pcall(c.UpdateAllAuras, c) end
+			end
 		end)
 	end
 end

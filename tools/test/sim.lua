@@ -39,10 +39,19 @@ local function expectNoCombatViolations(what)
 	print("  ok  " .. (what or "no combat lockdown violations"))
 end
 
+-- The game's pictures by name. Its files list many of them with "-2x" at the end; the game itself knows none by such a name.
+local function atlasInfo(name)
+	return not name:lower():find("[-_]2x$") and { file = 1 } or nil
+end
+
 local FIELDS = { Text = true, TabSystem = true, NineSlice = true, Bg = true, TitleText = true, CloseButton = true, Icon = true, Applications = true }
 local frameStub
 local function frameMethod(k, self)
 	if k == "SetScript" then return function(self, ev, fn) self["_" .. ev] = fn end end
+	if k == "SetAtlas" then return function(self, name)
+		if name and not atlasInfo(name) then error("no such atlas: " .. name, 2) end
+		self._atlas = name
+	end end
 	if k == "GetScript" then return function(self, ev) return self["_" .. ev] end end
 	if k == "HookScript" then return function(self, ev, fn)
 		local old = self["_" .. ev]
@@ -1245,7 +1254,21 @@ do
 		end,
 	}, { __call = function(_, name) if name == "LibActionButton-1.0-ElvUI" then return fakeLab end end })
 
-	local enumList = { spellbookBtn, clickUnitBtn, neuronBtn }
+	-- 7f. A spell on another addon's bar: a secure button without a slot, for which the game's CalculateAction answers 1
+	local dockBtns = {}
+	for i = 1, 2 do
+		local b = frameStub("DocksForeverTest" .. i, UIParent)
+		b.GetObjectType = function() return "Button" end
+		b:SetAttribute("type1", "spell")
+		b:SetAttribute("spell1", "Fire Blast")
+		b.GetID = function() return i - 1 end -- (the second one has a number, but casts a spell)
+		b.CalculateAction = function(self) return self:GetAttribute("action") or 1 end
+		b.GetCenter = function() return 540 + i * 40, 110 end
+		b.GetWidth = function() return 36 end
+		b.GetHeight = function() return 36 end
+		dockBtns[i] = b
+	end
+	local enumList = { spellbookBtn, clickUnitBtn, neuronBtn, dockBtns[1], dockBtns[2] }
 	_G.EnumerateFrames = function(prev)
 		if prev == nil then return enumList[1] end
 		for i = 1, #enumList do
@@ -1259,7 +1282,7 @@ do
 	local st = ns.Glow.getDiscoveryStats()
 	expect(st.lab >= 3, "Universal discovery found anonymous LibActionButton-1.0-ElvUI buttons via LibStub")
 	expect(st.named3p == 1, "DominosActionButton13 discovered cleanly even when DominosActionButton1 is nil (via conditional GetMacroBody!)")
-	expect(st.enum == 1, "EnumerateFrames fallback found Neuron wildcard *macrotext1 button while rejecting SpellBook & click-cast unit frame")
+	expect(st.enum == 3, "EnumerateFrames fallback found Neuron wildcard *macrotext1 button and two dock buttons while rejecting SpellBook & click-cast unit frame")
 	expect(labCallbacks["OnButtonCreated"] ~= nil and labCallbacks["OnButtonContentsChanged"] ~= nil and labCallbacks["OnButtonUpdate"] ~= nil, "Subscribed to real CallbackHandler-1.0 LibActionButton callbacks")
 
 	local fofRule = ns.RULE_BY_ID["mage_fingers_of_frost"]
@@ -1279,6 +1302,11 @@ do
 	local hsRule = ns.RULE_BY_ID["mage_hot_streak"]
 	local hsRects = ns.Glow.getMatchingButtonRects(hsRule, {})
 	expect(#hsRects == 1 and hsRects[1].btn == combatBtn, "Skips ElvUI_HiddenParent AND permanently disabled 3P bar, binding ONLY [combat] statehidden bar!")
+
+	expect(select(2, GetActionInfo(1)) == 11366, "(slot 1 holds Pyroblast)")
+	local dockLit = {}
+	for _, r in ipairs(ns.Glow.getMatchingButtonRects(ns.RULE_BY_ID["mage_wake_of_fire"], {})) do dockLit[r.btn] = true end
+	expect(dockLit[dockBtns[1]] and dockLit[dockBtns[2]], "A dock's button lights up for its own spell, not for the one in slot 1")
 
 	-- Verify OnButtonUpdate ignores unchanged cooldown/range ticks (0 rescans!), and rescans ONLY when spell actually changes!
 	runTimers() -- (the scan that was put off until the last fight ended)
@@ -1453,7 +1481,7 @@ do
 			n = n + 1
 			for i = 1, 4 do if not near(b[name][i], p[i] * k, by) then return false, name end end
 		end
-		return n == 20
+		return n == 36 -- (18 pictures, 8 of them the small ones)
 	end
 	local function shown()
 		local out = {}
@@ -1753,7 +1781,23 @@ do
 			"Edit Mode: a buff with its icon in a frame gets a box of its own, with its name")
 		local count = 0
 		for id, f in pairs(box) do if f:IsShown() and id:sub(1, 4) ~= "bar_" and not f.side then count = count + 1 end end
-		expect(count == 2, "a buff with wings has none: it shows where the pictures of its sides are")
+		expect(count == 3 and box.all_crusader and box.all_crusader:IsShown(), "a buff with wings has none: it shows where the pictures of its sides are (the third one is Crusader's)")
+		do -- Crusader's two frames: the box is around the first one, the other one is opposite it
+			local c, p, q = place(box.all_crusader), place(pic.all_crusader), place(pic["all_crusader#2"])
+			local mid = place(group)[1]
+			expect(pic["all_crusader#2"]:IsShown() and near(c[1], p[1], 0.11) and near(c[2], p[2], 0.11) and near(p[1] - mid, mid - q[1], 1) and p[1] < mid and near(p[2], q[2], 0.11),
+				"both of Crusader's frames are shown, one on each side")
+			local frameSet
+			for _, setting in ipairs(lem.frameSettings[box.all_crusader]) do if setting.name == "Frame" or setting.name == "Cerceve" or setting.name == "Çerçeve" then frameSet = setting end end
+			local d = ns.Core.db()
+			expect(frameSet and #frameSet.values >= 10 and frameSet.get() == "icon_light" and frameSet.default == "icon_light", "its box in Edit Mode has the frame to choose")
+			local was = pic.all_crusader.tex._tex
+			frameSet.set("Modern", "icon_blades")
+			expect(frameSet.get() == "icon_blades" and d.rules.all_crusader.art == "icon_blades" and pic.all_crusader.tex._tex ~= was
+				and pic["all_crusader#2"].tex._tex == pic.all_crusader.tex._tex, "another frame: both examples have it at once")
+			frameSet.set("Modern", frameSet.default, true)
+			expect(d.rules.all_crusader.art == nil and pic.all_crusader.tex._tex == was, "reset: the first one again")
+		end
 		expect(pic[one.id]:IsShown() and pic[two.id]:IsShown() and shown() == "LEFT_1 RIGHT_1 TOP_1 BOTTOM_1", "its picture shows in it, beside the group's examples")
 		local function same(frame, picture)
 			local p, q = place(frame), place(picture)
@@ -1792,7 +1836,7 @@ do
 		size.set("Modern", 100)
 
 		-- the countdown is in the icon, under it the game's shadow; the player chooses how such a frame goes
-		local f, ends = pic[one.id], lem.frameSettings[a][2]
+		local f, ends = pic[one.id], lem.frameSettings[a][3]
 		expect(f.badge.timer._pt[1] == "CENTER" and f.badge.timer._pt[2] == f and (f.badge.timer:GetText() or ""):match("^%d+$") and not f.badge.timerBg:IsShown(),
 			"the seconds are in the icon, alone")
 		expect(f.swipe and f.swipe:IsShown(), "with the game's cooldown shadow")
@@ -1918,6 +1962,96 @@ do
 	expect(n4.LibEditMode.AddFrame == nil and near(place(g4)[1], 50) and near(place(p4.LEFT_1)[3], 89) and n4.Overlay.getVisibleSlotCount() > 0,
 		"a client without Edit Mode: the pictures work, at the place and size of the Display tab")
 	n4.Core.stopPreview()
+
+	-- Exorcism keeps its own picture, and a key without a countdown looks like one
+	do
+		local saved = { lang = "en", rules = { pal_exorcism_target = { art = "blizz_top_serendipity" } } }
+		local n5, _, p5 = login(saved, true)
+		expect(saved.rules.pal_exorcism_target.art == nil, "Exorcism: Divine Favor's picture from an old set goes once")
+		for _, set in ipairs(n5.SPEC_SETS.PALADIN) do
+			n5.Core.applySpecSet("PALADIN", set.id)
+			expect(saved.rules.pal_exorcism_target.art == "blizz_top_impact", "Exorcism: the set " .. set.id .. " leaves its picture alone")
+		end
+		saved.rules.pal_exorcism_target.art = "blizz_top_serendipity"
+		login(saved, true)
+		expect(saved.rules.pal_exorcism_target.art == "blizz_top_serendipity", "Exorcism: a picture chosen later stays")
+		local rule, key = n5.RULE_BY_ID.pal_exorcism_target, "4"
+		local badge = p5.BOTTOM_1.badge
+		local function show(remaining)
+			n5.Overlay.render({ { id = rule.id, rule = rule, showOverlay = true, position = "BOTTOM", art = rule.art, color = rule.color, stacks = 0, remaining = remaining,
+				_expires = remaining > 0 and GetTime() + remaining or nil } }, saved, function() return key end)
+		end
+		show(0)
+		expect(p5.BOTTOM_1:IsShown() and badge.key:GetText() == "[4]" and badge.key._fontObj == badge.timer._fontObj and not badge.timerBg:IsShown(),
+			"no countdown: the key is as big as one, in brackets where the client has no picture of a key")
+		key = ""
+		show(0)
+		expect(not badge:IsShown() and not badge.timerBg:IsShown(), "no key, no countdown: nothing is left of them")
+
+		-- with the game's picture of a key
+		local was = C_Texture
+		C_Texture = { GetAtlasInfo = atlasInfo }
+		n5, _, p5 = login(saved, true)
+		badge, key, rule = p5.BOTTOM_1.badge, "4", n5.RULE_BY_ID.pal_exorcism_target
+		badge.key.GetStringWidth = function() return 13 end
+		badge.key.ClearAllPoints = function(self) self._pt = nil end -- (as the game does: without a place it is not drawn)
+		show(0)
+		local big = badge.cap._w
+		expect(badge.cap:IsShown() and badge.key:GetText() == "4" and badge.cap._pt[1] == "CENTER" and badge.key._pt and badge.key._pt[2] == badge.cap,
+			"the key stands on a small copy of its button")
+		expect(badge.capIcon:IsShown() and badge.key._fontObj == badge.timer._fontObj, "with the spell in it, as big as a countdown")
+		n5.Overlay.applySettings(saved)
+		expect(badge.cap:IsShown() and badge.cap._w == big, "it stays so when the places are set anew")
+		show(8)
+		expect(badge.cap:IsShown() and badge.cap._w < big and badge.cap._pt[1] == "LEFT" and badge.cap._pt[2] == badge.timer and badge.timer:GetText() ~= "",
+			"beside a countdown it is a small one")
+		badge.key.GetStringWidth = function() return 60 end
+		show(0)
+		expect(badge.cap._w == big and badge.key._fontObj == badge.stack._fontObj, "a long name of a key: smaller letters")
+		-- too far from the target
+		local act = { id = rule.id, rule = rule, showOverlay = true, position = "BOTTOM", art = rule.art, color = rule.color, stacks = 0, remaining = 0 }
+		local pic, green, capGreen = p5.BOTTOM_1, nil, nil
+		pic.tex.SetVertexColor = function(_, _, g) green = g end
+		badge.capIcon.SetVertexColor = function(_, _, g) capGreen = g end
+		n5.Overlay.render({ act }, saved, function() return "4" end)
+		local top = pic
+		while top and not rawget(top, "_OnUpdate") do top = rawget(top, "_parent") end
+		local function draw() for _ = 1, 30 do top._OnUpdate(top, 0.02) end end
+		draw()
+		expect(green == 1 and capGreen == 1, "in range: the picture has its own colours")
+		act.far = true
+		draw()
+		expect(green < 0.4 and capGreen < 0.5, "too far away: the picture and its key turn red")
+		act.far = false
+		draw()
+		expect(green == 1 and capGreen == 1, "in range again: they are as before")
+		-- the spell cools down
+		badge.key.GetStringWidth = function() return 13 end
+		local alpha, asked, given
+		pic.tex.SetVertexColor = function(_, _, _, _, a) alpha = a end
+		badge.capWait.SetCooldownFromDurationObject = function(_, left) given = left end
+		local spellsWere = C_Spell
+		C_Spell = { GetSpellCooldownDuration = function(id, noGlobal) asked = noGlobal and id return "left" end }
+		n5.Overlay.render({ act }, saved, function() return "4" end)
+		draw()
+		local bright = alpha
+		expect(not badge.capWait:IsShown() and bright > 0, "ready: no countdown on the little button")
+		act.wait = 879
+		draw()
+		expect(badge.capWait:IsShown() and asked == 879 and given == "left" and badge.key:IsShown() and badge.key._pt[1] == "TOPRIGHT",
+			"it cools down: the game's countdown is on the little button, its key in the corner")
+		expect(alpha < bright * 0.3, "and the picture steps back")
+		n5.Overlay.render({ act }, saved, function() return "4" end)
+		expect(badge.capWait:IsShown() and badge.key._pt[1] == "TOPRIGHT", "drawn anew: the same")
+		act.wait = nil
+		draw()
+		expect(not badge.capWait:IsShown() and badge.key._pt[1] == "CENTER" and alpha > bright * 0.8, "ready again: all as before")
+		C_Spell = spellsWere
+		key = ""
+		show(0)
+		expect(not badge:IsShown() and not badge.cap:IsShown() and not badge.capIcon:IsShown(), "no key: no button")
+		C_Texture = was
+	end
 
 	for f, fn in pairs({ [group] = oldCenter[group] or false, [strip] = oldCenter[strip] or false, [UIParent] = oldCenter[UIParent] or false }) do
 		for _, k in ipairs({ "GetRect", "GetLeft", "GetBottom", "GetRight", "GetTop" }) do rawset(f, k, nil) end
@@ -2239,7 +2373,7 @@ do
 		-- Verify native AuraEngine multi-proc priority FrameLevels + flush size + distinct orbs on shared button!
 		-- Test on our active Scenario 10 AuraEngine instance (aeNs.AuraEngine) with both FoF & Shatter Frozen forced to identical cyan!
 		local origCTex = _G.C_Texture
-		_G.C_Texture = { GetAtlasInfo = function() return { file = 1 } end }
+		_G.C_Texture = { GetAtlasInfo = atlasInfo }
 		ns.Core.setRuleOverride("mage_fingers_of_frost", "color", { 0.36, 0.88, 1.00 }, true)
 		ns.Core.setRuleOverride("mage_shatter_frozen", "color", { 0.36, 0.88, 1.00 }, true)
 		db.glowStyle = "ants"
@@ -2418,6 +2552,8 @@ do
 	local GLOBALS = { "SpellForeverDB", "Enum", "C_Secrets", "C_AddOns", "C_StringUtil", "C_Spell", "C_SpellActivationOverlay",
 		"AuraContainerSortMethod", "AuraContainerSortDirection", "CreateFrame", "GetSpellInfo", "GetActionInfo", "LibStub", "UnitHealth", "GetComboPoints", "EnumerateFrames",
 		"C_CooldownViewer", "GetCVarBool", "BuffIconCooldownViewer", "SpellForeverArtPicker",
+		"GetBindingKey", "SetOverrideBindingClick", "ClearOverrideBindings", "SecureHandlerSetFrameRef", "SecureHandlerWrapScript", "GetBuildInfo", "RegisterAutoHide", "QueryCastSequence", "UIErrorsFrame", "IsAltKeyDown", "IsShiftKeyDown", "IsControlKeyDown",
+		"RegisterStateDriver", "UnregisterStateDriver", "SecureCmdOptionParse", "MultiBarBottomLeftButton1", "MultiBarBottomLeftButton2",
 		"SpellForeverMain", "SpellForeverMinimapButton", "SpellForeverPreviewBar", "SpellForeverOverlayGroup", "SpellForeverOverlayRoot",
 		"SpellForeverView", "SpellForeverMiddle", "SpellForeverAuraRoot", "SpellForeverProcStrip", "SpellForeverShield", "SpellForeverBars", "UnitGetTotalAbsorbs", "UnitName", "EditModeManagerFrame", "GetBuildInfo" }
 	local keep, keepSlash, keepChat = {}, SlashCmdList["SPELLFOREVER"], DEFAULT_CHAT_FRAME.AddMessage
@@ -2445,7 +2581,7 @@ do
 			c.SetUnit, c.SetEnabled, c.SetEditModePreviewEnabled = function() end, function() end, function() end
 			c.UpdateAllAuras = function() end
 			c.SetAuraSlotEnabled = function(self, key, on) self._enabled[key], self._switched = on, self._switched + (inCombat and 1 or 0) end
-			c.AddAuraSlot = function(self, key, _, opts)
+			local function newButton(self, key, opts)
 				local b, bar = frameStub(key, self), frameStub()
 				for _, k in ipairs({ "durationBar", "customTexture", "ghostTexture", "buffIcon", "durationMask", "durationText", "durationBg" }) do bar[k] = frameStub() end
 				bar.durationBar.GetStatusBarTexture = function() return frameStub() end
@@ -2456,10 +2592,24 @@ do
 				end
 				b._ids = opts.candidateFilters.includeSpellIDs
 				b:Hide() -- (the game shows a slot while its aura is there)
+				return b
+			end
+			c.AddAuraSlot = function(self, key, _, opts)
+				local b = newButton(self, key, opts)
 				self._slots[key] = b
 				opts.initializeFrame(b)
 				return b
 			end
+			-- A group: ten buttons are made at once, and the game puts those with an aura in a row
+			c.AddAuraGroup = function(self, key, filter, opts)
+				self._group = { key = key, filter = filter, opts = opts, buttons = {} }
+				for i = 1, 10 do
+					self._group.buttons[i] = newButton(self, key, opts)
+					opts.initializeFrame(self._group.buttons[i])
+				end
+			end
+			c.SetAuraGroupEnabled = function(self, key, on) assert(self._group and self._group.key == key) self._enabled[key] = on end
+			c.SetAuraGroupLayout = function(self, key, o) assert(self._group and self._group.key == key) self._gap = o.elementSpacing end
 			list[#list + 1] = c
 			return c
 		end
@@ -2500,7 +2650,10 @@ do
 		function s.buff(rule, ...)
 			fakeBuffs = { ... }
 			for _, c in ipairs(s.containers) do
-				for key, b in pairs(c._slots) do b:SetShown(key:find("sf_" .. rule .. "_", 1, true) == 1) end
+				local id = fakeBuffs[1] and fakeBuffs[1].spellId
+				for key, b in pairs(c._slots) do
+					b:SetShown(key:find("sf_" .. rule .. "_", 1, true) == 1 and (not key:find("_again", 1, true) or b._ids[id] == true))
+				end
 			end
 			s.send("UNIT_AURA", "player")
 		end
@@ -2585,6 +2738,38 @@ do
 			s.logout()
 		end
 
+		-- A drawer of another addon: closing it, the game marks it "statehidden", as it does a bar that comes with the fight
+		local drawer = frameStub("SomeDrawer", UIParent)
+		drawer._shown = false
+		drawer:SetAttribute("statehidden", true)
+		local inDrawer = frameStub(nil, drawer)
+		inDrawer.GetSpellId = function() return 5176 end
+		inDrawer.GetCenter = function() return 600, 50 end
+		local drawerLib = { GetAllButtons = function() return { [inDrawer] = true } end, RegisterCallback = function() end }
+		s = login({ class = "DRUID", native = true, names = NAMES, bars = { [1] = 5176 }, before = function()
+			LibStub = setmetatable({ IterateLibraries = function() return pairs({ ["LibActionButton-1.0"] = drawerLib }) end }, { __call = function() return nil end })
+		end })
+		local function look()
+			for i = s.from + 1, #frames do
+				local f = frames[i]
+				if rawget(f, "_watchesButtons") and f._OnUpdate then f._OnUpdate(f, 0.2) end
+			end
+		end
+		s.buff(OMEN, aura(16870, "Clearcasting")) look()
+		expect(s.lit() == "100", "12.1 a closed drawer: no frame in the empty place of its button (lit: " .. s.lit() .. ")")
+		s.fight()
+		drawer:Show() look()
+		expect(s.lit() == "100 600", "12.1 the drawer opened in the fight: its button is lit (lit: " .. s.lit() .. ")")
+		drawer:Hide() look()
+		expect(s.lit() == "100", "12.1 the drawer closed in the fight: its frame goes with it (lit: " .. s.lit() .. ")")
+		expectNoCombatViolations("12.1 the drawer: no blocked action")
+		s.peace()
+		drawer:Show() look()
+		expect(s.lit() == "100 600", "12.1 the drawer opened after the fight: its button is lit (lit: " .. s.lit() .. ")")
+		drawer:Hide() look()
+		expect(s.lit() == "100", "12.1 and closed: dark again (lit: " .. s.lit() .. ")")
+		s.logout()
+
 		-- Glow Only, and no button for it when the fight starts: the slot has to be on already
 		s = druid({ [1] = 2782, [2] = 768, [73] = 768, [74] = 5221 }, { lang = "en", overlayEnabled = false })
 		expect(s.containers[1]._enabled["sf_" .. OMEN .. "_A"] == true, "12.1 Glow Only: the aura slot is on before a button shows up")
@@ -2657,7 +2842,7 @@ do
 		local all = true
 		for _, id in ipairs({ 20375, 20287, 21082, 1311656, 20164, 20165, 20166, 407798 }) do all = all and btn._ids[id] == true end
 		expect(all, N .. "every Seal is in it")
-		expect(btn._sfShine and btn._sfShine.light:IsShown(), N .. "its frame stands still and has a light over it")
+		expect(btn._sfShine and btn._sfShine.flare:IsShown() and not btn._sfShine.light:IsShown(), N .. "its frame stands still, and flares up only as it comes")
 		local dText = btn.pulsableItem.applicationBar.durationText
 		expect(btn._timeText[1] == dText and btn._timeText[2].textFormatter.format:sub(1, 4) == "%.0f" and dText._pt[1] == "CENTER" and dText._pt[2] == btn
 			and not btn.pulsableItem.applicationBar.durationBg:IsShown(), N .. "the seconds are in the icon, not below the frame")
@@ -2670,6 +2855,24 @@ do
 		local eff = s.ns.Core.db().rules.pal_seal
 		expect(eff.enabled == true and eff.art == nil and eff.color == nil, N .. "a set leaves it alone")
 		expect(#given == 0, N .. "we do not write over the game's icon")
+		do -- the last 5 seconds: the game's own time bar uncovers the light
+			local call, h = btn._sfCall, btn._h
+			local function covered(rem) -- how much of the frame the light has left to go, from the bottom: 0 to 1
+				local fillTop = call.bar._pt[5] + call.bar._h * rem / 30
+				return math.max(0, math.min(1, fillTop / h))
+			end
+			expect(call and call:IsShown() and btn._time[1] == call.bar and call.mask._pt[1] == "BOTTOM", N .. "the game measures the time for the light")
+			expect(covered(30) == 1 and covered(6) == 1 and covered(5.31) == 1 and math.abs(covered(5) - 0.5) < 0.02 and covered(4.69) == 0 and covered(0) == 0,
+				N .. "dark until 5 seconds are left, then lit to the end")
+			expect(call.mask._h >= h - call.bar._pt[5], N .. "and all of the frame, to the last moment")
+			expect(not btn._sfShine.light:IsShown() and btn._timeText[2].textFormatter.format == "%.0fm", N .. "calm until then, and the number has a colour for it")
+			local before = btn._time
+			s.ns.Core.setRuleOverride("pal_seal", "position", "LEFT")
+			expect(btn._time[1] == btn.pulsableItem.applicationBar.durationBar and not call:IsShown(), N .. "as a picture at the side it drains, without the light")
+			s.ns.Core.setRuleOverride("pal_seal", "position", nil)
+			expect(btn._time[1] == before[1] and call:IsShown(), N .. "and back")
+			written, given = "crusader", {}
+		end
 		local wrap = SpellForeverKeptAuraWrap
 		expect(btn._parent._parent == wrap and wrap:GetAlpha() == 1, N .. "it is shown outside a fight too")
 		s.ns.Core.db().keptInFight = true s.ns.Core.changed()
@@ -2726,6 +2929,19 @@ do
 		s = login({ class = "PALADIN", db = { lang = "en", rules = { pal_seal = { enabled = true } } } })
 		s.buff("pal_seal", aura(20375, "Seal of Command", { icon = 132347 }))
 		expect(s.active("pal_seal"), N .. "Classic Era: it is shown outside a fight too")
+		do
+			local f
+			for i = s.from + 1, #frames do if rawget(frames[i], "own") == "pal_seal" then f = frames[i] end end
+			local function lit(left)
+				s.buff("pal_seal", aura(20375, "Seal of Command", { icon = 132347, duration = 30, expirationTime = clock + left }))
+				SpellForeverOverlayRoot._OnUpdate(SpellForeverOverlayRoot, 0.01)
+				return f:IsShown() and f.call:IsShown()
+			end
+			expect(lit(17) == false and lit(5.5) == false, N .. "Classic Era: calm with 17 seconds left")
+			expect(lit(4.9) == true, N .. "Classic Era: lit for the last 5")
+			expect(lit(30) == false, N .. "Classic Era: pressed again, calm again")
+			s.buff("pal_seal", aura(20375, "Seal of Command", { icon = 132347 }))
+		end
 		s.ns.Core.db().keptInFight = true s.ns.Core.changed()
 		expect(not s.active("pal_seal"), N .. "Classic Era: in a fight only, if the player wants that")
 		s.fight()
@@ -2742,6 +2958,798 @@ do
 		s.buff("pal_seal", aura(20375, "Seal of Command"))
 		expect(not s.active("pal_seal"), N .. "off until it is ticked")
 		s.logout()
+	end
+
+	-- 12.1g The button of the Seal that is on, for its last 5 seconds
+	do
+		local N = "12.1g "
+		local C1, C2 = btn1.GetCenter, btn2.GetCenter
+		btn1.GetCenter = function() return 100, 50 end
+		btn2.GetCenter = function() return 200, 50 end
+		local NAMES = { [20375] = "Seal of Command", [20915] = "Seal of Command", [20287] = "Seal of Righteousness", [20154] = "Seal of Righteousness" }
+		local function paladin(native, enabled)
+			return login({ class = "PALADIN", native = native, names = NAMES, bars = { [1] = 20375, [2] = 20287 },
+				db = { lang = "en", rules = { pal_seal = { enabled = enabled } } } })
+		end
+		local function seal(s, id, left)
+			s.buff("pal_seal", aura(id, NAMES[id], { duration = 30, expirationTime = clock + left }))
+		end
+		-- what the game's time bar uncovers of the lit buttons, `left` seconds before the end: { [x] = 0 to 1 }
+		local function uncovered(s, left)
+			local at = {}
+			for i = s.from + 1, #frames do
+				local f = frames[i]
+				local bar = rawget(f, "_againBar")
+				if bar and f:IsVisible() and f:GetEffectiveAlpha() > 0.05 and f._pt then
+					local edge = bar._pt[5] + bar._h * left / 30 + f._againMask._pt[5]
+					local low, high = f._pt[5] - f._h * 0.62, f._pt[5] + f._h * 0.62 -- (the light is wider than the button)
+					local open = math.max(0, math.min(1, (high - edge) / (high - low)))
+					if edge + f._againMask._h < high then open = -1 end -- (the mask is too short)
+					at[f._pt[4]] = open
+				end
+			end
+			return at
+		end
+
+		local s = paladin(true, true)
+		local slots
+		for _, c in ipairs(s.containers) do if c._slots.sf_pal_seal_again3_A then slots = c end end
+		local command = slots and slots._slots.sf_pal_seal_again3_A
+		expect(command and command._ids[20375] and command._ids[20920] and not command._ids[20287] and slots._enabled.sf_pal_seal_again3_A == true,
+			N .. "each Seal has a slot of its own")
+		expect(command._time[1] == command._sfAgainBar, N .. "the game measures its time")
+		for _, fight in ipairs({ false, true }) do
+			local when = fight and " in a fight" or " outside a fight"
+			if fight then s.fight() end
+			seal(s, 20375, 30)
+			local function at(left) return uncovered(s, left) end
+			expect(at(30)[100] == 0 and at(5.3)[100] == 0, N .. "dark while there is time," .. when)
+			expect(at(4.7)[100] == 1 and at(0.01)[100] == 1, N .. "lit for the last 5 seconds," .. when)
+			expect(at(3)[200] == nil, N .. "the other Seal's button stays dark," .. when)
+			seal(s, 20287, 30)
+			expect(at(3)[200] == 1 and at(3)[100] == nil and at(20)[200] == 0, N .. "another Seal: its own button," .. when)
+			s.buff("none")
+			expect(next(at(3)) == nil, N .. "no Seal: nothing," .. when)
+		end
+		seal(s, 20375, 30)
+		btn1.action, btn2.action = 3, 1
+		s.send("ACTIONBAR_PAGE_CHANGED") runTimers(1)
+		expect(uncovered(s, 3)[200] == 1 and uncovered(s, 3)[100] == nil and uncovered(s, 6)[200] == 0, N .. "it goes with the Seal to another button in a fight")
+		expectNoCombatViolations(N .. "no protected call")
+		s.peace()
+		s.ns.Core.setRuleOverride("pal_seal", "showGlow", false)
+		expect(next(uncovered(s, 3)) == nil, N .. "the rule's button glow switched off: no light")
+		s.logout()
+
+		-- Every Seal, in every rank: from one to the next, each lights its own button, whatever rank is on the bars
+		for _, native in ipairs({ true, false }) do
+			local where = native and "Forever: " or "Classic Era: "
+			s = paladin(native, true)
+			local seals = s.ns.RULE_BY_ID.pal_seal.againSpells
+			for _, one in ipairs(seals) do for k = 2, #one do NAMES[one[k]] = one[1] end end
+			s.logout()
+			s = paladin(native, true)
+			local ranks, wrong = 0, {}
+			if native then s.fight() end
+			for i, one in ipairs(seals) do
+				local other = seals[i % #seals + 1]
+				s.bars[1], s.bars[2] = one[#one], other[2]
+				s.send("ACTIONBAR_PAGE_CHANGED") runTimers(1)
+				local function lit(x, id) -- 5 seconds before its end, and not before
+					if native then
+						seal(s, id, 30)
+						local last, early = uncovered(s, 4.7), uncovered(s, 5.3)
+						return last[x] == 1 and early[x] == 0 and last[300 - x] == nil
+					end
+					seal(s, id, 5.3)
+					local early = s.lit()
+					seal(s, id, 4.7)
+					return early == "" and s.lit() == tostring(x)
+				end
+				for k = 2, #one do
+					ranks = ranks + 1
+					if not lit(100, one[k]) then wrong[#wrong + 1] = one[1] .. " " .. one[k] end
+				end
+				if not lit(200, other[2]) then wrong[#wrong + 1] = one[1] .. " to " .. other[1] end
+			end
+			expect(#seals == 8 and ranks == #s.ns.RULE_BY_ID.pal_seal.spellIds and #wrong == 0,
+				N .. where .. ranks .. " ranks of " .. #seals .. " Seals, each lights its own button, and so does the next one (wrong: " .. table.concat(wrong, ", ") .. ")")
+			expectNoCombatViolations(N .. where .. "no protected call")
+			s.logout()
+		end
+
+		s = paladin(true, nil)
+		seal(s, 20375, 3)
+		expect(next(uncovered(s, 3)) == nil and s.lit() == "", N .. "off until the rule is ticked")
+		s.logout()
+
+		s = paladin(false, true)
+		seal(s, 20375, 17)
+		expect(s.lit() == "", N .. "Classic Era: dark with 17 seconds left")
+		clock = clock + 12.1
+		runTimers(1)
+		expect(s.lit() == "100", N .. "Classic Era: lit at 5, without any event (lit: " .. s.lit() .. ")")
+		seal(s, 20375, 30)
+		expect(s.lit() == "", N .. "Classic Era: pressed again, dark")
+		seal(s, 20287, 4)
+		expect(s.lit() == "200", N .. "Classic Era: only the button of the Seal that is on")
+		s.buff("none")
+		expect(s.lit() == "", N .. "Classic Era: it is over, dark")
+		s.logout()
+		btn1.GetCenter, btn2.GetCenter = C1, C2
+	end
+
+	-- 12.1h The lock of the Seal's key
+	do
+		local N = "12.1h "
+		local NAMES = { [20375] = "Seal of Command", [20915] = "Seal of Command", [20287] = "Seal of Righteousness", [133] = "Fireball" }
+		local KEYS = { ACTIONBUTTON1 = { "2" }, ACTIONBUTTON2 = { "3" }, ACTIONBUTTON3 = { "4" }, MULTIACTIONBAR1BUTTON1 = { "E", "SHIFT-E" } }
+		local over, page, wraps, casts, sequences, works, held, refuse, hider, mouse, said, secure, speed
+
+		-- The game's /castsequence, by the rules of its own code (CastSequenceManager.lua)
+		local function castSequence(text)
+			local reset, list = text:match("^/castsequence reset=(%S+)%s+(.*)$")
+			local q = sequences[text] or { at = 1 }
+			sequences[text] = q
+			if held and reset:find(held, 1, true) then q.at = 1 end
+			q.ends = clock + tonumber(reset:match("%d+"))
+			local spells = {}
+			for one in (list .. ","):gmatch("%s*(.-)%s*,") do spells[#spells + 1] = one end
+			local spell = spells[q.at]
+			if spell == "null" or not works then return end
+			casts[#casts + 1] = spell
+			for other, o in pairs(sequences) do -- (each sequence that waits for this spell goes on)
+				if o.at == 1 and other:match("reset=%S+%s+([^,]+)") == spell then o.at = 2 end
+			end
+		end
+		local look
+		local function wait(seconds)
+			local frames60 = speed ~= 0 and math.floor(seconds * 60) or 0
+			for _ = 1, frames60 do clock = clock + 1 / 60 mouse = mouse + speed look() end
+			clock = clock + seconds - frames60 / 60
+			for text, q in pairs(sequences) do if q.ends <= clock then sequences[text] = nil end end
+			for _, h in pairs(hider) do if h.left and h.left <= clock then h.over() end end
+		end
+		local function run(code, args, ...)
+			local fight, was = inCombat, secure
+			secure = true
+			inCombat = false -- (the game's restricted code may set attributes and keys in a fight)
+			assert(load("local " .. args .. " = ... " .. code, "snippet", "t",
+				{ type = type, IsAltKeyDown = IsAltKeyDown, IsShiftKeyDown = IsShiftKeyDown, IsControlKeyDown = IsControlKeyDown }))(...)
+			inCombat, secure = fight, was
+		end
+		-- The game's RegisterAutoHide (SecureHoverDriver.lua): at each frame of the game it looks where the pointer is, and counts only
+		-- from the moment it leaves a place where it has been seen before
+		look = function()
+			for _, h in pairs(hider) do
+				if h.ttl and not h.left then
+					local on = math.abs(mouse - h.at) <= h.size / 2
+					if on then h.seen = true elseif h.seen then h.left = clock + h.ttl end
+				end
+			end
+		end
+		local function move(by)
+			mouse = mouse + (by or 200)
+			look()
+		end
+		local function makeHider(f)
+			local h = { at = 0, size = f._w }
+			hider[f] = h
+			local shown = false
+			h.over = function()
+				h.ttl, h.left, h.seen = nil, nil, nil
+				if shown then shown = false run(f:GetAttribute("_onhide"), "self", f) end
+			end
+			f.Show = function() shown = true end
+			f.Hide = function()
+				if inCombat and not secure then combatCalls[#combatCalls + 1] = "the clock hidden in a fight" end
+				h.over()
+			end
+			f.SetPoint = function(_, _, to) if to == "$cursor" then h.at = mouse end end
+			f.IsUnderMouse = function() return shown and math.abs(mouse - h.at) <= h.size / 2 end
+			f.RegisterAutoHide = function(_, ttl) h.ttl, h.left, h.seen = ttl, nil, nil end
+		end
+		-- true: it went to our button. The game's own button casts what is in its slot.
+		local function press(key)
+			local b = over[key]
+			if not b then return false end
+			for _, down in ipairs({ true, false }) do run(wraps[b.name], "self,button,down", _G[b.name], "LeftButton", down) end
+			castSequence(_G[b.name]:GetAttribute("macrotext"))
+			mouse = mouse + speed look() -- (the game's next frame)
+			for _, fn in ipairs(_G[b.name]._post or {}) do fn(_G[b.name], "LeftButton", true) fn(_G[b.name], "LeftButton", false) end
+			return true
+		end
+		local function turnPage(to)
+			page = to
+			for _, f in ipairs(frames) do
+				if rawget(f, "_driver") then
+					f["@state-page"] = to
+					run(f["@_onstate-page"], "self,stateid,newstate", f, "page", to)
+				end
+			end
+		end
+		local era
+		local function paladin(db, bars)
+			over, page, wraps, casts, sequences, works, held, hider, mouse, said = {}, "1", {}, {}, {}, true, nil, {}, 0, {}
+			speed = 0
+			db.lang = "en"
+			db.rules = db.rules or { pal_seal = { enabled = true } }
+			local s = login({ class = "PALADIN", names = NAMES, bars = bars or { [1] = 20375, [2] = 20287, [3] = 133, [61] = 20375 }, db = db, before = function()
+				MultiBarBottomLeftButton1 = frameStub("MultiBarBottomLeftButton1")
+				MultiBarBottomLeftButton1.action = 61
+				C_Spell = {
+					GetSpellName = function(id) return NAMES[id] end,
+					GetSpellSubtext = function(id) return id == 20915 and "Rank 2" or "Rank 1" end,
+					GetSpellIDForSpellIdentifier = function(name) return ({ ["Seal of Command"] = 20915, ["Seal of Command(Rank 1)"] = 20375, ["Seal of Righteousness"] = 20287, Fireball = 133 })[name] end,
+				}
+				GetBindingKey = function(command) return unpack(KEYS[command] or {}) end
+				SecureCmdOptionParse = function() return page end
+				GetBuildInfo = function() return "1.60.1", "1", "", era or 16001 end
+				RegisterAutoHide = function() end
+				QueryCastSequence = function(text)
+					local q = sequences["/castsequence " .. text]
+					return q and not (held and text:find("/" .. held .. "/", 1, true)) and q.at or 1
+				end
+				UIErrorsFrame = { AddMessage = function(_, text, r, g, b) said[#said + 1] = text said.red = r == 1 and g < 0.2 and b < 0.2 end }
+				IsAltKeyDown = function() return held == "alt" end
+				IsShiftKeyDown = function() return held == "shift" end
+				IsControlKeyDown = function() return held == "ctrl" end
+				local function locked() if inCombat then combatCalls[#combatCalls + 1] = "secure call in a fight" error("blocked") end end
+				SetOverrideBindingClick = function(owner, _, key, name)
+					locked()
+					if refuse then error("refused") end
+					over[key] = { owner = owner, name = name }
+				end
+				ClearOverrideBindings = function(owner) locked() for key, b in pairs(over) do if b.owner == owner then over[key] = nil end end end
+				SecureHandlerSetFrameRef = function(f, label, ref) locked()
+					if not hider[ref] then makeHider(ref) end
+					f.HookScript = function(self, _, fn) self._post = { fn } end
+					f._refs = f._refs or {}
+					f._refs[label] = ref
+					f.GetFrameRef = function(_, l) return f._refs[l] end
+				end
+				SecureHandlerWrapScript = function(f, _, _, code) locked() wraps[f._name] = code _G[f._name] = f end
+				UnregisterStateDriver = function(f) locked() f._driver = nil end
+				RegisterStateDriver = function(f, _, _)
+					locked()
+					f._driver = true
+					f.ClearBindings = function(self) for key, b in pairs(over) do if b.owner == self then over[key] = nil end end end
+					f.SetBindingClick = function(self, _, key, name) over[key] = { owner = self, name = name } end
+				end
+			end })
+			return s
+		end
+		local function count() local n = #casts casts = {} return n end
+
+		-- the settings of the first one: kept, but a lock without a key to hold gets one
+		local s = paladin({ sealLock = true, sealLockKey = "NONE", sealAgain = 5 })
+		expect(over["E"] and s.ns.Core.db().sealLockKey == "ALT", N .. "saved with no key to hold: Alt")
+		s.logout()
+
+		-- every Seal in every rank, on a key: locked for its own time
+		do
+			local tested, wrong = 0, ""
+			for _, one in ipairs({ { "Seal of Righteousness", 20154, 21084, 20287, 20293 }, { "Seal of the Crusader", 21082, 20162, 20308 },
+				{ "Seal of Command", 20375, 20920 }, { "Seal of Fury", 20163, 20423, 1311649, 1311656 }, { "Seal of Justice", 20164 },
+				{ "Seal of Light", 20165, 20349 }, { "Seal of Wisdom", 20166, 20357 } }) do
+				for i = 2, #one do
+					local id = one[i]
+					NAMES[id] = NAMES[id] or one[1]
+					s = paladin({ sealLock = true }, { [1] = id })
+					C_Spell.GetSpellIDForSpellIdentifier = function() return id end
+					s.ns.KeyLock.sync({}) s.ns.KeyLock.sync(s.ns.Core.db())
+					s.fight()
+					local again
+					local had = press("2") move()
+					for n = 1, 60 do wait(0.5) press("2") if #casts > 1 and not again then again = n * 0.5 end end
+					tested = tested + 1
+					if not (had and casts[1] == one[1] and again and again >= 25 and again <= 26) then wrong = wrong .. " " .. one[1] .. " " .. id .. ":" .. tostring(again) end
+					s.peace() s.logout()
+				end
+			end
+			expect(wrong == "" and tested == 18, N .. "every Seal is locked by its key until 5 seconds are left (" .. tested .. wrong .. ")")
+		end
+
+		s = paladin({ sealLock = true })
+		s.ns.Core.setRuleOverride("pal_seal", "enabled", false)
+		expect(next(over) == nil, N .. "Active Seal off: no lock either")
+		s.ns.Core.setRuleOverride("pal_seal", "enabled", true)
+		expect(over["E"] ~= nil, N .. "and on again: it is back")
+		s.logout()
+
+		s = paladin({})
+		expect(next(over) == nil, N .. "off until it is ticked: no key is touched")
+		s.logout()
+
+		s = paladin({ sealLock = true })
+		expect(over["2"] and over["3"] and over["E"] and over["SHIFT-E"] and not over["4"], N .. "every key of a Seal has it, and no other spell's")
+		expect(s.ns.KeyLock.keys() == "2, 3, E, sE" or s.ns.KeyLock.keys():find("2, 3, E", 1, true) == 1, N .. "the window can name them (" .. s.ns.KeyLock.keys() .. ")")
+		s.fight()
+		press("E")
+		expect(casts[1] == "Seal of Command(Rank 1)" and count() == 1, N .. "the rank that is on the button is cast")
+		-- the player's report: pressed without a break, the key never came back
+		local opened
+		for i = 1, 70 do
+			wait(0.5) move() press(i % 2 == 0 and "E" or "2")
+			if #casts > 0 and not opened then opened = i * 0.5 end
+		end
+		expect(opened and opened >= 25 and opened <= 26 and count() == 1, N .. "pressed all the time: nothing until 5 seconds are left, then it casts (" .. tostring(opened) .. ")")
+		-- The user's screenshot, "The lock is late": the pointer is on the move at the press
+		for _, by in ipairs({ 1, 5, 11, 40, 59 }) do
+			wait(40) casts, speed = {}, by
+			press("E")
+			opened = nil
+			for i = 1, 60 do wait(0.5) press("E") if #casts > 1 and not opened then opened = i * 0.5 end end
+			expect(opened and opened >= 25 and opened <= 26, N .. "the mouse moves " .. by .. " points a frame at the press: open in time all the same (" .. tostring(opened) .. ")")
+		end
+		speed = 0 casts = {}
+		expect(said.red and #said > 5 and #said < 150 and said[1]:find("Your Seal is on: press in 2%d s %(now: hold Alt%)"), N .. "a press that did nothing says why, not at every press (" .. #said .. ")")
+		wait(40) casts = {} press("E") move() wait(24) press("E")
+		expect(count() == 1, N .. "one press late in its time: still locked")
+		wait(1.1) press("E")
+		expect(count() == 1, N .. "and open right after, whatever that press did")
+		move()
+		held = "alt" press("E") held = nil
+		expect(count() == 1, N .. "locked, but with Alt held it casts")
+		wait(40) works = false press("E") move() press("E") works = true
+		press("E")
+		expect(count() == 1, N .. "a cast that failed locks nothing")
+		wait(40) press("E")
+		for _ = 1, 6 do wait(1) press("E") end
+		expect(count() == 1, N .. "the mouse stands still: locked at first")
+		wait(1) press("E")
+		expect(count() == 1, N .. "but it is never dead: a few presses more and it casts")
+		move()
+		press("3")
+		expect(casts[1] == "Seal of Righteousness" and count() == 1, N .. "another Seal is free at once")
+		press("3") move() press("E")
+		expect(casts[1] == "Seal of Command(Rank 1)" and count() == 1, N .. "and the first one after it")
+		for i = 1, 40 do wait(1.5) move() press(i % 2 == 0 and "E" or "3") end
+		expect(count() == 40, N .. "to and fro between two Seals: each press casts")
+		wait(40) casts = {}
+		turnPage("2")
+		expect(not press("2") and not press("3") and press("E"), N .. "another page in a fight: the keys of that bar are the game's again")
+		turnPage("1")
+		expect(over["2"] ~= nil and over["3"] ~= nil, N .. "and the page is back: ours")
+		s.ns.Core.db().sealLock = false s.ns.Core.changed()
+		expect(over["E"] ~= nil, N .. "switched off in a fight: nothing is done yet")
+		s.peace()
+		expect(next(over) == nil, N .. "but right after it")
+		expectNoCombatViolations(N .. "no protected call")
+
+		local db = s.ns.Core.db()
+		db.sealLock, db.sealAgain, db.sealLockKey, db.sealLockWarn = true, 10, "SHIFT", false s.ns.Core.changed()
+		expect(over["E"] and not over["SHIFT-E"], N .. "a key with the held one in it stays the game's")
+		expect(s.ns.RULE_BY_ID.pal_seal.pressAgain == 10 and s.ns.RULE_BY_ID.pal_seal.againRules[1].pressAgain == 10, N .. "the light comes at the same moment as the key")
+		sequences, casts, said = {}, {}, {}
+		s.fight()
+		press("E") move()
+		opened = nil
+		for i = 1, 60 do wait(0.5) press("E") if #casts > 1 and not opened then opened = i * 0.5 end end
+		expect(opened and opened >= 20 and opened <= 21, N .. "10 seconds before the end, if chosen (" .. tostring(opened) .. ")")
+		expect(#said == 0, N .. "no word, if not wanted")
+		wait(40) casts = {}
+		press("E") move() held = "alt" press("E") held = "shift" press("E") held = nil
+		expect(count() == 2, N .. "and the key to hold")
+		s.peace()
+		wait(2) s.buff("none")
+		press("E")
+		expect(count() == 1, N .. "out of a fight the Seal is gone: open at once")
+		s.bars[61] = 133
+		s.send("ACTIONBAR_SLOT_CHANGED") runTimers()
+		expect(not over["E"] and over["2"], N .. "the Seal is taken from the button: its key is the game's")
+
+		-- the rows under the Active Seal
+		s.ns.UI.openTab(1)
+		local row, count
+		for i = s.from + 1, #frames do
+			if rawget(frames[i], "lock") then row = frames[i] end
+			if rawget(frames[i], "seal") then count = frames[i] end
+		end
+		expect(row and count and row:IsShown() and row.title._text == "Lock the key while the Seal is on" and row._pt[5] < count._pt[5], N .. "its settings are under the countdown's")
+		expect(row.artBtn._text == "Opens: last 10 s" and row.posBtn._text == "Shift" and row.sndBtn._text == "Warn: off", N .. "with the time, the key and the warning")
+		row.artBtn._OnClick(row.artBtn) row.posBtn._OnClick(row.posBtn) row.sndBtn._OnClick(row.sndBtn)
+		expect(db.sealAgain == 3 and db.sealLockKey == "CTRL" and db.sealLockWarn == true, N .. "a click changes them")
+		row.chk.GetChecked = function() return false end
+		row.chk._OnClick(row.chk)
+		expect(db.sealLock == false and next(over) == nil, N .. "unticked: the keys are the game's")
+
+		s.logout()
+
+		refuse = true
+		s = paladin({ sealLock = true })
+		expect(next(over) == nil and s.ns.KeyLock.error ~= nil and s.ns.KeyLock.keys() == "", N .. "it cannot be set up: every key casts as before")
+		refuse = nil
+		s.logout()
+
+		-- something is wrong with it on this client: the game never tries to cast
+		s = paladin({ sealLock = true })
+		works = false
+		C_LossOfControl = { GetActiveLossOfControlDataCount = function() return 1 end }
+		for _ = 1, 20 do wait(0.5) move() press("E") end
+		expect(not s.ns.KeyLock.broken and over["E"], N .. "a long stun, and the key pressed all the time: the lock stays")
+		C_LossOfControl = nil
+		HasFullControl = function() return false end
+		for _ = 1, 20 do wait(0.5) move() press("E") end
+		expect(not s.ns.KeyLock.broken and over["E"], N .. "feared: the same")
+		HasFullControl = nil
+		C_Spell.IsSpellUsable = function() return false, true end
+		for _ = 1, 20 do wait(0.5) move() press("E") end
+		expect(not s.ns.KeyLock.broken and over["E"], N .. "no mana: the same")
+		C_Spell.IsSpellUsable = nil
+		for _ = 1, 12 do wait(1) move() press("E") end
+		expect(s.ns.KeyLock.broken and next(over) == nil and said[#said]:find("it is off"), N .. "it never casts: the lock takes itself away and says so")
+		s.logout()
+
+		era = 11509
+		s = paladin({ sealLock = true })
+		expect(next(over) == nil and not s.ns.KeyLock.supported(), N .. "Classic Era: a Judgement uses the Seal up, no lock there")
+		era = nil
+		s.logout()
+
+		NAMES[20375] = nil
+		s = paladin({ sealLock = true })
+		expect(not over["E"] and select(2, s.ns.KeyLock.keys()) == 3 and over["3"], N .. "a Seal the game does not know by name: its keys are left alone")
+		s.logout()
+	end
+
+	-- 12.1i The countdown on the button of the Seal that is on
+	do
+		local N = "12.1i "
+		local C1, C2 = btn1.GetCenter, btn2.GetCenter
+		btn1.GetCenter = function() return 100, 50 end
+		btn2.GetCenter = function() return 200, 50 end
+		local NAMES = { [20375] = "Seal of Command", [20915] = "Seal of Command", [20287] = "Seal of Righteousness", [133] = "Fireball" }
+		local numbers
+		local function paladin(native, db, class)
+			db.lang = "en"
+			return login({ class = class or "PALADIN", native = native, names = NAMES, bars = { [1] = 20375, [2] = 20287, [3] = 133 }, db = db, before = function()
+				GetCVarBool = function(name) return name == "countdownForCooldowns" and numbers end
+				local make = CreateFrame
+				CreateFrame = function(kind, ...)
+					local f = make(kind, ...)
+					if kind == "Cooldown" then
+						f.SetCooldown = function(self, start, length) self._cd = { start, length } end
+						f.SetHideCountdownNumbers = function(self, hide) self._noNumber = hide end
+					end
+					return f
+				end
+			end })
+		end
+		local s
+		local function pass(seconds) -- (the frames' OnUpdate runs too)
+			clock = clock + seconds
+			for i = s.from + 1, #frames do
+				local f = frames[i]
+				if rawget(f, "_OnUpdate") and f._OnUpdate and f:IsShown() then f._OnUpdate(f, 0.2) end
+			end
+		end
+		-- "x:seconds left" of each number that shows
+		local function shown()
+			local out = {}
+			for _, cd in ipairs(s.ns.Glow.countdowns()) do
+				local left = cd._cd[1] + cd._cd[2] - clock
+				if cd:IsShown() and left > 0 then out[#out + 1] = string.format("%d:%.0f", cd._pt[4], left) end
+			end
+			table.sort(out)
+			return table.concat(out, " ")
+		end
+		local function cast(id) s.send("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", id) end
+		local function ON() return { pal_seal = { enabled = true } } end
+
+		numbers = true
+		s = paladin(true, { rules = ON() })
+		expect(shown() == "", N .. "no Seal: no number")
+		s.fight()
+		cast(133)
+		expect(shown() == "", N .. "another spell: none")
+		cast(20375)
+		expect(shown() == "100:25", N .. "cast in a fight: 25 seconds to the moment to press again (" .. shown() .. ")")
+		expect(s.ns.Glow.countdowns()[1]._noNumber == false, N .. "with the game's number")
+		pass(10)
+		expect(shown() == "100:15", N .. "it runs")
+		s.send("UNIT_SPELLCAST_FAILED", "player", "guid", 20375)
+		expect(shown() == "100:15", N .. "a cast that fails changes nothing")
+		cast(20375)
+		expect(shown() == "100:25", N .. "cast again: from the start")
+		cast(20287)
+		expect(shown() == "200:25", N .. "another Seal: its button, and only that")
+		btn1.action, btn2.action = 2, 3
+		s.send("ACTIONBAR_PAGE_CHANGED") runTimers(1) pass(1)
+		expect(shown():find("^100:2%d$"), N .. "the bar has another page: it goes with the Seal (" .. shown() .. ")")
+		btn2.action = 2
+		s.send("ACTIONBAR_PAGE_CHANGED") runTimers(1) pass(1)
+		expect(shown():find("^100:2%d 200:2%d$"), N .. "on two buttons: on both (" .. shown() .. ")")
+		pass(26)
+		expect(shown() == "" and #s.ns.Glow.countdowns() == 0, N .. "time to press: the number is gone")
+		cast(20287)
+		s.send("PLAYER_DEAD")
+		expect(shown() == "", N .. "dead: none")
+		expectNoCombatViolations(N .. "no protected call")
+		s.peace()
+
+		-- outside a fight the buff itself is read
+		s.buff("pal_seal", aura(20287, NAMES[20287], { duration = 30, expirationTime = clock + 12 }))
+		expect(shown() == "100:7 200:7", N .. "a Seal that was on before: what is left of it (" .. shown() .. ")")
+		s.buff("none")
+		expect(shown() == "", N .. "taken off: none")
+
+		-- the row under the Active Seal
+		local db = s.ns.Core.db()
+		cast(20287)
+		s.ns.UI.openTab(1)
+		local row, seal
+		for i = s.from + 1, #frames do
+			local f = frames[i]
+			if rawget(f, "seal") then row = f end
+			if rawget(f, "ruleId") == "pal_seal" and rawget(f, "artBtn") and f:IsShown() then seal = f end
+		end
+		expect(row and seal and row:IsShown() and row.title._text == "Countdown on the Seal's button" and row._pt[5] < seal._pt[5], N .. "its settings are right under the Active Seal")
+		expect(row.artBtn._text == "5 s before the end" and not row.posBtn:IsShown() and not row.sndBtn:IsShown() and seal.posBtn:IsShown(), N .. "with the time")
+		row.artBtn._OnClick(row.artBtn)
+		expect(db.sealAgain == 10 and shown() == "100:20 200:20" and s.ns.RULE_BY_ID.pal_seal.pressAgain == 10, N .. "10 seconds before the end: number and light (" .. shown() .. ")")
+		local lock
+		for i = s.from + 1, #frames do if rawget(frames[i], "lock") then lock = frames[i] end end
+		expect(lock == nil, N .. "a client that cannot lock the key is not offered it")
+		row.artBtn._OnClick(row.artBtn)
+		expect(db.sealAgain == 3 and shown() == "100:27 200:27", N .. "then 3")
+		row.chk.GetChecked = function() return false end
+		row.chk._OnClick(row.chk)
+		expect(db.sealCountdown == false and shown() == "", N .. "unticked: no number")
+		row.chk.GetChecked = function() return true end
+		row.chk._OnClick(row.chk)
+		s.ns.Core.setRuleOverride("pal_seal", "enabled", false)
+		expect(shown() == "", N .. "Active Seal off: none either")
+		s.logout()
+
+		numbers = false
+		s = paladin(false, { rules = ON() })
+		cast(20375)
+		expect(shown() == "100:25" and s.ns.Glow.countdowns()[1]._noNumber == true, N .. "Classic Era; the game's option for numbers off: only the shadow")
+		s.buff("none")
+		expect(shown() == "100:25", N .. "the buff comes a moment after the cast: the number waits for it")
+		s.buff("pal_seal", aura(20375, NAMES[20375], { duration = 30, expirationTime = clock + 30 }))
+		clock = clock + 0.4
+		s.buff("none")
+		expect(shown() == "", N .. "Classic Era: a Judgement right after it uses the Seal up, and the number is gone at once")
+		s.logout()
+		s.logout()
+
+		-- a Judgement and the Seal
+		numbers = true
+		local function on(id) s.buff("pal_seal", aura(id, NAMES[id], { duration = 30, expirationTime = clock + 30 })) end
+		for _, build in ipairs({ 11509, 16001 }) do
+			local era = build == 11509
+			local where = era and "Classic Era: " or "WoW Forever: "
+			s = paladin(false, { rules = ON() })
+			GetBuildInfo = function() return "", "", "", build end
+			s.fight()
+			cast(20375) on(20375)
+			clock = clock + 0.3
+			s.send("UNIT_SPELLCAST_FAILED", "player", "guid", 20271)
+			expect(shown() == "100:25" and s.lit() == "", N .. where .. "a Judgement that fails changes nothing")
+			cast(20271)
+			if era then
+				expect(shown() == "" and s.lit() == "100", N .. where .. "right after the Seal: no number, its button lights up (" .. s.lit() .. ")")
+				s.send("UNIT_AURA", "player")
+				expect(shown() == "" and s.lit() == "100", N .. where .. "also while the used buff is still in the list")
+				s.buff("none")
+				clock = clock + 20 s.ns.Core.evaluate()
+				expect(s.lit() == "100", N .. where .. "it stays lit while no Seal is on")
+				cast(20287) on(20287)
+				expect(s.lit() == "" and shown() == "200:25", N .. where .. "another Seal puts it out")
+				clock = clock + 5 s.buff("none") cast(20271)
+				expect(s.lit() == "200", N .. where .. "the buff goes a moment before the cast is told")
+				s.send("PLAYER_DEAD")
+				expect(s.lit() == "", N .. where .. "dead: out")
+				cast(20375) on(20375) cast(20271) s.buff("none")
+				expect(s.lit() == "100", N .. where .. "and again")
+				s.ns.Core.setRuleOverride("pal_seal", "enabled", false)
+				expect(s.lit() == "", N .. where .. "Active Seal off: no light")
+				s.ns.Core.setRuleOverride("pal_seal", "enabled", true)
+				s.peace()
+				expect(s.lit() == "", N .. where .. "the end of the fight: out")
+				cast(20271) s.fight()
+				expect(s.lit() == "", N .. where .. "a Judgement without a Seal: nothing")
+				s.buff("none") clock = clock + 9
+				cast(20375) on(20375) clock = clock + 3 s.buff("none")
+				expect(s.lit() == "", N .. where .. "a Seal that is taken off without a Judgement: nothing")
+			else
+				expect(shown() == "100:25" and s.lit() == "", N .. where .. "the Seal stays, and so does the number")
+			end
+			expectNoCombatViolations(N .. where .. "no protected call")
+			s.peace() fakeBuffs = {}
+			s.logout()
+		end
+
+		s = paladin(false, { rules = ON() }, "WARRIOR")
+		cast(20375)
+		expect(shown() == "", N .. "no paladin: nothing")
+		s.logout()
+		btn1.GetCenter, btn2.GetCenter = C1, C2
+	end
+
+	-- 12.1f Crusader: a frame for each weapon's, with its own seconds
+	do
+		local N = "12.1f "
+		local function near(x, y) return math.abs(x - y) <= 1.5 end
+		local s = login({ class = "PALADIN", native = true, db = { lang = "en" } })
+		local c, slots
+		for _, one in ipairs(s.containers) do
+			if one._group then expect(c == nil, N .. "one group of its own") c = one end
+			if one._slots.sf_all_crusader_A then slots = one end
+		end
+		local g = c._group
+		expect(g.opts.maxFrameCount == 2 and g.filter == "HELPFUL" and g.opts.candidateFilters.includeSpellIDs[20007] and g.opts.candidateFilters.includeSpellIDs[1231124]
+			and c._enabled[g.key] == true, N .. "on from the start, up to two at once")
+		expect(slots._enabled.sf_all_crusader_A == false and slots._enabled.sf_all_crusader_B == false, N .. "and not a third time in the usual slots")
+		local fine = true
+		for _, b in ipairs(g.buttons) do
+			local bar = b.pulsableItem.applicationBar
+			if not (b._timeText and b._swipe and b._icon and b._icon[1] == bar.buffIcon and bar.customTexture._tex == 629198 and b._w == g.buttons[1]._w and b._pt == nil) then fine = false end
+		end
+		expect(fine, N .. "all its buttons alike: frame, icon and seconds by the game, the place left to the game")
+		local w = g.buttons[1]._w
+		local first = c._pt[4] + w / 2
+		expect(c._pt[1] == "TOPLEFT" and first < -60 and near(first + w + c._gap, -first), N .. "the second one is as far on the other side")
+		local db = s.ns.Core.db()
+		db.ownPlaces.all_crusader = { x = db.overlayOffsetX + 5, y = 200 } s.ns.Core.changed()
+		first = c._pt[4] + w / 2
+		expect(near(first, 5) and near(w + c._gap, 62), N .. "put in the middle: side by side")
+		db.ownPlaces.all_crusader = nil s.ns.Core.changed()
+		s.fight()
+		s.ns.Core.setRuleOverride("all_crusader", "enabled", false)
+		expect(c._enabled[g.key] == true, N .. "nothing is asked of it in a fight")
+		s.peace()
+		expect(c._enabled[g.key] == false, N .. "off after it")
+		s.ns.Core.setRuleOverride("all_crusader", "enabled", nil)
+		s.ns.Core.setRuleOverride("all_crusader", "position", "LEFT")
+		expect(c._enabled[g.key] == false and slots._enabled.sf_all_crusader_A == true, N .. "as a picture at the side: one like the others")
+		expectNoCombatViolations(N .. "no protected call")
+		s.logout()
+
+		-- Classic Era: the addon reads the buffs and draws both
+		s = login({ class = "WARRIOR", db = { lang = "en" } })
+		local function frame(own)
+			for i = s.from + 1, #frames do
+				if rawget(frames[i], "own") == own and frames[i]:IsShown() then return frames[i] end
+			end
+		end
+		s.buff("none", aura(20007, "Holy Strength", { expirationTime = clock + 7 }))
+		local one = frame("all_crusader")
+		expect(one and one.badge.timer._text == "7" and not frame("all_crusader#2"), N .. "one weapon: one frame, its seconds")
+		s.buff("none", aura(20007, "Holy Strength", { expirationTime = clock + 7 }), aura(20007, "Holy Strength"))
+		local two = frame("all_crusader#2")
+		expect(two and frame("all_crusader").badge.timer._text == "7" and two.badge.timer._text == "15" and near(one._pt[4], -two._pt[4]), N .. "both weapons: two frames, each with its own")
+		s.buff("none", aura(20007, "Holy Strength"))
+		clock = clock + 1
+		s.send("UNIT_AURA", "player")
+		local left = 0
+		for i = s.from + 1, #frames do
+			if rawget(frames[i], "own") == "all_crusader#2" and frames[i]:IsShown() and not frames[i].leaving then left = left + 1 end
+		end
+		expect(left == 0, N .. "one is over: one frame again")
+		s.buff("none")
+		expect(not s.active("all_crusader"), N .. "it is over")
+		s.logout()
+	end
+
+	-- 12.1e Vengeance and Reckoning: quiet buffs. Vengeance is a row of runes at the feet, Reckoning small and inside of the others
+	do
+		local N = "12.1e "
+		local textureWas = C_Texture
+		C_Texture = { GetAtlasInfo = atlasInfo }
+		local s = login({ class = "PALADIN", native = true, db = { lang = "en" } })
+		local slots, on = {}, {}
+		for _, c in ipairs(s.containers) do
+			for key, b in pairs(c._slots) do slots[key], on[key] = b, c._enabled[key] end
+		end
+		local a, b = slots.sf_pal_vengeance_A, slots.sf_pal_vengeance_B
+		local runes = a._sfRunes
+		expect(a and b and on.sf_pal_vengeance_A and not on.sf_pal_vengeance_B and a._ids[20050] == true, N .. "Vengeance: one place, nothing at the sides")
+		expect(runes and runes:IsShown() and #runes.lit == 5 and runes.lit[5]:IsShown() and a._charges[1] == runes.bar
+			and a._charges[2].minApplications == 0 and a._charges[2].maxApplications == 5, N .. "five runes, and the game fills them with the charges")
+		expect(runes.dark[5]._atlas == "uf-holypower-rune5" and runes.lit[5]._atlas == "uf-holypower-rune5-active", N .. "by the names the game's own bar uses")
+		expect(not a._count and not a._timeText and a.pulsableItem.applicationBar.customTexture._tex == nil and a._strata == "MEDIUM", N .. "no number, no seconds, no picture")
+		s.ns.Core.setRuleOverride("pal_vengeance", "position", "BOTH")
+		expect(not runes:IsShown() and on.sf_pal_vengeance_A and a.pulsableItem.applicationBar.customTexture._tex ~= nil, N .. "moved to the sides by the player: a picture there")
+		s.ns.Core.setRuleOverride("pal_vengeance", "position", nil)
+		expect(runes:IsShown(), N .. "and back: the runes")
+		expect(slots.sf_pal_unsealed_wrath_A._count == nil, N .. "Unsealed Wrath waits for all three: no number")
+		local function near(x, y) return math.abs(x - y) <= 1.5 end
+		local loud, top = slots.sf_pal_infusion_of_light_A, slots.sf_pal_reckoning_A
+		do
+			local x, y = s.ns.Parser.picturePlace(s.ns.Core.db(), "BOTTOM")
+			expect(near(a._pt[4], x) and near(a._pt[5], y + 42), N .. "they stand at the feet, on the inner edge of the picture below")
+		end
+		expect(on.sf_pal_reckoning_A and not on.sf_pal_reckoning_B and top._ids[1326084] and top._count[2].formatter.format == "%.0f/4" and not top._timeText
+			and top._pt[3] == "TOP" and top._pt[5] <= 0 and near(top._h, slots.sf_pal_divine_favor_A._h * 0.65), N .. "Reckoning: one over the head, up to 4")
+		s.ns.Core.setRuleOverride("pal_reckoning", "position", "BOTH")
+		-- (inside of the first one: their frames meet, but the outer 27% of this picture and the inner 26% of that one are empty)
+		expect(near(top._w, loud._w * 0.65) and top._pt[1] == "CENTER" and top._pt[3] == "LEFT" and top._pt[4] - top._w * 0.23 > -loud._w * 0.26,
+			N .. "moved to the sides: two thirds as big, inside of the first picture")
+		s.ns.Core.db().picturePlaces = { LEFT = { x = -86, y = 10 } } s.ns.Core.changed()
+		expect(top._pt[4] <= -75 and top._pt[5] == 10, N .. "the pictures put close to the character: not over it")
+		s.ns.Core.setRuleOverride("pal_reckoning", "position", nil)
+		local db = s.ns.Core.db()
+		db.picturePlaces = {} s.ns.Core.changed()
+		s.fight()
+		s.buff("pal_vengeance", aura(20050, "Vengeance", { applications = 3, duration = 30, expirationTime = clock + 30 }))
+		expect(s.lit() == "", N .. "no button lights up")
+		expectNoCombatViolations(N .. "no protected call")
+		s.peace()
+		for _, set in ipairs(s.ns.SPEC_SETS.PALADIN) do
+			s.ns.Core.applySpecSet("PALADIN", set.id)
+			local rules = s.ns.Core.db().rules
+			expect(rules.pal_vengeance.art == "holy_runes" and rules.pal_reckoning.art == "blizz_top_gale", N .. "the set " .. set.id .. " leaves their pictures alone")
+		end
+		s.logout()
+
+		-- The game's Cooldown Manager names the talent, not the buff: the picture was there twice
+		local shows
+		local function manager()
+			local icon, viewer = frameStub("FakeTrackedBuff"), frameStub("BuffIconCooldownViewer")
+			icon.cooldownID, icon.isActive = 1, true
+			viewer.itemFramePool = { EnumerateActive = function() local n = 0 return function() n = n + 1 return n == 1 and icon or nil end end }
+			BuffIconCooldownViewer, GetCVarBool = viewer, function() return true end
+			C_CooldownViewer = { GetCooldownViewerCooldownInfo = function() return shows end }
+		end
+		for _, case in ipairs({
+			{ "pal_vengeance", { spellID = 20049 }, "the talent only" },
+			{ "pal_vengeance", { spellID = 20049, linkedSpellIDs = { 20050 } }, "the talent and its buff" },
+			{ "pal_reckoning", { spellID = 20177 }, "Reckoning's" },
+			{ "pal_infusion_of_light", { spellID = 426065, linkedSpellIDs = { 437063 } }, "one whose talent we do not know" },
+		}) do
+			shows = case[2]
+			s = login({ class = "PALADIN", native = true, db = { lang = "en" }, before = manager,
+				names = { [20049] = "Vengeance", [20177] = "Reckoning", [426065] = "Infusion of Light" } })
+			s.fight()
+			s.ns.Core.evaluate()
+			expect(s.active(case[1]) and s.ns.Overlay.getVisibleSlotCount() == 0, N .. "the Cooldown Manager names " .. case[3] .. ": only the game's picture")
+			s.logout()
+		end
+
+		s = login({ class = "MAGE", native = true, db = { lang = "en" } })
+		for _, c in ipairs(s.containers) do for key, x in pairs(c._slots) do slots[key] = x end end
+		expect(slots.sf_mage_fingers_of_frost_A._count[2].formatter.format == "%.0f/2", N .. "Fingers of Frost still counts to two")
+		s.logout()
+
+		s = login({ class = "PALADIN", db = { lang = "en" } })
+		s.fight()
+		s.buff("pal_vengeance", aura(20050, "Vengeance", { applications = 3, duration = 30, expirationTime = clock + 30 }))
+		local act = s.active("pal_vengeance")
+		expect(act and act.stacks == 3 and act.maxStacks == 5 and act.remaining > 29, N .. "without the game's aura buttons: the same")
+		local text, own = nil, {}
+		for i = s.from + 1, #frames do
+			if rawget(frames[i], "_text") == "3/5" then text = true end
+			if rawget(frames[i], "slotKey") then own[frames[i].slotKey] = frames[i] end
+		end
+		expect(own.LEFT_Q1 and not own.LEFT_Q1:IsShown() and not own.LEFT_1:IsShown(), N .. "nothing at the sides")
+		expect(#s.ns.Parser.procsOf({ act }) == 0, N .. "nothing to press: not in the strip, nor at the cursor")
+		s.buff("pal_vengeance", aura(20055, "Vengeance", { duration = 8, expirationTime = clock + 8 }))
+		act = s.active("pal_vengeance")
+		expect(act and act.stacks == 0 and act.remaining < 9, N .. "Classic Era's, 8 seconds and no charges")
+		s.buff("none")
+		expect(not s.active("pal_vengeance"), N .. "it is over")
+		s.logout()
+
+		-- drawn by the addon itself (Edit Mode, previews, a client that lets us read the buff)
+		s = login({ class = "PALADIN", native = true, db = { lang = "en", rules = { pal_vengeance = { art = "blizz_phoenix", position = "BOTH" } } } })
+		expect(s.ns.Core.db().rules.pal_vengeance.art == nil and s.ns.Core.db().rules.pal_vengeance.position == nil, N .. "the old flames go once")
+		local rule = s.ns.RULE_BY_ID.pal_vengeance
+		local function shown(stacks)
+			s.ns.Overlay.render({ { id = rule.id, rule = rule, showOverlay = true, position = "BOTTOM", art = rule.art, color = rule.color,
+				stacks = stacks, maxStacks = 5, remaining = 20, duration = 30 } }, s.ns.Core.db(), function() return "4" end)
+			for i = s.from + 1, #frames do
+				if rawget(frames[i], "own") == "pal_vengeance" and rawget(frames[i], "runes") then return frames[i] end
+			end
+		end
+		local f = shown(3)
+		expect(f and f:IsShown() and f.runes:IsShown() and f.runes.bar._high == 5 and f.runes.bar._value == 3 and f.tex._tex == nil and f.buffIcon._tex == nil
+			and not f.badge:IsShown(), N .. "three charges: three of five runes, no icon, number or key")
+		expect(shown(0).runes.bar._value == 1, N .. "one that has no number yet: one rune")
+		s.logout()
+		C_Texture = textureWas
 	end
 
 	-- 12.1c The pictures and bars grow outward as the camera comes near
@@ -2879,6 +3887,32 @@ do
 			can[r[2]] = { true, false }
 			s.send("UNIT_POWER_UPDATE", "player", "RAGE") runTimers(1)
 			expect(s.active(r[3]), "12.2 " .. r[4] .. ": and comes back as soon as the power for it is there")
+			local spells, had, answer = C_Spell, C_Spell.IsSpellInRange, false
+			spells.IsSpellInRange = function(id) if id == r[2] then return answer end end
+			local function far()
+				s.ns.Core.evaluate()
+				for _, act in ipairs(s.ns.Core.activeActivations()) do if act.id == r[3] then return act.far end end
+			end
+			local out = far()
+			answer = true
+			local near = far()
+			answer = SECRET_NUM
+			local hiddenFar = far()
+			answer = nil
+			expect(out == true and near == false and hiddenFar == false and far() == false, "12.2 " .. r[4] .. ": marked while the target is out of its range, and only then")
+			spells.IsSpellInRange = had
+			local cool = { isActive = false, isOnGCD = false, duration = SECRET_NUM, startTime = SECRET_NUM }
+			spells.GetSpellCooldown = function() return cool end
+			local function waits(active, global, event)
+				cool.isActive, cool.isOnGCD = active, global
+				if event then s.send("SPELL_UPDATE_COOLDOWN") runTimers(1) end
+				s.ns.Core.evaluate()
+				for _, act in ipairs(s.ns.Core.activeActivations()) do if act.id == r[3] then return act.wait end end
+			end
+			expect(waits(false, false, true) == nil and waits(true, true, true) == nil, "12.2 " .. r[4] .. ": ready, and only the global cooldown: no countdown")
+			expect(waits(true, false, true) == r[2], "12.2 " .. r[4] .. ": its own cooldown is seen though its length is hidden")
+			expect(waits(true, SECRET_NUM, false) == r[2] and waits(false, false, false) == nil, "12.2 " .. r[4] .. ": until it is over, without an event")
+			spells.GetSpellCooldown = nil
 			targetDead = true
 			s.send("PLAYER_TARGET_CHANGED")
 			expect(not s.active(r[3]), "12.2 " .. r[4] .. ": quiet on a dead target")
@@ -4417,7 +5451,7 @@ do
 			end
 		end
 		measured(UIParent)
-		expect(names == 5 and box.bar_fire_ward:IsShown() and near(place(box.bar_fire_ward)[1], 85) and count(own()) == 4, N .. "Edit Mode: the shield bar and the four others, with examples")
+		expect(names == 6 and box.all_crusader and box.bar_fire_ward:IsShown() and near(place(box.bar_fire_ward)[1], 85) and count(own()) == 4, N .. "Edit Mode: the shield bar and the four others, with examples (and Crusader's frames)")
 		local function frameOf(tex) for _, f in ipairs(mine()) do if rawget(f, "look") and f:IsVisible() and f.look.tex._tex == tex then return f end end end
 		local k = lem.frameSelections[box.bar_fire_ward]
 		k._OnDragStart(k)
@@ -4645,6 +5679,34 @@ do
 		db.showStacks = true
 		side("BOTH")
 		expect(at20(fofA) == "-260 30" and at20(fofB) == "260 30" and at20(pictures.sf_mage_missile_barrage_A) == "-326 30", N .. "both sides again")
+		-- the game draws each where it was put: no two in one place, however the player has them (Hot Streak and Fingers of
+		-- Frost, of two builds, are both next to the character)
+		local MAGE_PICTURES = { "hot_streak", "fingers_of_frost", "shatter_frozen", "missile_barrage", "clearcasting", "wake_of_fire", "presence_of_mind", "wits_end" }
+		local function piled()
+			local on, seen, list = {}, {}, {}
+			for _, c in ipairs(s.containers) do
+				for key, b in pairs(c._slots) do if c._enabled[key] then on[key] = b end end
+			end
+			for _, id in ipairs(MAGE_PICTURES) do
+				for _, half in ipairs({ "_A", "_B" }) do
+					local b = on["sf_mage_" .. id .. half]
+					if b then
+						local where = at20(b)
+						if seen[where] and seen[where] ~= id then list[#list + 1] = seen[where] .. "+" .. id end
+						seen[where] = id
+					end
+				end
+			end
+			return table.concat(list, " ")
+		end
+		s.ns.Core.resetPositions()
+		expect(piled() == "hot_streak+fingers_of_frost hot_streak+fingers_of_frost", N .. "the pictures of a mage's procs: none on another (" .. piled() .. ")")
+		s.ns.Core.setRuleOverride("mage_hot_streak", "position", "TOP")
+		expect(piled() == "", N .. "Hot Streak moved to the top: it finds a place of its own (" .. piled() .. ")")
+		s.ns.Core.setRuleOverride("mage_hot_streak", "position", nil)
+		side("RIGHT")
+		expect(piled() == "hot_streak+fingers_of_frost", N .. "all on one side: the same (" .. piled() .. ")")
+		side("BOTH")
 		-- our own pictures (Classic Era, and the previews): the same
 		local slotted = s.ns.Parser.assignSlots({ { id = "fof", at = "RIGHT", position = "BOTH", showOverlay = true, stacks = 2, rule = { splitByStacks = true } } })
 		expect(slotted.RIGHT_1 and slotted.RIGHT_2 == slotted.RIGHT_1 and not slotted.LEFT_1, N .. "our own: 2/2, two on the right")

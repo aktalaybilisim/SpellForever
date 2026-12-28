@@ -124,7 +124,7 @@ local artById = {}
 for _, st in ipairs(ns.ART_STYLES) do artById[st.id] = st end
 local badArtCount = 0
 for _, r in ipairs(ns.RULES) do
-	local st = artById[r.art]
+	local st = ns.ART_BY_ID[r.art]
 	local isHoriz = (r.position == "TOP" or r.position == "BOTTOM")
 	if not st or (isHoriz and st.kind ~= "crown") or ((not isHoriz) and r.position ~= "NONE" and st.kind ~= "side") then
 		badArtCount = badArtCount + 1
@@ -166,7 +166,7 @@ case(ns.resolveArtTexture("blizz_top_rime", "TOP"), 450930, "WoW Forever resolve
 C_Secrets = nil
 
 -- 4c. Verify trimmed Forever/Era catalog count and zero duplicate default art within ANY class
-case(#ns.RULES, 50, "Rule catalog holds 49 verified WoW Forever / Classic Era procs & synergies, and the paladin's seal")
+case(#ns.RULES, 52, "Rule catalog holds 51 verified WoW Forever / Classic Era procs & synergies, and the paladin's seal")
 local classArts, classDups = {}, 0
 for _, r in ipairs(ns.RULES) do
 	classArts[r.class] = classArts[r.class] or {}

@@ -15,7 +15,7 @@ World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştiri
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Sürüm 0.2.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
+Sürüm 0.3.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
 
 ---
 
@@ -82,6 +82,12 @@ Sürüm 0.2.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 <p align="center"><img src="media/gallery/15_seal.jpg" alt="Açık mühür, çerçevede saniyesiyle"></p>
 
+<p align="center"><img src="media/gallery/17_mana.gif" alt="Mananız boşa gitmesin: mührün düğmesi geriye sayar, son saniyelere kadar tuşu bir şey atmaz, sonra parlar"></p>
+
+<p align="center"><img src="media/gallery/18_seals.jpg" alt="Bütün mühürlerde çalışır: Büyüler sekmesindeki ayarları"></p>
+
+<p align="center"><img src="media/gallery/19_switch.jpg" alt="Mühürler arasında geçiş serbest: yalnız açık olan mühür kilitlidir"></p>
+
 <p align="center"><img src="media/gallery/16_camera.jpg" alt="Kamerayı izleyen görseller ve barlar"></p>
 
 ### 110 Görsel: Oyunun Proc Görselleri, Buff'ın Kendi İkonu İçin Çerçeveler ve Bizimkiler
@@ -145,7 +151,7 @@ Kalabalık raid'lerde, zindanlarda ve PvP'de **14 seçilebilir imleç halkası/�
 
 ## Desteklenen Sınıflar ve Büyüler
 
-Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.15** proc'ları ve aktif kritik/sinerji pencereleri için doğrulanmıştır (49 gerçek kural, boş genişleme paketi kalabalığı yok):
+Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.15** proc'ları ve aktif kritik/sinerji pencereleri için doğrulanmıştır (51 gerçek kural, boş genişleme paketi kalabalığı yok):
 
 | Sınıf | Doğrulanmış WoW Forever / Classic Era Proc, Sinerji, Reaktif ve Execute Kuralları |
 |---|---|
@@ -156,9 +162,9 @@ Tüm dahili kurallar yalnızca gerçek **WoW Forever 1.60** ve **Classic Era 1.1
 | **Priest (4)** | Searing Light / Holy Purpose (`1284536`), Inner Focus (`14751`), Blackout hedef sersemletme (`15269`), Focused Casting / Martyrdom (`27828`/`14743`) |
 | **Druid (4)** | Eclipse Starfire (`408255`), Clearcasting / Omen of Clarity (`16870`), Nature's Grace (`16886`), 5 Kombo Puanı Kedi (`22568`) |
 | **Shaman (6)** | Maelstrom Weapon 5 yük (`408505`), Stormstrike hedef debuff (+%20 Doğa, `17364`), Flame Shock -> Lava Burst (isteğe bağlı), Elemental Mastery / Nature's Swiftness (`16166`/`16188`), Elemental Focus Clearcasting (`16246`), Eye of the Storm (`29063`) |
-| **Paladin (5 + Seal)** | Hammer of Wrath (`<%20`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3 yük Echo (`1311703`/`1311701`/`1311704`/`1311705`), Divine Favor (`20216`), Exorcism (Undead/Demon). *Açık Mühür* (işaretleyene kadar kapalı): üzerinizde hangi Seal varsa çerçevede onun simgesi ve kalan süresi |
+| **Paladin (7 + Seal)** | Hammer of Wrath (`<%20`), Infusion of Light (`437063`/`53672`), Unsealed Wrath 3 yük Echo (`1311703`/`1311701`/`1311704`/`1311705`), Vengeance (`20050`, 5 yüke kadar), Reckoning (`1326084`, 4 ek vuruşa kadar), Divine Favor (`20216`), Exorcism (Undead/Demon). *Açık Mühür* (işaretleyene kadar kapalı): üzerinizde hangi Seal varsa çerçevede onun simgesi ve kalan süresi |
 | **Hunter (3)** | Counterattack (5 sn parry penceresi), Mongoose Bite (dodge / Expose Prey), Rapid Killing / Quick Shots (`415407`/`6150`) |
-| **Genel / Büyüler (5+)** | Elune's Light (`460001`), Revelation Silah Büyüsü (`1248808`+), Insight Silah Büyüsü (`1299796`), Bloodlust / Heroism (`2825`/`32182`), Holy Strength Crusader (`20007`) + sınırsız tek tıkla Canlı Buff Yakalayıcı & özel kurallar |
+| **Genel / Büyüler (5+)** | Elune's Light (`460001`), Revelation Silah Büyüsü (`1248808`+), Insight Silah Büyüsü (`1299796`), Bloodlust / Heroism (`2825`/`32182`), Crusader ve Grand silah büyüleri (`20007`, `1231124`+), her silaha bir çerçeve + sınırsız tek tıkla Canlı Buff Yakalayıcı & özel kurallar |
 
 ---
 
