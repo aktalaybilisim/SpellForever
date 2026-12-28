@@ -1297,6 +1297,7 @@ end
 
 -- Pooled scratch tables for Glow.apply() (zero hot-path table allocations during combat!)
 local lastResolved -- (for the countdown, below)
+local countingOn = {} -- [button] = true: it counts down, below
 local wantedMap = {}
 local wantedSpecPool = setmetatable({}, { __mode = "k" })
 
@@ -1318,7 +1319,10 @@ function Glow.apply(activations, settings, resolvedGlowByRule)
 					local info = list[j]
 					local btn = info.btn
 					local spec = wantedMap[btn]
-					if not spec then
+					-- (five combo points light every finisher, but not the one that is still up)
+					if countingOn[btn] and act.rule.trigger == "combo_points" then
+						spec = nil
+					elseif not spec then
 						spec = wantedSpecPool[btn]
 						if not spec then
 							spec = { colors = {} }
@@ -1415,11 +1419,11 @@ function Glow.clearAll()
 	end
 end
 
--- The countdown on a button, in the look of the game's own cooldown: on the button of the Seal that is on, until it is time to
--- press it again (Core.lua). The frames are ours and stand over the button, as the glow does.
+-- The countdown on a button, in the look of the game's own cooldown: on the button of the Seal that is on (Core.lua), of a shout,
+-- of a totem (KeepUp.lua), until it is time to press it again. The frames are ours and stand over the button, as the glow does.
 local COUNT_LOOK = 0.15 -- (so often: is it still the same button, in the same place)
 local countFrames, countFrame = {}, CreateFrame("Frame")
-local countRule, countStart, countLength
+local counts = {} -- { key, rule = whose buttons, start, length }: a shaman has up to four at once
 
 local function newCountFrame()
 	local cd = CreateFrame("Cooldown", nil, ensureGlowRoot(), "CooldownFrameTemplate")
@@ -1451,21 +1455,25 @@ local function seatCountFrame(cd, info)
 end
 
 local function placeCountdown()
-	local list = countRule and matchingButtons(countRule, lastResolved and lastResolved[countRule.id]) or nil
 	local n = 0
-	for i = 1, list and #list or 0 do
-		local cd = countFrames[n + 1] or newCountFrame()
-		countFrames[n + 1] = cd
-		if seatCountFrame(cd, list[i]) then
-			n = n + 1
-			cd._btn = list[i].btn
-			if cd._start ~= countStart or cd._length ~= countLength then
-				cd._start, cd._length = countStart, countLength
-				-- (the game's own option decides about the number, as it does for every cooldown)
-				cd:SetHideCountdownNumbers(not (GetCVarBool and GetCVarBool("countdownForCooldowns")))
-				cd:SetCooldown(countStart, countLength)
+	wipe(countingOn)
+	for _, count in ipairs(counts) do
+		local list = matchingButtons(count.rule, lastResolved and lastResolved[count.rule.id])
+		for i = 1, #list do
+			local cd = countFrames[n + 1] or newCountFrame()
+			countFrames[n + 1] = cd
+			countingOn[list[i].btn] = true
+			if seatCountFrame(cd, list[i]) then
+				n = n + 1
+				cd._btn = list[i].btn
+				if cd._start ~= count.start or cd._length ~= count.length then
+					cd._start, cd._length = count.start, count.length
+					-- (the game's own option decides about the number, as it does for every cooldown)
+					cd:SetHideCountdownNumbers(not (GetCVarBool and GetCVarBool("countdownForCooldowns")))
+					cd:SetCooldown(count.start, count.length)
+				end
+				cd:Show()
 			end
-			cd:Show()
 		end
 	end
 	for i = n + 1, #countFrames do
@@ -1479,13 +1487,25 @@ local function countTick(_, elapsed)
 	sinceLook = sinceLook + elapsed
 	if sinceLook < COUNT_LOOK then return end
 	sinceLook = 0
-	if countRule and GetTime() >= countStart + countLength then Glow.countdown(nil) else placeCountdown() end
+	for i = #counts, 1, -1 do
+		if GetTime() >= counts[i].start + counts[i].length then table.remove(counts, i) end
+	end
+	if #counts == 0 then countFrame:SetScript("OnUpdate", nil) end
+	placeCountdown()
 end
 
--- rule: whose buttons. nil: it is over.
-function Glow.countdown(rule, start, length)
-	countRule, countStart, countLength = rule, start, length
-	countFrame:SetScript("OnUpdate", rule and countTick or nil)
+-- key: which countdown. rule: whose buttons. nil: it is over.
+function Glow.countdown(key, rule, start, length)
+	local at
+	for i, count in ipairs(counts) do if count.key == key then at = i end end
+	if rule then
+		counts[at or #counts + 1] = { key = key, rule = rule, start = start, length = length }
+	elseif at then
+		table.remove(counts, at)
+	else
+		return
+	end
+	countFrame:SetScript("OnUpdate", #counts > 0 and countTick or nil)
 	placeCountdown()
 end
 

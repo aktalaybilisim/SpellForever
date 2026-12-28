@@ -906,6 +906,7 @@ function Core.rebuildNameCache()
 		end
 	end
 	indexList(ns.RULES)
+	for _, one in ipairs(ns.KeepUp.spells()) do indexRule(one) end
 	if db and type(db.customRules) == "table" then indexList(db.customRules) end
 	if ns.AuraEngine and ns.AuraEngine.setResolvedGlowNames then
 		ns.AuraEngine.setResolvedGlowNames(resolvedGlowNames)
@@ -1465,7 +1466,7 @@ local function showSealCountdown()
 	local raw = ns.RULE_BY_ID.pal_seal
 	local ends = sealEnds - db.sealAgain
 	local on = sealOn and db.enabled ~= false and db.sealCountdown and now() < ends and P.effectiveRule(raw, db.rules and db.rules[raw.id]).enabled
-	if on then ns.Glow.countdown(sealOn, sealStart, ends - sealStart) else ns.Glow.countdown(nil) end
+	if on then ns.Glow.countdown("seal", sealOn, sealStart, ends - sealStart) else ns.Glow.countdown("seal", nil) end
 end
 
 local function setSeal(one, start, ends)
@@ -1543,6 +1544,7 @@ local function refreshAuras(t)
 		ns.Bars.onAuras(auraCache.buffs, not locked)
 		ns.KeyLock.onAuras(auraCache.buffs, not locked)
 		onSealAuras(auraCache.buffs, not locked)
+		ns.KeepUp.onAuras(auraCache.buffs, not locked)
 	end
 	return switched
 end
@@ -1699,9 +1701,13 @@ function Core.evaluate(forceCombat)
 	end
 	if ns.Glow and ns.Glow.apply then
 		local seal = not isPreview and sealToPress(inCombat)
-		if seal then activations[#activations + 1] = seal end -- (a light on a button and nothing else)
+		local lights = not isPreview and ns.KeepUp.lights(inCombat) or {}
+		-- (each a light on a button and nothing else)
+		local procs = #activations
+		if seal then activations[#activations + 1] = seal end
+		for _, light in ipairs(lights) do activations[#activations + 1] = light end
 		ns.Glow.apply(activations, db, resolvedGlowNames)
-		if seal then activations[#activations] = nil end
+		for i = #activations, procs + 1, -1 do activations[i] = nil end
 	end
 end
 
@@ -1722,6 +1728,7 @@ function Core.changed()
 	if not db then return end
 	ns.setPressAgain(db.sealAgain)
 	showSealCountdown()
+	ns.KeepUp.applySettings()
 	findOwnPictures()
 	if db.enabled == false and (testMode or singlePreviewId) then
 		testMode = false
@@ -2218,6 +2225,7 @@ local function onSpellcastSucceeded(unit, _, spellId)
 	if unit ~= "player" then return end
 	ns.Bars.onCast(spellId)
 	onSealCast(spellId)
+	ns.KeepUp.onCast(spellId)
 	consumeReactiveOnCast(spellId, safeSpellName(spellId))
 end
 
@@ -2444,6 +2452,7 @@ on("PLAYER_DEAD", function()
 	if not db then return end
 	judged = nil
 	if sealOn then setSeal(nil, 0, 0) end
+	ns.KeepUp.forget()
 	Core.evaluate()
 end)
 
@@ -2511,6 +2520,7 @@ on("PLAYER_LOGIN", function()
 	if UnitClass then
 		local _, cls = UnitClass("player")
 		if not isSecret(cls) and cls then playerClass = cls end
+		ns.KeepUp.init(playerClass)
 	end
 
 	if not db.barRowsV1 then
@@ -2684,10 +2694,13 @@ on("PLAYER_LOGIN", function()
 	on("ADDON_ACTION_FORBIDDEN", function(...) onBlocked("FORBIDDEN", ...) end)
 	onUnit("UNIT_COMBAT", "player", "target", onUnitCombat)
 	onUnit("UNIT_SPELLCAST_SUCCEEDED", "player", "pet", onSpellcastSucceeded)
+	onUnit("UNIT_SPELLCAST_SENT", "player", nil, function(unit, target, _, spellId)
+		if isSecret(unit) or unit ~= "player" then return end
+		if ns.Shield.supported() then ns.Shield.onSent(target, spellId) end
+		ns.KeepUp.onSent(spellId)
+	end)
+	on("PLAYER_TOTEM_UPDATE", function(slot) ns.KeepUp.onTotem(slot) end)
 	if ns.Shield.supported() then
-		onUnit("UNIT_SPELLCAST_SENT", "player", nil, function(unit, target, _, spellId)
-			if not isSecret(unit) and unit == "player" then ns.Shield.onSent(target, spellId) end
-		end)
 		onUnit("UNIT_ABSORB_AMOUNT_CHANGED", "player", nil, function(unit)
 			if isSecret(unit) or unit ~= "player" then return end
 			ns.Shield.onAbsorb()
@@ -2794,6 +2807,7 @@ on("PLAYER_LOGIN", function()
 		markAurasDirty()
 		setCombatTicker(false)
 		ns.KeyLock.afterFight()
+		ns.KeepUp.onTotem() -- (no event tells of a totem that was destroyed while the game hid it)
 		startAuraEngine()
 		if pendingCdmSync then Core.syncBlizzardCdmVisibility() end
 		if pendingCombatGlowScan or pendingCombatEnumMode or (ns.Glow and ns.Glow.consumePendingCombatScan and ns.Glow.consumePendingCombatScan()) then
@@ -2805,9 +2819,12 @@ on("PLAYER_LOGIN", function()
 	-- Auras can stay secret after the player's own fight. When that ends, what waited for them is done (evaluate does it).
 	on("ADDON_RESTRICTION_STATE_CHANGED", function()
 		startAuraEngine()
+		ns.KeepUp.onTotem()
 		scheduleEval()
 	end)
+	on("TRAIT_CONFIG_UPDATED", function() ns.KeepUp.onTalents() end)
 	on("SPELLS_CHANGED", function()
+		ns.KeepUp.onTalents()
 		wipe(cdmCache)
 		wipe(castTimePeakRatio)
 		wipe(knownSpellCache)
@@ -2837,6 +2854,7 @@ on("PLAYER_LOGIN", function()
 	onUnit("UNIT_SPELLCAST_CHANNEL_UPDATE", "player", nil, onPlayerCastChange)
 	on("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
 		ns.Shield.onWorld(isLogin or isReload)
+		ns.KeepUp.forget()
 		markAurasDirty()
 		wipe(serverOverlayAuras)
 		wipe(serverGlowSpells)

@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-ns.VERSION = "0.3.0"
+ns.VERSION = "0.4.0"
 ns.ADDON = ADDON
 ns.LOGO = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Logo"
 
@@ -1915,6 +1915,11 @@ ns.DEFAULTS = {
 	keptInFight = false,        -- the buffs you keep up (a paladin's Seal, rule.kept) show in a fight only
 	sealAgain = 5,              -- a Seal lights up so many seconds before its end (3, 5, 10)
 	sealCountdown = true,       -- the button of the Seal that is on counts down to that moment (Glow.lua)
+	keepUp = {                  -- the same on a warrior's, a rogue's and a shaman's buttons (KeepUp.lua)
+		shout = { on = true, again = 10 },
+		slice = { on = true, again = 3 },
+		totem = { on = true, again = 5 },
+	},
 	sealLock = false,           -- its key casts nothing until then (KeyLock.lua)
 	sealLockKey = "ALT",        -- held: it casts all the same ("SHIFT", "CTRL")
 	sealLockWarn = true,        -- a press that did nothing says why

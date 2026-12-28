@@ -15,7 +15,7 @@ An advanced **Spell Activation Overlay**, reactive/overpower spell tracker, zero
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Version 0.3.0. Everything runs inside the game. No external desktop app and no internet connection required.
+Version 0.4.0. Everything runs inside the game. No external desktop app and no internet connection required.
 
 ---
 
@@ -87,6 +87,8 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 <p align="center"><img src="media/gallery/18_seals.jpg" alt="Works with every Seal: its settings on the Spells tab"></p>
 
 <p align="center"><img src="media/gallery/19_switch.jpg" alt="Switch Seals at once: only the Seal that is on is locked"></p>
+
+The same countdown, without a lock, is on a warrior's Battle Shout, a rogue's Slice and Dice and a shaman's totems: the first row of the class on the **Spells** tab.
 
 <p align="center"><img src="media/gallery/16_camera.jpg" alt="Pictures and bars that follow the camera"></p>
 

@@ -784,6 +784,23 @@ local SEAL_AGAIN = { 3, 5, 10 }
 -- and the lock of its key until then: KeyLock.lua
 local KEY_LOCK = {}
 
+-- The row of a warrior's shout, a rogue's Slice and Dice, a shaman's totems (KeepUp.lua)
+local function showKeepTip(row)
+	local keep = row.keep
+	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+	GameTooltip:AddLine(T(L("Geri sayım: " .. keep.nameTr, "Countdown: " .. keep.name)), 1, 0.82, 0)
+	GameTooltip:AddLine(T(L("Açık olanın çubuktaki düğmesi, bekleme süresindeki bir büyü gibi sayar. Sayı bitince düğme parlar: şimdi yenile. Tuş kilitlenmez, sayarken basarsan yine atılır.",
+		"The button of what is up counts down like a spell on cooldown. When the number is gone the button lights up: press it again now. No key is locked: a press while it counts casts all the same.")), 1, 1, 1, true)
+	if keep.id == "totem" then
+		GameTooltip:AddLine(T(L("Totemden uzaklaştıysan sayıya bakma, yeniden dik. Oyun dövüşte totemleri gizleyebilir: o zaman yıkılan bir totem de saymaya devam eder.",
+			"If you have moved away from the totem, put it down again whatever the number says. The game can hide totems in a fight: then one that was destroyed goes on counting.")), 0.75, 0.75, 0.75, true)
+	elseif keep.id == "slice" then
+		GameTooltip:AddLine(T(L("Süre, harcadığın kombo puanına göre hesaplanır.", "The time follows the combo points you spent.")), 0.75, 0.75, 0.75, true)
+	end
+	GameTooltip:AddLine(T(L("Düğme: bitimine kaç saniye kala.", "The button: how many seconds before the end.")), 0.75, 0.75, 0.75, true)
+	GameTooltip:Show()
+end
+
 local function keyLockState()
 	if not db.sealLock then return L("Yalnız klavye tuşunda, fare tıklamasında değil.", "For its key only, not for mouse clicks.") end
 	if ns.KeyLock.sealOff() then return L("Açık Mühür kapalı: kilit de kapalı.", "Active Seal is off, and so is the lock.") end
@@ -862,6 +879,8 @@ local function refreshSpellsPage()
 			break
 		end
 	end
+	local keep = ns.KeepUp.of(selectedClass)
+	if keep then table.insert(list, 1, keep) end
 	local totalPages = math.max(1, math.ceil(#list / RULES_PER_PAGE))
 	if rulePage > totalPages then rulePage = totalPages end
 	if rulePage < 1 then rulePage = 1 end
@@ -872,10 +891,21 @@ local function refreshSpellsPage()
 		local raw = list[startIdx + i]
 		r.seal = raw == SEAL_TIME
 		r.lock = raw == KEY_LOCK
-		r.tBtn:SetShown(not (r.seal or r.lock))
-		r.posBtn:SetShown(not r.seal)
-		r.sndBtn:SetShown(not r.seal)
-		if r.lock then
+		r.keep = keep and raw == keep and keep or nil
+		r.tBtn:SetShown(not (r.seal or r.lock or r.keep))
+		r.posBtn:SetShown(not (r.seal or r.keep))
+		r.sndBtn:SetShown(not (r.seal or r.keep))
+		if r.keep then
+			local opt = db.keepUp[keep.id]
+			r.ruleId = nil
+			r.icon:SetTexture(keep.icon)
+			r.dot:SetVertexColor(1, 0.82, 0, 1)
+			r.title:SetText(L("Geri sayım: " .. keep.nameTr, "Countdown: " .. keep.name))
+			r.desc:SetText(L("Yeniden basma anına kadar sayar.", "Counts to the moment to press again."))
+			r.chk:SetChecked(opt.on and true or false)
+			r.artBtn:SetText(format(L("Bitime %d sn kala", "%d s before the end"), opt.again))
+			r:Show()
+		elseif r.lock then
 			r.ruleId = nil
 			r.icon:SetTexture("Interface\\Icons\\INV_Misc_Key_03")
 			r.dot:SetVertexColor(1, 0.82, 0, 1)
@@ -987,7 +1017,10 @@ local function buildSpellsPage(p)
 		if chk.text then chk.text:SetText("") end
 		if chk.Text then chk.Text:SetText("") end
 		chk:SetScript("OnClick", function(self)
-			if r.lock then
+			if r.keep then
+				db.keepUp[r.keep.id].on = self:GetChecked() and true or false
+				Core.changed()
+			elseif r.lock then
 				db.sealLock = self:GetChecked() and true or false
 				Core.changed()
 			elseif r.seal then
@@ -1027,6 +1060,7 @@ local function buildSpellsPage(p)
 
 		r:EnableMouse(true)
 		r:SetScript("OnEnter", function(self)
+			if GameTooltip and self.keep then return showKeepTip(self) end
 			if GameTooltip and self.lock then return showKeyLockTip(self) end
 			if GameTooltip and self.seal then return showSealTimeTip(self) end
 			if not (GameTooltip and self.ruleId) then return end
@@ -1042,7 +1076,11 @@ local function buildSpellsPage(p)
 
 		-- Per-skill Visual Overlay Picker button (lets ANY class pick ANY picture!)
 		local artBtn = button(r, "", 142, 22, function()
-			if r.seal or r.lock then
+			if r.keep then
+				local opt = db.keepUp[r.keep.id]
+				opt.again = nextValue(SEAL_AGAIN, opt.again)
+				Core.changed()
+			elseif r.seal or r.lock then
 				db.sealAgain = nextValue(SEAL_AGAIN, db.sealAgain)
 				Core.changed()
 			elseif r.ruleId then
@@ -1051,6 +1089,7 @@ local function buildSpellsPage(p)
 		end, true)
 		artBtn:SetScript("OnEnter", function(self)
 			if not GameTooltip then return end
+			if r.keep then return showKeepTip(r) end
 			if r.lock then return showKeyLockTip(r) end
 			if r.seal then return showSealTimeTip(r) end
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")

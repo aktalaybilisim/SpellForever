@@ -3569,6 +3569,253 @@ do
 		btn1.GetCenter, btn2.GetCenter = C1, C2
 	end
 
+	-- 12.1j The countdown on a warrior's shout, a rogue's Slice and Dice and a shaman's totems
+	do
+		local N = "12.1j "
+		local was = { C1 = btn1.GetCenter, C2 = btn2.GetCenter, C3 = btn3.GetCenter }
+		local WAS = { "GetTotemInfo", "IsPlayerSpell", "GetBuildInfo", "GetComboPoints", "GetCVarBool", "CreateFrame", "C_Secrets", "issecretvalue", "C_Traits", "C_ClassTalents" }
+		for _, k in ipairs(WAS) do was[k] = _G[k] end
+		btn1.GetCenter = function() return 100, 50 end
+		btn2.GetCenter = function() return 200, 50 end
+		btn3.GetCenter = function() return 300, 50 end
+		local NAMES = { [11551] = "Battle Shout", [6673] = "Battle Shout", [6774] = "Slice and Dice", [2098] = "Eviscerate", [8075] = "Strength of Earth Totem",
+			[8071] = "Stoneskin Totem", [10438] = "Searing Totem", [2484] = "Earthbind Totem", [133] = "Fireball" }
+		local totems, points, talent, build, hidden
+		local traits = {} -- [talent] = rank; nil: the client has no such list
+		local s
+		local function player(class, bars, db)
+			totems, points, talent = {}, 0, false
+			traits = {}
+			db = db or {}
+			db.lang = "en"
+			s = login({ class = class, names = NAMES, bars = bars, db = db, before = function()
+				GetBuildInfo = function() return "", "", "", build end
+				GetCVarBool = function() return true end
+				C_Secrets = { ShouldAurasBeSecret = function() return hidden and inCombat end }
+				GetComboPoints = function() return points end
+				IsPlayerSpell = function(id) return id == 14165 and talent end
+				C_ClassTalents = { GetActiveConfigID = function() return 7 end }
+				C_Traits = {
+					GetConfigInfo = function() return traits and { treeIDs = { 1 } } end,
+					GetTreeNodes = function() return { 14165, 16086 } end,
+					GetNodeInfo = function(_, node) local r = traits[node] or 0 return { activeRank = r, activeEntry = r > 0 and { entryID = node, rank = r } or nil } end,
+					GetEntryInfo = function(_, entry) return { definitionID = entry } end,
+					GetDefinitionInfo = function(def) return { spellID = def } end,
+				}
+				GetTotemInfo = function(slot)
+					if hidden and inCombat then return SECRET_TOKEN, SECRET_STR, SECRET_NUM, SECRET_NUM, SECRET_NUM, SECRET_NUM, SECRET_NUM end
+					local t = totems[slot]
+					if t then return true, t.name, t.start, t.long, t.icon, 1, t.id end
+					return true, "", 0, 0, 0
+				end
+				local make = CreateFrame
+				CreateFrame = function(kind, ...)
+					local f = make(kind, ...)
+					if kind == "Cooldown" then f.SetCooldown = function(self, start, length) self._cd = { start, length } end end
+					return f
+				end
+			end })
+		end
+		local function shown()
+			local out = {}
+			for _, cd in ipairs(s.ns.Glow.countdowns()) do
+				local left = cd._cd[1] + cd._cd[2] - clock
+				if cd:IsShown() and left > 0 then out[#out + 1] = string.format("%d:%.0f", cd._pt[4], left) end
+			end
+			table.sort(out)
+			return table.concat(out, " ")
+		end
+		local function pass(seconds)
+			clock = clock + seconds
+			for i = s.from + 1, #frames do
+				local f = frames[i]
+				if rawget(f, "_OnUpdate") and f._OnUpdate and f:IsShown() then f._OnUpdate(f, 0.2) end
+			end
+			s.ns.Core.evaluate()
+		end
+		local function cast(id)
+			s.send("UNIT_SPELLCAST_SENT", "player", "", "guid", id)
+			points = 0
+			s.send("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", id)
+		end
+		local function has(id, long, left) s.buff("none", aura(id, NAMES[id], { duration = long, expirationTime = clock + left })) end
+
+		-- a warrior, WoW Forever: buffs are hidden in a fight
+		build, hidden = 16001, true
+		player("WARRIOR", { [1] = 11551, [2] = 133 })
+		s.fight()
+		expect(shown() == "" and s.lit() == "", N .. "no shout: nothing")
+		cast(11551)
+		expect(shown() == "100:170" and s.lit() == "", N .. "Battle Shout in a fight: to 10 seconds before its end (" .. shown() .. ")")
+		pass(169)
+		expect(shown() == "100:1" and s.lit() == "", N .. "it runs")
+		pass(2)
+		expect(shown() == "" and s.lit() == "100", N .. "time to press: the number is gone, the button lights up (" .. s.lit() .. ")")
+		cast(11551)
+		expect(shown() == "100:170" and s.lit() == "", N .. "cast again: from the start, and dark")
+		pass(181)
+		expect(shown() == "" and s.lit() == "", N .. "it has run out: dark")
+		cast(11551)
+		s.send("PLAYER_DEAD")
+		expect(shown() == "", N .. "dead: none")
+		cast(11551)
+		pass(30)
+		expect(shown() == "100:140", N .. "hidden buffs do not stop it")
+		expectNoCombatViolations(N .. "no protected call")
+		s.peace()
+		has(11551, 180, 60)
+		expect(shown() == "100:50", N .. "after the fight the buff has the last word (" .. shown() .. ")")
+		s.buff("none")
+		expect(shown() == "", N .. "taken off: none")
+
+		-- its row in the settings
+		has(11551, 180, 60)
+		local db = s.ns.Core.db()
+		s.ns.UI.openTab(1)
+		local row
+		for i = s.from + 1, #frames do if rawget(frames[i], "keep") then row = frames[i] end end
+		expect(row and row:IsShown() and row.title._text == "Countdown: Battle Shout" and row.artBtn._text == "10 s before the end"
+			and not (row.posBtn:IsShown() or row.sndBtn:IsShown() or row.tBtn:IsShown()), N .. "its settings: a row with the time")
+		row.artBtn._OnClick(row.artBtn)
+		expect(db.keepUp.shout.again == 3 and db.sealAgain == 5 and shown() == "100:57", N .. "3 seconds before the end; the Seal keeps its own time (" .. shown() .. ")")
+		row.chk.GetChecked = function() return false end
+		row.chk._OnClick(row.chk)
+		expect(db.keepUp.shout.on == false and shown() == "", N .. "unticked: no number")
+		pass(58)
+		expect(s.lit() == "", N .. "and no light")
+		row.chk.GetChecked = function() return true end
+		row.chk._OnClick(row.chk)
+		expect(s.lit() == "100", N .. "ticked again: it lights up in the last seconds")
+		s.ns.Core.setTestMode(true)
+		s.ns.Core.stopPreview()
+		db.enabled = false s.ns.Core.changed()
+		expect(s.lit() == "" and shown() == "", N .. "the addon off: nothing")
+		row._OnEnter(row)
+		s.logout()
+
+		-- a rogue
+		player("ROGUE", { [1] = 6774, [2] = 2098 })
+		s.fight()
+		for _, one in ipairs({ { 1, 6 }, { 2, 9 }, { 5, 18 } }) do
+			points = one[1]
+			cast(6774)
+			expect(shown() == "100:" .. one[2], N .. "Slice and Dice with " .. one[1] .. " points: 3 seconds before its end (" .. shown() .. ")")
+		end
+		targetExists, targetHostile, points = true, true, 5
+		s.ns.Core.evaluate()
+		expect(s.lit() == "200", N .. "five points while it is up: the other finisher lights up, not this one (" .. s.lit() .. ")")
+		pass(19)
+		expect(s.lit() == "100 200", N .. "its last seconds: both (" .. s.lit() .. ")")
+		for rank, left in ipairs({ 21, 24, 27 }) do
+			traits[14165], points = rank, 5
+			s.send("TRAIT_CONFIG_UPDATED", 7)
+			cast(6774)
+			expect(shown() == "100:" .. left, N .. "Improved Slice and Dice, rank " .. rank .. " (" .. shown() .. ")")
+		end
+		traits[14165] = 1
+		s.send("TRAIT_CONFIG_UPDATED", 7)
+		s.ns.Core.db().keepUp.slice.again = 10
+		points = 1
+		cast(6774)
+		expect(shown() == "100:7", N .. "a short one keeps most of its countdown (" .. shown() .. ")")
+		pass(30)
+		points = SECRET_NUM
+		cast(6774)
+		expect(shown() == "" and #chatErrors == 0, N .. "hidden points: no number rather than a wrong one (" .. shown() .. ", " .. #chatErrors .. " " .. tostring(chatErrors[1]) .. ")")
+		s.peace()
+		-- read outside a fight: the time it really has is kept for the next one
+		s.ns.Core.db().keepUp.slice.again = 3
+		points = 5
+		cast(6774)
+		points = 1
+		s.send("UNIT_SPELLCAST_SENT", "player", "", "guid", 6774) -- (a press that the game refuses)
+		has(6774, 42, 42)
+		expect(shown() == "100:39", N .. "the buff tells another time (" .. shown() .. ")")
+		s.fight()
+		points = 2
+		cast(6774)
+		expect(shown() == "100:21", N .. "and the next one goes by it (" .. shown() .. ")")
+		traits[14165], points = 2, 5
+		s.send("TRAIT_CONFIG_UPDATED", 7)
+		cast(6774)
+		expect(shown() == "100:24", N .. "other talents: by their rank again (" .. shown() .. ")")
+		expectNoCombatViolations(N .. "no protected call")
+		s.peace() s.logout()
+
+		-- a shaman
+		player("SHAMAN", { [1] = 8075, [2] = 10438, [3] = 8071 })
+		s.fight()
+		cast(8075)
+		cast(10438)
+		expect(shown() == "100:295 200:50", N .. "two totems, each with its own time (" .. shown() .. ")")
+		s.send("PLAYER_TOTEM_UPDATE", 2)
+		expect(shown() == "100:295 200:50", N .. "hidden totems do not stop it")
+		pass(51)
+		expect(shown() == "100:244" and s.lit() == "200", N .. "Searing Totem ends: only its button lights up (" .. shown() .. ", " .. s.lit() .. ")")
+		cast(8071)
+		expect(shown() == "300:295", N .. "another earth totem takes the place of the first (" .. shown() .. ")")
+		cast(2484)
+		expect(shown() == "", N .. "Earthbind too, which has a cooldown of its own")
+		cast(8075) cast(36936)
+		expect(shown() == "" and s.lit() == "", N .. "Totemic Recall: none")
+		cast(8075)
+		s.peace()
+		clock = clock + 5
+		totems[2] = { name = "Strength", start = clock - 5, long = 300, icon = 136023, id = 8075 }
+		s.send("PLAYER_TOTEM_UPDATE", 2)
+		expect(shown() == "100:290", N .. "outside a fight the totem is read (" .. shown() .. ")")
+		totems[2] = nil
+		s.send("PLAYER_TOTEM_UPDATE", 2)
+		expect(shown() == "", N .. "destroyed: none")
+		s.fight() cast(8075) clock = clock + 5
+		s.send("PLAYER_TOTEM_UPDATE", 2)
+		expect(shown() == "100:290", N .. "destroyed while the game hides it: it goes on")
+		s.peace()
+		expect(shown() == "", N .. "and stops with the fight")
+		s.bars[1] = 8190
+		s.send("ACTIONBAR_SLOT_CHANGED", 1) runTimers(1)
+		s.fight() cast(8190)
+		expect(shown() == "100:15", N .. "Magma Totem (" .. shown() .. ")")
+		traits[16086] = 2
+		s.send("TRAIT_CONFIG_UPDATED", 7)
+		cast(8190)
+		expect(shown() == "100:35", N .. "with both ranks of Trial by Fire (" .. shown() .. ")")
+		s.bars[1] = 8075
+		s.send("ACTIONBAR_SLOT_CHANGED", 1) runTimers(1)
+		s.peace()
+		cast(8075)
+		s.send("PLAYER_TOTEM_UPDATE", 2)
+		expect(shown() == "100:295", N .. "the totem comes a moment after the cast: the number waits for it")
+		s.send("PLAYER_ENTERING_WORLD", false, false)
+		expect(shown() == "", N .. "another zone: the totems stayed behind")
+		expectNoCombatViolations(N .. "no protected call")
+		s.logout()
+
+		-- Classic Era has other durations: only what the game says
+		build, hidden = 11509, false
+		player("SHAMAN", { [1] = 8075 })
+		s.fight()
+		cast(8075)
+		expect(shown() == "", N .. "Classic Era: nothing is guessed")
+		totems[2] = { name = "Strength", start = clock, long = 120, icon = 136023 }
+		s.send("PLAYER_TOTEM_UPDATE", 2)
+		expect(shown() == "100:115", N .. "Classic Era: the totem's own time, known by its icon (" .. shown() .. ")")
+		s.peace() s.logout()
+		player("WARRIOR", { [1] = 11551 })
+		s.fight()
+		cast(11551)
+		has(11551, 120, 120)
+		expect(shown() == "100:110", N .. "Classic Era: the shout's own time, in a fight too (" .. shown() .. ")")
+		s.peace() s.logout()
+
+		player("MAGE", { [1] = 8075, [2] = 11551 })
+		cast(11551) cast(8075)
+		expect(shown() == "", N .. "another class: nothing")
+		s.logout()
+		for _, k in ipairs(WAS) do _G[k] = was[k] end
+		btn1.GetCenter, btn2.GetCenter, btn3.GetCenter = was.C1, was.C2, was.C3
+	end
+
 	-- 12.1f Crusader: a frame for each weapon's, with its own seconds
 	do
 		local N = "12.1f "

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+**Close the game and start it again after this update.** It brings a new file, and a `/reload` does not load that.
+
+- **Warrior, rogue and shaman: a countdown on the button (`KeepUp.lua`, `Glow.lua`, `Core.lua`, `UI.lua`):** what the Seal's button does for a paladin, now for Battle Shout, Slice and Dice and the shaman's totems. The button counts down like a spell on cooldown, in a fight too, and lights up for the last seconds: press it again now. Slice and Dice goes by the combo points you spent. Up to four totems count at once, and a new one takes the place of the old one of its element. No key is locked. On by default; the first row of the class on the **Spells** tab switches it off and sets 3, 5 or 10 seconds before the end. In a fight WoW Forever can hide totems from addons: then one that was destroyed goes on counting.
+- **Rogue, five combo points (`Glow.lua`):** Slice and Dice no longer lights up with the other finishers while it still counts down.
+
 ## 0.3.0
 
 **Close the game and start it again after this update.** It brings a new file, and a `/reload` does not load that.

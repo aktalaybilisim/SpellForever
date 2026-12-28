@@ -15,7 +15,7 @@ World of Warcraft için **Mage** ve **diğer tüm sınıflara** özel geliştiri
 | **WoW Forever** | 1.60 (interface 16001) | `SpellForever-<version>.zip` |
 | **WoW Classic Era** | 1.15 (interface 11509) | `SpellForever-<version>.zip` |
 
-Sürüm 0.3.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
+Sürüm 0.4.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması veya internet bağlantısı gerektirmez.
 
 ---
 
@@ -87,6 +87,8 @@ Sürüm 0.3.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 <p align="center"><img src="media/gallery/18_seals.jpg" alt="Bütün mühürlerde çalışır: Büyüler sekmesindeki ayarları"></p>
 
 <p align="center"><img src="media/gallery/19_switch.jpg" alt="Mühürler arasında geçiş serbest: yalnız açık olan mühür kilitlidir"></p>
+
+Aynı geri sayım, kilitsiz olarak, warrior'ın Battle Shout'unda, rogue'un Slice and Dice'ında ve shaman'ın totemlerinde de var: **Büyüler** sekmesinde sınıfın ilk satırı.
 
 <p align="center"><img src="media/gallery/16_camera.jpg" alt="Kamerayı izleyen görseller ve barlar"></p>
 

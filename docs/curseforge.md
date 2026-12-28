@@ -104,6 +104,10 @@ fight too.
   it lights up, click.
 - **Classic Era** has the countdown and no lock. There a Judgement uses the Seal up: the number goes away and the Seal's button
   lights up in the fight until a Seal is on again.
+
+**Warriors, rogues and shamans** have the countdown too, without a lock: on Battle Shout, on Slice and Dice (it goes by the
+combo points you spent) and on up to four totems. The button lights up for the last seconds. Its row is the first one of your
+class on the **Spells** tab.
 - **Good to know:** the lock is for WoW Forever, off until you tick it, and for keys on the game's own bars, not for mouse
   clicks or macros. In a fight its time starts with the first move of your mouse after the cast.
 
@@ -364,6 +368,10 @@ bir büyü gibi geriye sayar ve yeniden basma zamanı gelince parlar: bitimine 3
   tıklayın.
 - **Classic Era'da** geri sayım var, kilit yok. Orada Judgement mührü bitirir: sayı gider ve bir mühür yeniden açılana kadar
   mührün düğmesi savaşta parlar.
+
+**Warrior, rogue ve shaman'da** da aynı geri sayım var, kilitsiz: Battle Shout'ta, Slice and Dice'ta (harcadığınız kombo
+puanına göre sayar) ve aynı anda dört toteme kadar. Son saniyelerde düğme parlar. Ayarı, **Büyüler** sekmesinde sınıfınızın ilk
+satırıdır.
 - **Bilmenizde fayda var:** kilit WoW Forever içindir, siz işaretleyene kadar kapalıdır ve oyunun kendi çubuklarındaki tuşlarda
   çalışır, fareyle tıklamada ve makroda değil. Savaşta süresi, atıştan sonra farenin ilk kıpırtısıyla başlar.
 
