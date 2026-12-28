@@ -88,6 +88,8 @@ Sürüm 0.4.0. Her şey tamamen oyun içinde çalışır; masaüstü uygulaması
 
 <p align="center"><img src="media/gallery/19_switch.jpg" alt="Mühürler arasında geçiş serbest: yalnız açık olan mühür kilitlidir"></p>
 
+<p align="center"><img src="media/gallery/20_keep.gif" alt="Ne zaman yeniden basacağını bil: Battle Shout, Slice and Dice ve totemler düğmelerinde geri sayar, son saniyelerde parlar"></p>
+
 Aynı geri sayım, kilitsiz olarak, warrior'ın Battle Shout'unda, rogue'un Slice and Dice'ında ve shaman'ın totemlerinde de var: **Büyüler** sekmesinde sınıfın ilk satırı.
 
 <p align="center"><img src="media/gallery/16_camera.jpg" alt="Kamerayı izleyen görseller ve barlar"></p>

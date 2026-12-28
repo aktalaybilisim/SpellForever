@@ -88,6 +88,8 @@ Real in-game screenshots captured live in **WoW Forever 1.60** showcasing Mage (
 
 <p align="center"><img src="media/gallery/19_switch.jpg" alt="Switch Seals at once: only the Seal that is on is locked"></p>
 
+<p align="center"><img src="media/gallery/20_keep.gif" alt="Know when to press again: Battle Shout, Slice and Dice and totems count down on their buttons and light up for the last seconds"></p>
+
 The same countdown, without a lock, is on a warrior's Battle Shout, a rogue's Slice and Dice and a shaman's totems: the first row of the class on the **Spells** tab.
 
 <p align="center"><img src="media/gallery/16_camera.jpg" alt="Pictures and bars that follow the camera"></p>

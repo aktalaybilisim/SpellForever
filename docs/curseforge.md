@@ -105,6 +105,8 @@ fight too.
 - **Classic Era** has the countdown and no lock. There a Judgement uses the Seal up: the number goes away and the Seal's button
   lights up in the fight until a Seal is on again.
 
+![Know when to press again: Battle Shout, Slice and Dice and totems count down on their buttons](https://raw.githubusercontent.com/aktalaybilisim/SpellForever/main/media/gallery/20_keep.gif)
+
 **Warriors, rogues and shamans** have the countdown too, without a lock: on Battle Shout, on Slice and Dice (it goes by the
 combo points you spent) and on up to four totems. The button lights up for the last seconds. Its row is the first one of your
 class on the **Spells** tab.

@@ -568,6 +568,36 @@ C["19_switch"] = card("Switch Seals at once", "Only the Seal that is on is locke
     art=switch_panel(70, 1, "Command is on: E and 2 count") + switch_panel(580, 2, "Press F: Righteousness is on"))
 
 
+# what the other classes keep up: name, spell, class, its colour, key, the number it starts with, when it lights up
+KEEP = [("shout", 11551, "Battle Shout", "Warrior", "#d9b48a", "R", 170, 3.3), ("slice", 6774, "Slice and Dice", "Rogue", "#fff468", "3", 18, 4.2),
+        ("totem", 10438, "Totems", "Shaman", "#5aa2ff", "F", 50, 5.1)]
+if not all(os.path.exists(os.path.join(SRC, "keep_%s.png" % k[0])) for k in KEEP):
+    import game_art
+    game_art.save({"keep_" + k[0]: k[1] for k in KEEP}, {}, {})
+
+
+def keep(t):
+    """Three buttons count down, light up one after the other, and are pressed again (and from the start)"""
+    z, y, x = 150, 262, ""
+    s = z * 1.42
+    for i, (name, _, spell, who, rgb, key, most, ready) in enumerate(KEEP):
+        cx = 230 + 330 * i
+        left = 1 - t / ready
+        down = 6.55 <= t < 6.85
+        shade = '<b class=abs style="inset:4%%;background:conic-gradient(#0000 %.1f%%,#000000a3 0)"></b>' % (100 - left * 100) if left > 0 else ""
+        x += '<div class=abs style="left:%.1fpx;top:%.1fpx;width:%dpx;height:%dpx;transform:scale(%.2f);filter:brightness(%.2f)">%s</div>' % (
+            cx - z / 2, y - z / 2, z, z, .94 if down else 1, .8 if down else 1, icon("keep_" + name, z, shade + "<i>%s</i>" % key))
+        x += num("%d" % math.ceil(left * most), cx, y - 30, 60) if left > 0 else sheet(0, t, cx - s / 2, y - s / 2, s)
+        x += ('<div class="abs lab" style="left:%dpx;top:374px;width:320px;text-align:center;font-size:32px">%s</div>'
+              '<div class="abs lab" style="left:%dpx;top:414px;width:320px;text-align:center;font-size:24px;color:%s">%s</div>' % (cx - 160, spell, cx - 160, rgb, who))
+    say = "Still on: wait" if t < KEEP[0][7] else "Lit: press it again"
+    return card("Know when to press again", "The button counts down while it is on, and lights up for its last seconds.", "", kind="top", scene="bg_forest.jpg",
+                art=x + '<div class="abs lab" style="left:61px;top:476px;width:998px;text-align:center;font-size:27px;color:#ffe08a">%s</div>' % say, note=NOTE)
+
+
+C["20_keep"] = Film(keep, 7.0, 3.8, fps=10)
+
+
 def camera(zoom, k, cy, title):
     x = arc("arc_fire", 224, cy, 70 * k, 146 * k) + arc("arc_fire", 224, cy, 70 * k, 146 * k, right=True)
     return '<div>%s<div class=lab style="margin-top:6px;text-align:center">%s</div></div>' % (tile(480, 290, "felwood.jpg", zoom, cy, 1.5, x), title)
